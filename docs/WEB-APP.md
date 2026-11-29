@@ -154,3 +154,11 @@ Ein GitHub-Actions-Workflow (`.github/workflows/demo-konto.yml`) startet **alle 
 * **Grenzen von GitHub:** Bei öffentlichen Repositories ist Actions kostenlos. GitHub pausiert geplante Workflows nach 60 Tagen ohne Repository-Aktivität. Dann unter Actions wieder aktivieren.
 
 **Einmalig nötig:** In GitHub unter **Actions** prüfen, dass Workflows erlaubt sind, und den Workflow „Demo-Konto 24/7“ einmal per **Run workflow** starten (danach läuft er automatisch). Unter *Settings → Actions → General → Workflow permissions* muss „Read and write permissions“ erlaubt sein, falls der Lauf beim Speichern scheitert.
+
+
+## Version 1.5: flüssiger und früher
+* **Keine Hänger mehr durch Rechnen:** Die Analyse läuft im Hintergrund (Web Worker). Die Oberfläche zeichnet nur noch. Gemessen mit 4× gedrosselter CPU und Live-Ticks sank die Auslastung des Haupt-Threads bei 1m von 95 % auf 32 %, bei 4h von 47 % auf 28 %. Auf dem iPad übernimmt zusätzlich die GPU das Zeichnen. Im Testbrowser lief das ohne GPU, die echten Werte dürften also besser sein.
+* **Projektion live:** Der Szenario-Kegel startet an der laufenden Kerze und bewegt sich mit jedem Tick sofort mit. Abschaltbar unter Einstellungen → „Projektion live“.
+* **Vorschau statt Warten:** Was sich auf der laufenden Kerze abzeichnet, erscheint sofort und ist klar als vorläufig markiert: „BUY?“/„SELL?“-Pfeil, Muster mit „?“, im Panel „⏳ Mögliches BUY bei Kerzenschluss“. Erst bei Kerzenschluss wird daraus ein echtes Signal (das kein Repainting hat). Fällt die Vorschau weg, war es eben kein Signal.
+* **Live-Kurs und Countdown** oben im Panel: Der Kurs blitzt grün/rot auf, der Balken zeigt die verbleibende Zeit bis Kerzenschluss.
+* **Bewusst geblieben:** Swing-Punkte (und damit Doppelboden/-top) sind systembedingt erst einige Kerzen nach dem Hoch/Tief bestätigt. Würde man das abkürzen, verschwänden Swings wieder (Repainting).

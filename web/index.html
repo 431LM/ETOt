@@ -40,6 +40,17 @@
   aside { background: var(--panel); overflow-y: auto; max-height: calc(100vh - 56px); }
   .card { padding: 14px 16px; border-bottom: 1px solid var(--line); }
   .card h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 600; }
+  .liverow { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+  #livePx { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; border-radius: 6px; padding: 0 6px; margin-left: -6px; transition: background-color .6s ease, color .6s ease; }
+  #livePx { display: inline-block; min-width: 7ch; will-change: background-color; }
+  /* Bereiche voneinander isolieren: ein Live-Update rechnet nicht das Layout der ganzen Seite neu */
+  .card, #memory, #history, header .status, #chartWrap { contain: layout paint; }
+  #countdown { display: inline-block; min-width: 19ch; text-align: right; }
+  #countdown { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .cdtrack { height: 3px; background: var(--panel-2); border-radius: 2px; overflow: hidden; margin-bottom: 12px; }
+  #cdFill { height: 100%; width: 100%; background: var(--accent); transform-origin: left center; transform: scaleX(0); transition: transform 1s linear; will-change: transform; }
+  .fill { transition: width .5s ease; }
+  #signalBox { transition: background-color .4s ease, border-color .4s ease; }
   #signalBox { border-radius: 10px; padding: 14px; text-align: center; background: var(--wait-bg); border: 1px solid var(--line); }
   #signalBox.buy { background: var(--buy-bg); border-color: var(--buy); }
   #signalBox.sell { background: var(--sell-bg); border-color: var(--sell); }
@@ -147,6 +158,8 @@
 
   <aside>
     <section class="card">
+      <div class="liverow"><span id="livePx">—</span><span id="countdown"></span></div>
+      <div class="cdtrack"><div id="cdFill"></div></div>
       <h2>Signal (geschlossene Kerze)</h2>
       <div id="signalBox" class="wait">
         <div id="signalState">—</div>
@@ -253,6 +266,7 @@
     <label class="chk"><input type="checkbox" name="goldHours"> Nur Gold-Handelszeiten (kein Wochenende, keine Tagespause)</label>
     <label class="chk"><input type="checkbox" name="showZones"> S/R-Zonen anzeigen</label>
     <label class="chk"><input type="checkbox" name="showProj"> Szenario-Projektion anzeigen</label>
+    <label class="chk"><input type="checkbox" name="projLive"> Projektion live ab laufender Kerze (folgt jedem Tick)</label>
     <label class="chk"><input type="checkbox" name="showSwings"> Swings / BOS anzeigen</label>
     <label class="chk"><input type="checkbox" name="showPatterns"> Kerzen- und Chartmuster im Chart markieren</label>
     <label class="chk"><input type="checkbox" name="showPatternNames"> Musternamen direkt im Chart beschriften (sonst nur Punkte, Name beim Antippen)</label>
@@ -301,7 +315,7 @@
 
   // ───────────── Einstellungen (localStorage nur als Komfort, Fehler werden ignoriert) ─────────────
   const UI_DEFAULTS = { source: "binance", tf: 60, threshold: 60, minEdge: 20, tp1R: 1, tp2R: 2, projBars: 30, volValidPct: 90,
-    useHtf: true, useVola: true, goldHours: true, showZones: true, showProj: true, showSwings: true, showPatterns: true, showPatternNames: false, memMode: "server", usePatterns: false, twelveKey: "", notify: false, etoroOffset: null, etoroOffsetAt: null };
+    useHtf: true, useVola: true, goldHours: true, showZones: true, showProj: true, showSwings: true, showPatterns: true, showPatternNames: false, memMode: "server", projLive: true, usePatterns: false, twelveKey: "", notify: false, etoroOffset: null, etoroOffsetAt: null };
   const store = {
     load() { try { return Object.assign({}, UI_DEFAULTS, JSON.parse(localStorage.getItem("toi.settings") || "{}")); } catch (e) { return Object.assign({}, UI_DEFAULTS); } },
     save(s) { try { localStorage.setItem("toi.settings", JSON.stringify(s)); } catch (e) { /* privat/gesperrt */ } },
@@ -410,14 +424,10 @@
   const lineOpts = (color, w) => ({ color, lineWidth: w || 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
   const sEma = [chart.addLineSeries(lineOpts("#00BCD4")), chart.addLineSeries(lineOpts("#FFEB3B")), chart.addLineSeries(lineOpts("#AB47BC")), chart.addLineSeries(lineOpts("#E0E0E0", 2))];
   const sVwap = chart.addLineSeries(Object.assign(lineOpts("#FF9800", 2), { lineStyle: LWC.LineStyle.Solid }));
-  const projOpts = (color, w, style) => Object.assign(lineOpts(color, w), { lineStyle: style, lastValueVisible: true, priceLineVisible: false });
-  const sProjU = chart.addLineSeries(projOpts("#22b07d", 1, LWC.LineStyle.Dashed));
-  const sProjB = chart.addLineSeries(projOpts("#9aa3b2", 1, LWC.LineStyle.Dotted));
-  const sProjD = chart.addLineSeries(projOpts("#ef5350", 1, LWC.LineStyle.Dashed));
 
   // Primitive: S/R-Zonen als Rechtecke + Szenario-Kegel als gefüllte Fläche
   const overlay = {
-    zones: [], cone: null, _chart: null, _series: null, _req: null,
+    zones: [], proj: null, _chart: null, _series: null, _req: null,
     attached(p) { this._chart = p.chart; this._series = p.series; this._req = p.requestUpdate; },
     detached() {},
     update() { if (this._req) this._req(); },
@@ -445,13 +455,30 @@
                   ctx.font = `${10 * vr}px system-ui, sans-serif`;
                   ctx.fillText((z.isRes ? "R" : "S") + " ×" + z.touches, x * hr + 4 * hr, top + h / 2 + 3.5 * vr);
                 }
-                const c = self.cone;
+                const c = self.proj;
                 if (c && c.up.length > 1) {
+                  const d = c.delta || 0;
+                  const pt = (k, v) => { const x = ts.logicalToCoordinate(c.logical0 + k), y = s.priceToCoordinate(v + d); return (x === null || y === null) ? null : [x * hr, y * vr]; };
+                  const path = (arr) => { ctx.beginPath(); let st = false; for (let k = 0; k < arr.length; k++) { const q = pt(k, arr[k]); if (!q) continue; if (!st) { ctx.moveTo(q[0], q[1]); st = true; } else ctx.lineTo(q[0], q[1]); } return st; };
+                  // Kegel
                   ctx.beginPath(); let started = false;
-                  const pt = (k, v) => { const x = ts.logicalToCoordinate(c.logical0 + k), y = s.priceToCoordinate(v); return (x === null || y === null) ? null : [x * hr, y * vr]; };
-                  for (let k = 0; k < c.up.length; k++) { const p = pt(k, c.up[k]); if (!p) continue; if (!started) { ctx.moveTo(p[0], p[1]); started = true; } else ctx.lineTo(p[0], p[1]); }
-                  for (let k = c.dn.length - 1; k >= 0; k--) { const p = pt(k, c.dn[k]); if (p) ctx.lineTo(p[0], p[1]); }
-                  ctx.closePath(); ctx.fillStyle = "rgba(120,123,134,0.13)"; if (started) ctx.fill();
+                  for (let k = 0; k < c.up.length; k++) { const q = pt(k, c.up[k]); if (!q) continue; if (!started) { ctx.moveTo(q[0], q[1]); started = true; } else ctx.lineTo(q[0], q[1]); }
+                  for (let k = c.dn.length - 1; k >= 0; k--) { const q = pt(k, c.dn[k]); if (q) ctx.lineTo(q[0], q[1]); }
+                  ctx.closePath(); ctx.fillStyle = "rgba(120,123,134,0.12)"; if (started) ctx.fill();
+                  // Pfade + Beschriftung am Ende
+                  const lines = [[c.up, "rgba(34,176,125,0.95)", c.wU, [6, 4], `Bull ${Math.round(c.pU)}%`], [c.base, "rgba(178,181,190,0.9)", c.wN, [2, 4], `Basis ${Math.round(c.pN)}%`], [c.dn, "rgba(239,83,80,0.95)", c.wD, [6, 4], `Bear ${Math.round(c.pD)}%`]];
+                  ctx.font = `${11 * vr}px system-ui, sans-serif`;
+                  for (const [arr, col, w, dash, label] of lines) {
+                    ctx.setLineDash(dash.map((v) => v * hr)); ctx.lineWidth = w * hr; ctx.strokeStyle = col;
+                    if (path(arr)) ctx.stroke();
+                    const e = pt(arr.length - 1, arr[arr.length - 1]);
+                    if (e) {
+                      const tw = ctx.measureText(label).width + 8 * hr, H = scope.bitmapSize.height;
+                      const x = Math.min(e[0] + 4 * hr, W - tw - 2 * hr), y = Math.max(8 * vr, Math.min(H - 8 * vr, e[1]));
+                      ctx.setLineDash([]); ctx.fillStyle = col; ctx.fillRect(x, y - 8 * vr, tw, 16 * vr); ctx.fillStyle = "#0f1218"; ctx.fillText(label, x + 4 * hr, y + 4 * vr);
+                    }
+                  }
+                  ctx.setLineDash([]);
                 }
               });
             },
@@ -480,7 +507,7 @@
   // Bei aktivem Gold-Zeiten-Filter werden Wochenend-/Pausen-Kerzen ausgeblendet (wie ein XAUUSD-Chart)
   const viewBars = () => S.goldHours !== false ? bars.filter((b) => TOI.sessionBar(b.time, S.tf)) : bars;
 
-  function setStatus(kind, text) { $("dot").className = "dot " + (kind || ""); $("statusText").textContent = text; }
+  function setStatus(kind, text) { const d = $("dot"), t = $("statusText"), c = "dot " + (kind || ""); if (d.className !== c) d.className = c; if (t.textContent !== text) t.textContent = text; }
   function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 6000); }
 
   async function load() {
@@ -537,51 +564,139 @@
       if (bars.length > HISTORY_BARS[S.tf] + 500) bars = bars.slice(-HISTORY_BARS[S.tf]);
       histCache.set(cacheKey(), bars);
       lastTick = Date.now();
-      recompute();
+      const lc = lastClosedView();
+      if (!lastRun || (lc !== null && lc !== lastRun.rows.at(-1).time)) recompute();
+      else { const f = bars.at(-1); if (f && !isClosed(f)) { candles.update({ time: chartTime(f.time), open: f.open, high: f.high, low: f.low, close: f.close }); liveProvisional(); } }
       updateStatus();
     } catch (e) { setStatus("err", "Abruf fehlgeschlagen: " + e.message + " (neuer Versuch läuft)"); }
   }
-  // Live-Tick aus dem Stream: Kerze sofort im Chart, Bewertung der laufenden Kerze max. 1×/s, volle Neuberechnung bei Kerzenschluss
+  // ───────────── Rechenkern im Hintergrund (Web Worker) – die Oberfläche blockiert nie ─────────────
+  const ENGINE_SRC = (document.getElementById("toi-engine-src") || {}).textContent || "";
+  let worker = null, reqId = 0; const pending = new Map();
+  const computeLocal = (d) => { const out = TOI.run(d.forming ? d.bars.concat([d.forming]) : d.bars, d.p); return d.kind === "prov" ? { last: out.rows.at(-1) } : TOI.slimResult(out); };
+  if (ENGINE_SRC && window.Worker && !/noworker/.test(location.search)) {
+    try {
+      const tail = "\nvar CLOSED=[];self.onmessage=function(e){var d=e.data;try{if(d.bars)CLOSED=d.bars;var out=TOI.run(d.forming?CLOSED.concat([d.forming]):CLOSED,d.p);" +
+        "self.postMessage({id:d.id,ok:true,res:d.kind==='prov'?{last:out.rows[out.rows.length-1]}:TOI.slimResult(out)});}catch(err){self.postMessage({id:d.id,ok:false,err:String(err)});}};";
+      worker = new Worker(URL.createObjectURL(new Blob([ENGINE_SRC, tail], { type: "text/javascript" })));
+      worker.onmessage = (e) => { const c = pending.get(e.data.id); if (!c) return; pending.delete(e.data.id); e.data.ok ? c.res(e.data.res) : c.rej(new Error(e.data.err)); };
+      worker.onerror = (ev) => { // Rückfall: im Haupt-Thread weiterrechnen
+        worker = null; if (ev && ev.preventDefault) ev.preventDefault();
+        for (const [id, c] of pending) { pending.delete(id); try { c.res(computeLocal(c.d)); } catch (err) { c.rej(err); } }
+      };
+    } catch (e) { worker = null; }
+  }
+  let workerClosed = null; // zuletzt an den Worker gesendete Historie (Referenz)
+  function compute(kind, bars, p, forming) {
+    const d = { kind, bars, p, forming: forming || null };
+    if (!worker) return new Promise((res, rej) => setTimeout(() => { try { res(computeLocal(d)); } catch (e) { rej(e); } }, 0));
+    const id = ++reqId; d.id = id;
+    // Historie nur übertragen, wenn sie sich geändert hat (sonst nutzt der Worker seine Kopie)
+    const msg = { id, kind, p, forming: d.forming, bars: kind === "full" || workerClosed !== bars ? bars : null };
+    if (msg.bars) workerClosed = bars;
+    return new Promise((res, rej) => { pending.set(id, { res, rej, d }); worker.postMessage(msg); });
+  }
+  const inView = (b) => S.goldHours === false || TOI.sessionBar(b.time, S.tf);
+  function lastClosedView() { for (let i = bars.length - 1; i >= Math.max(0, bars.length - 6); i--) { const b = bars[i]; if (isClosed(b) && inView(b)) return b.time; } return null; }
+  function formingBar() { const b = bars.at(-1); return b && !isClosed(b) && inView(b) ? b : null; }
+
+  // Live-Tick: Kerze + Projektion folgen sofort; Bewertung der laufenden Kerze im Hintergrund (~1×/s)
   function onLiveBar(b, closedFlag) {
     mergeBar(b); lastTick = Date.now();
     if (closedFlag) { recompute(); updateStatus(); return; }
-    if (S.goldHours === false || TOI.sessionBar(b.time, S.tf)) candles.update({ time: chartTime(b.time), open: b.open, high: b.high, low: b.low, close: b.close });
-    const now = Date.now();
-    if (now - lastLiveRun > 1000) { lastLiveRun = now; liveProvisional(); }
+    if (inView(b)) scheduleLivePaint(b);
+    if (Date.now() - lastLiveRun > 700) { lastLiveRun = Date.now(); liveProvisional(); }
     updateStatus();
   }
-  function liveProvisional() {
-    if (!lastRun) return;
-    const vb = viewBars(), closed = vb.filter(isClosed), forming = vb.length && !isClosed(vb.at(-1)) ? vb.at(-1) : null;
-    provisional = forming ? TOI.run(closed.concat([forming]), params()).rows.at(-1) : null;
-    renderPanel(lastRun.rows.at(-1), params());
+  // Viele Ticks pro Sekunde → höchstens ein Neuzeichnen pro Bildschirm-Frame (max. ~8/s)
+  let livePending = null, liveRaf = 0, lastPaint = 0;
+  function scheduleLivePaint(b) {
+    livePending = b;
+    if (liveRaf) return;
+    const run = () => {
+      liveRaf = 0; const x = livePending; livePending = null; if (!x) return;
+      if (performance.now() - lastPaint < 120) { liveRaf = requestAnimationFrame(run); livePending = livePending || x; return; }
+      lastPaint = performance.now();
+      candles.update({ time: chartTime(x.time), open: x.open, high: x.high, low: x.low, close: x.close });
+      shiftProjection(x.close); flashPrice(x.close);
+    };
+    liveRaf = requestAnimationFrame(run);
   }
-  // Kerzenschluss auch ohne Stream-Nachricht erkennen (ruhiger Markt)
+  let provBusy = false, provAgain = false;
+  async function liveProvisional() {
+    if (!lastRun) return;
+    if (provBusy) { provAgain = true; return; }
+    provBusy = true;
+    try {
+      do {
+        provAgain = false;
+        const forming = formingBar();
+        if (!forming) { provisional = null; renderLive(); break; }
+        const token = loadToken, closed = lastClosedArr || viewBars().filter(isClosed);
+        const r = await compute("prov", closed, params(), Object.assign({}, forming));
+        if (token !== loadToken) break;
+        provisional = r.last; provisional._forming = Object.assign({}, forming); provisional._logical = closed.length;
+        renderLive();
+        renderPanel(lastRun.rows.at(-1), params());
+      } while (provAgain);
+    } catch (e) { console.warn(e); } finally { provBusy = false; }
+  }
+  // Kerzenschluss auch ohne Stream-Nachricht erkennen (ruhiger Markt) + Countdown
   function checkBoundary() {
+    updateCountdown();
     if (!lastRun || !lastRun.rows.length) return;
-    const vb = viewBars(); let lc = null;
-    for (let i = vb.length - 1; i >= 0; i--) if (isClosed(vb[i])) { lc = vb[i].time; break; }
-    if (lc !== null && lc !== lastRun.rows.at(-1).time) recompute();
+    const lc = lastClosedView();
+    if (lc !== null && lc > lastRun.rows.at(-1).time) recompute();
+  }
+  function updateCountdown() {
+    const el = $("countdown"); if (!el) return;
+    const f = formingBar();
+    if (!f) { el.textContent = S.goldHours !== false && !TOI.goldOpen(Math.floor(Date.now() / 1000)) ? "Markt geschlossen" : ""; return; }
+    let sec = Math.max(0, f.time + S.tf - Math.floor(Date.now() / 1000));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
+    el.textContent = "Kerze schließt in " + (h ? `${h} h ${String(m).padStart(2, "0")} min` : `${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`);
+    $("cdFill").style.transform = `scaleX(${(1 - sec / S.tf).toFixed(4)})`;
+  }
+  let lastFlashPx = null;
+  function flashPrice(v) {
+    const el = $("livePx"); if (!el) return;
+    el.textContent = px(v);
+    if (lastFlashPx !== null && v !== lastFlashPx && el.animate) {
+      const up = v > lastFlashPx;
+      el.animate([{ backgroundColor: up ? "rgba(34,176,125,.35)" : "rgba(239,83,80,.35)" }, { backgroundColor: "rgba(0,0,0,0)" }], { duration: 800, easing: "ease-out" });
+    }
+    lastFlashPx = v;
   }
   function updateStatus() {
     const last = bars.at(-1), price = last ? " · " + px(last.close) : "";
     const age = lastTick ? Math.round((Date.now() - lastTick) / 1000) : null;
     const closedMkt = S.goldHours !== false && last && !TOI.goldOpen(Math.floor(Date.now() / 1000));
     if (closedMkt) setStatus("", "Gold-Markt geschlossen" + price);
-    else if (streamLive) setStatus("live", "Live-Stream" + price + (age !== null ? ` · vor ${age}s` : ""));
+    else if (streamLive) setStatus("live", "Live" + price + (age !== null && age > 5 ? ` · vor ${age}s` : ""));
     else setStatus("live", "Abfrage" + price + " · " + new Date().toLocaleTimeString("de-DE"));
+    if (last && $("livePx").textContent === "—") flashPrice(last.close);
   }
-  function recompute() {
-    const p = params();
-    const vb = viewBars();
-    const closed = vb.filter(isClosed);
-    const forming = vb.length && !isClosed(vb[vb.length - 1]) ? vb[vb.length - 1] : null;
-    if (closed.length < 50) { setStatus("err", "Zu wenige Kerzen in Gold-Handelszeiten"); return; }
-    lastRun = TOI.run(closed, p);
-    provisional = forming ? TOI.run(closed.concat([forming]), p).rows.at(-1) : null;
-    render(closed, forming, p);
-    checkNewSignal();
-    paperStep(closed, p);
+  let fullBusy = false, fullAgain = false, lastClosedArr = null;
+  async function recompute() {
+    if (fullBusy) { fullAgain = true; return; }
+    fullBusy = true;
+    try {
+      do {
+        fullAgain = false;
+        const p = params(), vb = viewBars();
+        const closed = vb.filter(isClosed);
+        const forming = vb.length && !isClosed(vb[vb.length - 1]) ? vb[vb.length - 1] : null;
+        if (closed.length < 50) { setStatus("err", "Zu wenige Kerzen in Gold-Handelszeiten"); break; }
+        const token = loadToken;
+        const res = await compute("full", closed, p);
+        if (token !== loadToken) { fullAgain = true; continue; }
+        lastRun = res; lastClosedArr = closed;
+        render(closed, forming, p);
+        checkNewSignal();
+        paperStep(closed, p);
+        if (forming) liveProvisional(); else { provisional = null; renderLive(); }
+      } while (fullAgain);
+    } catch (e) { console.warn(e); setStatus("err", "Rechenfehler: " + e.message); } finally { fullBusy = false; }
   }
 
   function checkNewSignal() {
@@ -614,9 +729,9 @@
     sVwap.setData(rows.map((r) => (r.vwapValid ? { time: chartTime(r.time), value: r.vwap } : { time: chartTime(r.time) })));
 
     // Marker
-    const mk = [];
+    const mk = [], recent = rows.length > 800 ? rows.slice(-800) : rows;
     if (S.showSwings) {
-      for (const r of rows) {
+      for (const r of recent) {
         if (r.newPH && r.phTime !== null) mk.push({ time: chartTime(r.phTime), position: "aboveBar", color: "rgba(239,83,80,.75)", shape: "arrowDown", size: 0.5, text: na(r.prevSH) ? "" : (r.lastSH > r.prevSH ? "HH" : "LH") });
         if (r.newPL && r.plTime !== null) mk.push({ time: chartTime(r.plTime), position: "belowBar", color: "rgba(34,176,125,.75)", shape: "arrowUp", size: 0.5, text: na(r.prevSL) ? "" : (r.lastSL > r.prevSL ? "HL" : "LL") });
       }
@@ -628,12 +743,14 @@
     if (S.showPatterns) {
       const SHORT = { "Bullish Engulfing": "Engulf", "Bearish Engulfing": "Engulf", "Hammer": "Hammer", "Shooting Star": "S-Star",
         "Morning Star": "M-Star", "Evening Star": "E-Star", "Three White Soldiers": "3 Soldiers", "Three Black Crows": "3 Crows", "Doppelboden": "Doppelboden", "Doppeltop": "Doppeltop" };
-      for (const r of rows) {
+      for (const r of recent) {
         if (r.patBull.length) mk.push({ time: chartTime(r.time), position: "belowBar", color: "rgba(77,208,160,.95)", shape: "circle", size: 0.4, text: S.showPatternNames ? r.patBull.map((x) => SHORT[x] || x).join(" · ") : "" });
         if (r.patBear.length) mk.push({ time: chartTime(r.time), position: "aboveBar", color: "rgba(255,128,124,.95)", shape: "circle", size: 0.4, text: S.showPatternNames ? r.patBear.map((x) => SHORT[x] || x).join(" · ") : "" });
       }
     }
     mk.sort((a, b) => a.time - b.time);
+    baseMarkers = mk;
+    lastMarkerSig = "";
     candles.setMarkers(mk);
     rowByTime = new Map(rows.map((r) => [chartTime(r.time), r]));
     barByTime = new Map(all.map((b) => [chartTime(b.time), b]));
@@ -652,27 +769,47 @@
       add(lastSig.tp2, "#22b07d", "TP2", LWC.LineStyle.Solid);
     }
 
-    // Projektion ab letzter geschlossener Kerze
+    // Projektion: bis die Live-Bewertung da ist, ab letzter geschlossener Kerze
     const last = rows.at(-1);
-    if (S.showProj && last && !na(last.atr) && !na(last.slope)) {
-      const pr = TOI.project(closed.at(-1).close, last.atr, last.slope, p, last.resBot, last.supTop);
-      const t0 = closed.at(-1).time;
-      const toLine = (arr) => arr.map((v, k) => ({ time: chartTime(t0 + k * S.tf), value: v }));
-      const w = TOI.scenarioWeights(last.scoreL, last.scoreS);
-      sProjU.applyOptions({ title: `Bull ${Math.round(w.bull)}%`, lineWidth: w.bull >= w.bear && w.bull >= w.base ? 2 : 1 });
-      sProjD.applyOptions({ title: `Bear ${Math.round(w.bear)}%`, lineWidth: w.bear > w.bull && w.bear >= w.base ? 2 : 1 });
-      sProjB.applyOptions({ title: `Basis ${Math.round(w.base)}%` });
-      sProjU.setData(toLine(pr.up)); sProjB.setData(toLine(pr.base)); sProjD.setData(toLine(pr.dn));
-      overlay.cone = { up: pr.up, dn: pr.dn, logical0: closed.length - 1 };
-    } else {
-      sProjU.setData([]); sProjB.setData([]); sProjD.setData([]); overlay.cone = null;
-    }
-    overlay.update();
+    drawProjection(last, closed.at(-1).time, closed.at(-1).close, closed.length - 1, p);
     if (firstRender) { const span = window.innerWidth < 600 ? 60 : 140; chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, all.length - span), to: all.length + (S.showProj ? p.projBars + 4 : 8) }); firstRender = false; }
 
     renderPanel(last, p);
     renderHistory();
   }
+
+  // ───────────── Projektion & Live-Vorschau ─────────────
+  let projCache = null, baseMarkers = [];
+  function drawProjection(r, t0, p0, logical0, p) {
+    if (!S.showProj || !r || na(r.atr) || na(r.slope)) { overlay.proj = null; projCache = null; overlay.update(); return; }
+    const pp = p || params();
+    const pr = TOI.project(p0, r.atr, r.slope, pp, r.resBot, r.supTop);
+    const w = TOI.scenarioWeights(r.scoreL, r.scoreS);
+    projCache = { t0, p0, logical0, up: pr.up, base: pr.base, dn: pr.dn, pU: w.bull, pD: w.bear, pN: w.base,
+      wU: w.bull >= w.bear && w.bull >= w.base ? 2 : 1, wD: w.bear > w.bull && w.bear >= w.base ? 2 : 1, wN: 1, delta: 0 };
+    const ro = pp.projBars + 6; if (chart.timeScale().options().rightOffset < ro) chart.timeScale().applyOptions({ rightOffset: ro });
+    paintProjection(0);
+  }
+  // Nur die Verschiebung ändern und neu malen – kein setData, keine Neuberechnung der Zeitachse
+  function paintProjection(delta) { if (!projCache) return; projCache.delta = delta; overlay.proj = projCache; overlay.update(); }
+  // Bei jedem Tick verschiebt sich die Projektion sofort mit dem Kurs (die Form rechnet der Hintergrund nach)
+  function shiftProjection(price) { if (projCache && formingBar() && projCache.t0 === formingBar().time) paintProjection(price - projCache.p0); }
+  function renderLive() {
+    const pv = provisional, f = pv && pv._forming;
+    const mk = baseMarkers.slice();
+    if (pv && f) {
+      const t = chartTime(f.time);
+      if (S.showPatterns && pv.patBull.length) mk.push({ time: t, position: "belowBar", color: "rgba(77,208,160,.55)", shape: "circle", size: 0.6, text: pv.patBull[0] + "?" });
+      if (S.showPatterns && pv.patBear.length) mk.push({ time: t, position: "aboveBar", color: "rgba(255,128,124,.55)", shape: "circle", size: 0.6, text: pv.patBear[0] + "?" });
+      if (pv.rawBuy) mk.push({ time: t, position: "belowBar", color: "rgba(34,176,125,.6)", shape: "arrowUp", size: 1.2, text: "BUY?" });
+      if (pv.rawSell) mk.push({ time: t, position: "aboveBar", color: "rgba(239,83,80,.6)", shape: "arrowDown", size: 1.2, text: "SELL?" });
+      if (S.projLive !== false) drawProjection(pv, f.time, bars.at(-1).close, pv._logical);
+      rowByTime.set(t, Object.assign({}, pv, { _prov: true }));
+    }
+    const sig = mk.length + "|" + mk.slice(-4).map((m) => m.time + m.text).join(",");
+    if (sig !== lastMarkerSig) { lastMarkerSig = sig; candles.setMarkers(mk); }
+  }
+  let lastMarkerSig = "";
 
   function renderPanel(r, p) {
     if (!r) return;
@@ -686,8 +823,9 @@
     setBar("L", r.scoreL); setBar("S", r.scoreS);
     $("thrL").style.left = p.threshold + "%"; $("thrS").style.left = p.threshold + "%";
     if (provisional) {
-      const ps = provisional.rawBuy ? "BUY" : provisional.rawSell ? "SELL" : "WAIT";
-      $("liveHint").textContent = `Laufende Kerze (vorläufig): ${ps} · Long ${Math.round(provisional.scoreL)} / Short ${Math.round(provisional.scoreS)} – zählt erst bei Kerzenschluss.`;
+      const pv = provisional, pats = pv.patBull.concat(pv.patBear);
+      const head = pv.rawBuy ? '<b class="ok">⏳ Mögliches BUY bei Kerzenschluss</b>' : pv.rawSell ? '<b class="no">⏳ Mögliches SELL bei Kerzenschluss</b>' : '<span>Laufende Kerze: WAIT</span>';
+      $("liveHint").innerHTML = `${head} · L ${Math.round(pv.scoreL)} / S ${Math.round(pv.scoreS)}${pats.length ? " · Muster in Bildung: " + pats.join(", ") : ""}<br><span class="na">${pv.why} – vorläufig, zählt erst bei Kerzenschluss</span>`;
     } else $("liveHint").textContent = S.goldHours !== false && !TOI.goldOpen(Math.floor(Date.now() / 1000)) ? "Gold-Markt geschlossen – Bewertung der letzten Handelskerze." : "";
 
     // Level: aktive Seite (Signal/Bias)
@@ -747,9 +885,10 @@
     const t = param.time - TZ_SHIFT;
     let h = `<div class="row"><b>${fmtTime(t)}</b><span class="muted">${TF_LABEL[S.tf]}</span></div>`;
     h += `<div class="muted">O ${px(b.open)} · H ${px(b.high)} · T ${px(b.low)} · S ${px(b.close)}</div>`;
-    if (!r) { h += '<div class="half">laufende Kerze – noch nicht bewertet</div>'; }
+    if (!r) { h += '<div class="half">laufende Kerze – Bewertung folgt</div>'; }
     else {
-      const st = r.buy ? '<b class="ok">BUY-Signal</b>' : r.sell ? '<b class="no">SELL-Signal</b>' : r.rawBuy || r.rawSell ? '<span class="half">Setup (Cooldown)</span>' : '<span class="muted">WAIT</span>';
+      if (r._prov) h += '<div class="half">laufende Kerze · vorläufig</div>';
+      const st = r._prov ? (r.rawBuy ? '<b class="ok">BUY?</b>' : r.rawSell ? '<b class="no">SELL?</b>' : '<span class="muted">WAIT</span>') : r.buy ? '<b class="ok">BUY-Signal</b>' : r.sell ? '<b class="no">SELL-Signal</b>' : r.rawBuy || r.rawSell ? '<span class="half">Setup (Cooldown)</span>' : '<span class="muted">WAIT</span>';
       h += `<div class="row" style="margin-top:4px">${st}<span>L <b class="ok">${Math.round(r.scoreL)}</b> · S <b class="no">${Math.round(r.scoreS)}</b></span></div>`;
       h += `<div class="muted">${r.why}</div>`;
       const pats = [...r.patBull.map((x) => `<span class="ok">${x}</span>`), ...r.patBear.map((x) => `<span class="no">${x}</span>`), ...r.patNeutral.map((x) => `<span class="muted">${x}</span>`)];
@@ -994,7 +1133,7 @@
   document.querySelectorAll("#memMode button").forEach((b) => b.addEventListener("click", () => { S.memMode = b.dataset.m; store.save(S); renderPaper(); if (isServer()) loadServer(false); }));
   $("memOverview").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-tf]"); if (tr) { const btn = document.querySelector(`.seg button[data-tf="${tr.dataset.tf}"]`); if (btn) btn.click(); } });
   serverTimer = setInterval(() => loadServer(true), 60000);
-  window.__TOI_APP__ = { get acct() { return acct; }, get bars() { return bars; }, get lastRun() { return lastRun; }, reload: load };
+  window.__TOI_APP__ = { get worker() { return !!worker; }, get provisional() { return provisional; }, get acct() { return acct; }, simTick(dp) { const l = bars.at(-1); if (!l) return; const c = l.close + dp; onLiveBar({ time: l.time, open: l.open, high: Math.max(l.high, c), low: Math.min(l.low, c), close: c, volume: l.volume + 1 }, false); }, get bars() { return bars; }, get lastRun() { return lastRun; }, reload: load };
   load();
 })();
 </script>

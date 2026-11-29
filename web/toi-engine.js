@@ -608,6 +608,16 @@
       avgWin: w.length ? gw / w.length : NaN, avgLoss: l.length ? -gl / l.length : NaN, maxDrawdownPct: maxDd, skipped: acct.skipped };
   }
 
+  /** Verkleinert ein run()-Ergebnis für die Übertragung (Worker → Oberfläche): alle Zeilen schlank, die letzte vollständig. */
+  const SLIM_KEYS = ["time", "scoreL", "scoreS", "buy", "sell", "rawBuy", "rawSell", "why", "patBull", "patBear", "patNeutral", "rsi", "structState",
+    "htfDir", "htfActive", "newPH", "newPL", "phTime", "plTime", "lastSH", "prevSH", "lastSL", "prevSL", "emaFast", "emaMid", "emaSlow", "emaTrend",
+    "vwap", "vwapValid", "atr", "slope", "resBot", "supTop"];
+  function slimResult(out) {
+    const n = out.rows.length;
+    const rows = out.rows.map((r, i) => { if (i === n - 1) return r; const o = {}; for (const k of SLIM_KEYS) o[k] = r[k]; return o; });
+    return { rows, zones: out.zones, signals: out.signals };
+  }
+
   // ───────────────────────────── Synthetische Daten (Demo/Tests, keine Marktdaten) ────────
   function mulberry32(seed) {
     return function () { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -632,6 +642,6 @@
   }
 
   return { NA, na, DEFAULTS, profileFor, goldOpen, sessionBar, candlePatterns, rolloverUnits, BULL_PATTERNS, BEAR_PATTERNS, run, project, scenarioWeights, htfDirection, evalTrade, demoBars,
-           PAPER_DEFAULTS, paperNew, paperUpdate, paperSummary,
+           PAPER_DEFAULTS, paperNew, paperUpdate, paperSummary, slimResult,
            _internals: { sma, ema, rma, rsi, atr, linreg, pivot, vwapDaily, crossover, crossunder } };
 });

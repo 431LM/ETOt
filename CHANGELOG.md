@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.0 – 2026-11-29
+* Flüssiger: Berechnung im Hintergrund (Web Worker, mit Rückfall auf den Haupt-Thread); der Worker behält die Historie, pro Live-Update wird nur die laufende Kerze übertragen.
+* Projektion wird direkt auf die Zeichenfläche gemalt (kein Neuaufbau der Zeitachse) und folgt jedem Tick sofort; Form wird im Hintergrund nachgerechnet.
+* Ticks werden pro Bildschirm-Frame gebündelt (max. ~8 Neuzeichnungen/s); Marker nur bei Änderung neu gesetzt; Swing-/Muster-Marker auf die letzten 800 Kerzen begrenzt; Bereiche per CSS-Containment isoliert, Animationen ohne erzwungenes Layout.
+* Früher sichtbar: Vorschau auf der laufenden Kerze („BUY?“/„SELL?“, „Muster?“, „⏳ Mögliches BUY bei Kerzenschluss“), klar als vorläufig markiert; Live-Kurs mit Farbblitz und Countdown bis Kerzenschluss.
+* Messung (Chromium, CPU 4× gedrosselt, Live-Ticks): Hauptthread-Auslastung 1m 95 % → 32 %, 4h 47 % → 28 %.
+
 ## 1.4.0 – 2026-11-29
 * 24/7-Demo-Konto: GitHub-Actions-Runner (`bot/paper-runner.js`, alle 15 min) führt je Timeframe ein Konto mit 100 € Start, Daten im Branch `demo-konto-daten`.
 * App: Umschalter „24/7-Server / Browser“, Übersicht aller Server-Konten, Hinweise bei neuen Server-Trades.

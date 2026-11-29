@@ -15,7 +15,8 @@ def main() -> None:
         if tag not in html:
             raise SystemExit(f"Script-Tag fehlt: {tag}")
         code = (WEB / src).read_text(encoding="utf-8").replace("</script", "<\\/script")
-        html = html.replace(tag, f"<script>/* {src} */\n{code}\n</script>")
+        sid = ' id="toi-engine-src"' if src == "toi-engine.js" else ""
+        html = html.replace(tag, f"<script{sid}>/* {src} */\n{code}\n</script>")
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(html, encoding="utf-8")
     PAGES.parent.mkdir(parents=True, exist_ok=True)
