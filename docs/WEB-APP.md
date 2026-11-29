@@ -2,7 +2,10 @@
 
 Die Web-App zeigt dieselbe Analyse wie der Pine-Indikator in einer eigenen Seite. Sie läuft komplett im Browser, braucht keinen Server und keine Installation.
 
-## Starten
+## Starten am iPad / Handy (GitHub Pages)
+Die App liegt zusätzlich unter `docs/app/index.html`. Einmalig in GitHub einschalten: **Settings → Pages → Source: Deploy from a branch → Branch `claude/toi-pine-script-indicator-my1f1t`, Ordner `/docs` → Save**. Danach ist sie unter `https://431lm.github.io/ETOt/app/` erreichbar. In Safari über **Teilen → Zum Home-Bildschirm** als App-Symbol ablegen.
+
+## Starten am PC
 1. `dist/TOI-App.html` herunterladen.
 2. Doppelklick, die Datei öffnet sich im Browser (Chrome, Edge, Firefox, Safari).
 3. Oben Datenquelle und Timeframe (1m / 5m) wählen.

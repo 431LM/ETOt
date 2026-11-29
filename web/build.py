@@ -4,6 +4,8 @@ from pathlib import Path
 
 WEB = Path(__file__).resolve().parent
 OUT = WEB.parent / "dist" / "TOI-App.html"
+# Kopie für GitHub Pages (Quelle: Branch, Ordner /docs) → https://<user>.github.io/<repo>/app/
+PAGES = WEB.parent / "docs" / "app" / "index.html"
 
 
 def main() -> None:
@@ -16,7 +18,11 @@ def main() -> None:
         html = html.replace(tag, f"<script>/* {src} */\n{code}\n</script>")
     OUT.parent.mkdir(exist_ok=True)
     OUT.write_text(html, encoding="utf-8")
+    PAGES.parent.mkdir(parents=True, exist_ok=True)
+    PAGES.write_text(html, encoding="utf-8")
+    (PAGES.parent.parent / ".nojekyll").write_text("", encoding="utf-8")
     print(f"{OUT} ({OUT.stat().st_size // 1024} KB)")
+    print(f"{PAGES} (GitHub Pages)")
 
 
 if __name__ == "__main__":
