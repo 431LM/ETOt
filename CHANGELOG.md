@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 – 2026-11-29
+* Timeframes 15m, 1h, 4h, 1D mit eigenen Profilen; HTF für 1D = Wochenkerzen (Montag).
+* Live-WebSocket-Stream (Binance) mit sekündlicher Bewertung der laufenden Kerze, Zwischenspeicher für sofortigen TF-Wechsel, Kerzenschluss-Erkennung per Uhr.
+* Kerzen- und Chartmuster (Engulfing, Hammer/Shooting Star, Morning/Evening Star, Three Soldiers/Crows, Doji, Inside Bar, Doppelboden/-top); optional in Score/Trigger (Standard aus).
+* Inspektor beim Darüberfahren/Antippen, Wochenend-Kerzen ausgeblendet.
+* Demo-Konto je Timeframe, Übernachtgebühren (22:00 UTC, freitags ×3).
+* 8 neue Tests (Muster, Symmetrie/Kausalität mit Mustern, Profile, Wochen-HTF, Gebühren).
+
 ## 1.2.0 – 2026-11-29
 * Gedächtnis-Zentrum: virtuelles Demo-Konto (100 €) handelt alle Signale automatisch, mit Journal, Kennzahlen, Equity-Kurve, CSV-Export und Backup.
 * Filter für Gold-Handelszeiten (kein Wochenende, keine Tagespause), Standard an.

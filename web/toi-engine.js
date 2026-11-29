@@ -31,7 +31,8 @@
     threshold: 60, minEdge: 20, trigPb: true, pbLookback: 3, trigBos: true, trigMacd: true,
     wStack: 20, wTrend: 10, wStruct: 15, wHtf: 10, wRsi: 10, wMacd: 10, wVwap: 10, wVol: 5, wRoom: 10,
     evalBars: 60,
-    useHtf: true, htfSec: 900, htfFast: 50, htfSlow: 200,
+    useHtf: true, htfSec: 900, htfFast: 50, htfSlow: 200, htfOffset: 0,
+    usePatterns: false, wPattern: 10, trigPattern: true, patternLookback: 3, dbTolAtr: 0.5,
     goldHours: false,
     projReg: 20, projBars: 30, projDamp: 0.93, driftCap: 0.35, projCone: 1.0, projSR: true, projSRk: 0.35,
   });
@@ -39,7 +40,12 @@
   /** Auto-Profil wie in Pine: 1m → Swing 8/4, Cooldown 10, HTF 15m · 5m → 5/3, 4, HTF 60m */
   function profileFor(tfSec, overrides) {
     const p = Object.assign({}, DEFAULTS);
+    const WEEK_OFFSET = 4 * 86400; // Wochenkerzen beginnen Montag 00:00 UTC (1970-01-05)
     if (tfSec === 300) Object.assign(p, { swingL: 5, swingR: 3, cooldown: 4, htfSec: 3600 });
+    else if (tfSec === 900) Object.assign(p, { swingL: 5, swingR: 3, cooldown: 3, htfSec: 14400, evalBars: 48 });
+    else if (tfSec === 3600) Object.assign(p, { swingL: 5, swingR: 3, cooldown: 3, htfSec: 14400, evalBars: 48 });
+    else if (tfSec === 14400) Object.assign(p, { swingL: 4, swingR: 2, cooldown: 2, htfSec: 86400, evalBars: 30 });
+    else if (tfSec === 86400) Object.assign(p, { swingL: 3, swingR: 2, cooldown: 2, htfSec: 604800, htfOffset: WEEK_OFFSET, htfFast: 10, htfSlow: 40, evalBars: 20 });
     else if (tfSec === 60) Object.assign(p, { swingL: 8, swingR: 4, cooldown: 10, htfSec: 900 });
     return Object.assign(p, overrides || {});
   }
@@ -121,11 +127,11 @@
    * Jede Bar erhält die Richtung der zuletzt ABGESCHLOSSENEN HTF-Kerze. Eine HTF-Kerze gilt als
    * abgeschlossen, sobald eine Bar einer späteren HTF-Periode existiert.
    */
-  function htfDirection(bars, htfSec, fastLen, slowLen) {
+  function htfDirection(bars, htfSec, fastLen, slowLen, offset) {
     const buckets = []; // {key, close}
     const bucketIdx = new Array(bars.length);
     for (let i = 0; i < bars.length; i++) {
-      const key = Math.floor(bars[i].time / htfSec);
+      const key = Math.floor((bars[i].time - (offset || 0)) / htfSec);
       if (!buckets.length || buckets[buckets.length - 1].key !== key) buckets.push({ key, close: bars[i].close });
       else buckets[buckets.length - 1].close = bars[i].close;
       bucketIdx[i] = buckets.length - 1;
@@ -146,6 +152,52 @@
     if (wd === 5 && h >= 21) return false;
     if (wd === 0 && h < 23) return false;
     return !(h >= 21 && h < 23);
+  }
+
+  // ───────────────────────────── Kerzenmuster (nur bestätigte Kerzen, symmetrisch Long/Short) ──
+  const BULL_PATTERNS = ["Bullish Engulfing", "Hammer", "Morning Star", "Three White Soldiers", "Doppelboden"];
+  const BEAR_PATTERNS = ["Bearish Engulfing", "Shooting Star", "Evening Star", "Three Black Crows", "Doppeltop"];
+  const REVERSAL_BULL = ["Bullish Engulfing", "Hammer", "Morning Star"];
+  const REVERSAL_BEAR = ["Bearish Engulfing", "Shooting Star", "Evening Star"];
+  /** Klassische Kerzenmuster je Bar; Mindestgröße relativ zur ATR filtert Mikro-Kerzen. */
+  function candlePatterns(bars, atrArr) {
+    return bars.map((b, i) => {
+      const bull = [], bear = [], neutral = [];
+      const A = atrArr[i];
+      if (na(A) || A <= 0) return { bull, bear, neutral };
+      const body = (x) => Math.abs(x.close - x.open), rng = (x) => x.high - x.low;
+      const up = (x) => x.close > x.open, dn = (x) => x.close < x.open;
+      const upper = (x) => x.high - Math.max(x.open, x.close), lower = (x) => Math.min(x.open, x.close) - x.low;
+      const p1 = bars[i - 1], p2 = bars[i - 2];
+      // Engulfing
+      if (p1 && dn(p1) && up(b) && b.open <= p1.close && b.close >= p1.open && body(b) > body(p1) && body(b) >= 0.3 * A) bull.push("Bullish Engulfing");
+      if (p1 && up(p1) && dn(b) && b.open >= p1.close && b.close <= p1.open && body(b) > body(p1) && body(b) >= 0.3 * A) bear.push("Bearish Engulfing");
+      // Hammer / Shooting Star am lokalen Tief/Hoch der letzten 5 Kerzen
+      if (i >= 4 && rng(b) >= 0.5 * A) {
+        let lowest = true, highest = true;
+        for (let j = i - 4; j < i; j++) { if (bars[j].low < b.low) lowest = false; if (bars[j].high > b.high) highest = false; }
+        if (lowest && lower(b) >= 2 * body(b) && upper(b) <= 0.25 * rng(b)) bull.push("Hammer");
+        if (highest && upper(b) >= 2 * body(b) && lower(b) <= 0.25 * rng(b)) bear.push("Shooting Star");
+      }
+      // Morning / Evening Star
+      if (p2 && dn(p2) && body(p2) >= 0.5 * A && body(p1) <= 0.3 * body(p2) && up(b) && b.close > (p2.open + p2.close) / 2) bull.push("Morning Star");
+      if (p2 && up(p2) && body(p2) >= 0.5 * A && body(p1) <= 0.3 * body(p2) && dn(b) && b.close < (p2.open + p2.close) / 2) bear.push("Evening Star");
+      // Three White Soldiers / Three Black Crows
+      if (p2 && [p2, p1, b].every((x) => up(x) && body(x) >= 0.4 * A) && p1.close > p2.close && b.close > p1.close && p1.open >= p2.open && b.open >= p1.open) bull.push("Three White Soldiers");
+      if (p2 && [p2, p1, b].every((x) => dn(x) && body(x) >= 0.4 * A) && p1.close < p2.close && b.close < p1.close && p1.open <= p2.open && b.open <= p1.open) bear.push("Three Black Crows");
+      // neutral (nur Info)
+      if (rng(b) >= 0.3 * A && body(b) <= 0.1 * rng(b)) neutral.push("Doji");
+      if (p1 && b.high < p1.high && b.low > p1.low) neutral.push("Inside Bar");
+      return { bull, bear, neutral };
+    });
+  }
+
+  /** Gehört eine Kerze [t, t+tf) zur Gold-Handelszeit? Tageskerzen: Mittag zählt (Sa/So fallen weg). */
+  function sessionBar(t, tf) {
+    if (tf >= 86400) return goldOpen(t + 12 * 3600);
+    if (tf <= 3600) return goldOpen(t);
+    for (let x = t; x < t + tf; x += 1800) if (goldOpen(x)) return true;
+    return false;
   }
 
   // ───────────────────────────── Zonen ────────────────────────────────────────────────────
@@ -237,7 +289,9 @@
     const lr0 = linreg(c, p.projReg, 0), lr1 = linreg(c, p.projReg, 1);
     const slope = lr0.map((x, i) => (na(x) || na(lr1[i])) ? NA : x - lr1[i]);
     const ph = pivot(h, p.swingL, p.swingR, true), pl = pivot(lo, p.swingL, p.swingR, false);
-    const htf = p.useHtf ? htfDirection(bars, p.htfSec, p.htfFast, p.htfSlow) : new Array(n).fill(NA);
+    const htf = p.useHtf ? htfDirection(bars, p.htfSec, p.htfFast, p.htfSlow, p.htfOffset) : new Array(n).fill(NA);
+    const cpat = candlePatterns(bars, a);
+    let lastSHTimePrev = null, lastSLTimePrev = null, dbArm = null, dtArm = null, lastPatBull = -1e9, lastPatBear = -1e9;
 
     let lastSH = NA, prevSH = NA, lastSL = NA, prevSL = NA, lastSHTime = null, lastSLTime = null;
     let structState = 0, prevLastSH = NA, prevLastSL = NA;
@@ -258,8 +312,8 @@
 
       // Struktur
       const newPH = !na(ph[i]), newPL = !na(pl[i]);
-      if (newPH) { prevSH = lastSH; lastSH = ph[i]; lastSHTime = bars[i - p.swingR].time; }
-      if (newPL) { prevSL = lastSL; lastSL = pl[i]; lastSLTime = bars[i - p.swingR].time; }
+      if (newPH) { prevSH = lastSH; lastSHTimePrev = lastSHTime; lastSH = ph[i]; lastSHTime = bars[i - p.swingR].time; }
+      if (newPL) { prevSL = lastSL; lastSLTimePrev = lastSLTime; lastSL = pl[i]; lastSLTime = bars[i - p.swingR].time; }
       if (newPH || newPL) {
         const have = !na(prevSH) && !na(prevSL);
         if (have && lastSH > prevSH && lastSL > prevSL) structState = 1;
@@ -269,6 +323,27 @@
       const xDn = i > 0 && crossunder(c[i], lastSL, c[i - 1], prevLastSL);
       if (xUp) structState = 1;
       if (xDn) structState = -1;
+
+      // Chartmuster Doppelboden / Doppeltop (aus bestätigten Swings, Bestätigung per Nackenlinien-Bruch)
+      const patBull = cpat[i].bull.slice(), patBear = cpat[i].bear.slice();
+      if (!na(atrI)) {
+        const tol = p.dbTolAtr * atrI;
+        if (newPL && !na(prevSL) && Math.abs(lastSL - prevSL) <= tol && lastSHTime !== null && lastSLTimePrev !== null && lastSHTime > lastSLTimePrev && lastSHTime < lastSLTime)
+          dbArm = { neck: lastSH, floor: Math.min(lastSL, prevSL) };
+        if (newPH && !na(prevSH) && Math.abs(lastSH - prevSH) <= tol && lastSLTime !== null && lastSHTimePrev !== null && lastSLTime > lastSHTimePrev && lastSLTime < lastSHTime)
+          dtArm = { neck: lastSL, ceil: Math.max(lastSH, prevSH) };
+        if (dbArm) {
+          if (c[i] < dbArm.floor - tol) dbArm = null;
+          else if (c[i] > dbArm.neck && i > 0 && c[i - 1] <= dbArm.neck) { patBull.push("Doppelboden"); dbArm = null; }
+        }
+        if (dtArm) {
+          if (c[i] > dtArm.ceil + tol) dtArm = null;
+          else if (c[i] < dtArm.neck && i > 0 && c[i - 1] >= dtArm.neck) { patBear.push("Doppeltop"); dtArm = null; }
+        }
+      }
+      const isDir = (arr, names) => arr.some((x) => names.includes(x));
+      if (isDir(patBull, BULL_PATTERNS)) lastPatBull = i;
+      if (isDir(patBear, BEAR_PATTERNS)) lastPatBear = i;
 
       // Zonen
       if (newPH && !na(atrI)) addZone(resZones, ph[i], ph[i] - atrI * p.zoneWidth, lastSHTime, p.maxZones);
@@ -307,6 +382,11 @@
         const room = d === 1 ? distRes : distSup;
         const roomOk = na(room) || (!na(atrI) && room >= p.minRoom * atrI);
         add("Raum bis Gegenzone", p.wRoom, roomOk ? 1 : 0, roomOk ? "ok" : "no");
+        if (p.usePatterns) {
+          const own = d === 1 ? lastPatBull : lastPatBear, opp = d === 1 ? lastPatBear : lastPatBull;
+          const pOk = i - own < p.patternLookback && !(i - opp < p.patternLookback && opp >= own);
+          add("Chartmuster (letzte " + p.patternLookback + " Kerzen)", p.wPattern, pOk ? 1 : 0, pOk ? "ok" : "no");
+        }
         return { value: avail > 0 ? earned / avail * 100 : 0, factors: f };
       };
       const sL = score(1), sS = score(-1), scL = sL.value, scS = sS.value;
@@ -325,7 +405,14 @@
       const tPbS = p.trigPb && bsTouchS !== null && i - bsTouchS <= p.pbLookback && !na(mid) && c[i] < mid && c[i] < o[i];
       const tBosL = p.trigBos && xUp, tBosS = p.trigBos && xDn;
       const tMacdL = p.trigMacd && mxUp, tMacdS = p.trigMacd && mxDn;
-      const trigL = tPbL || tBosL || tMacdL, trigS = tPbS || tBosS || tMacdS;
+      // Muster-Trigger: Umkehrmuster am richtigen Ort (EMA 20 oder S/R-Zone berührt) bzw. Doppelboden/-top-Bruch
+      const nearSup = !na(supTop) && !na(atrI) && lo[i] <= supTop + 0.25 * atrI;
+      const nearRes = !na(resBot) && !na(atrI) && h[i] >= resBot - 0.25 * atrI;
+      const locL = (!na(mid) && Math.min(lo[i], i > 0 ? lo[i - 1] : lo[i]) <= mid) || nearSup;
+      const locS = (!na(mid) && Math.max(h[i], i > 0 ? h[i - 1] : h[i]) >= mid) || nearRes;
+      const tPatL = p.usePatterns && p.trigPattern && ((isDir(patBull, REVERSAL_BULL) && locL) || patBull.includes("Doppelboden"));
+      const tPatS = p.usePatterns && p.trigPattern && ((isDir(patBear, REVERSAL_BEAR) && locS) || patBear.includes("Doppeltop"));
+      const trigL = tPbL || tBosL || tMacdL || tPatL, trigS = tPbS || tBosS || tMacdS || tPatS;
       const sessOk = !p.goldHours || goldOpen(bars[i].time);
       const rawBuy = warm && sessOk && volaOk && trigL && !extL && scL >= p.threshold && scL - scS >= p.minEdge;
       const rawSell = warm && sessOk && volaOk && trigS && !extS && scS >= p.threshold && scS - scL >= p.minEdge && !rawBuy;
@@ -336,9 +423,9 @@
       if (sell) lastSell = i;
 
       let why;
-      const trigTxt = (pb, bos, mc) => [pb && "Pullback", bos && "BOS", mc && "MACD"].filter(Boolean).join(" + ");
-      if (rawBuy) why = "Trigger: " + trigTxt(tPbL, tBosL, tMacdL);
-      else if (rawSell) why = "Trigger: " + trigTxt(tPbS, tBosS, tMacdS);
+      const trigTxt = (pb, bos, mc, pt, pats) => [pb && "Pullback", bos && "BOS", mc && "MACD", pt && pats.join("/")].filter(Boolean).join(" + ");
+      if (rawBuy) why = "Trigger: " + trigTxt(tPbL, tBosL, tMacdL, tPatL, patBull);
+      else if (rawSell) why = "Trigger: " + trigTxt(tPbS, tBosS, tMacdS, tPatS, patBear);
       else if (!warm) why = "Warm-up (zu wenig Historie)";
       else if (!sessOk) why = "Gold-Markt geschlossen (Wochenende/Tagespause)";
       else if (!volaOk) why = "Volatilität außerhalb Bereich";
@@ -379,7 +466,7 @@
         time: bars[i].time, scoreL: scL, scoreS: scS, factorsL: sL.factors, factorsS: sS.factors,
         rawBuy, rawSell, buy, sell, why, structState, htfDir, htfActive,
         newPH, newPL, phTime: newPH ? lastSHTime : null, plTime: newPL ? lastSLTime : null, lastSH, lastSL, prevSH, prevSL,
-        bosUp: xUp, bosDn: xDn, resBot, resTop, supTop, supBot, distRes, distSup,
+        bosUp: xUp, bosDn: xDn, patBull, patBear, patNeutral: cpat[i].neutral, resBot, resTop, supTop, supBot, distRes, distSup,
         levelsL: lvL, levelsS: lvS, atr: atrI, atrRatio, volaOk, rsi: r[i], macdHist: mHist[i], macdHistPrev: i > 0 ? mHist[i - 1] : NA,
         volValid, relVol, vwap: vw[i], vwapValid, slope: slope[i],
         emaFast: eFast[i], emaMid: eMid[i], emaSlow: eSlow[i], emaTrend: eTrend[i],
@@ -401,7 +488,20 @@
    *  · Geprüft wird ab der Kerze NACH dem Einstieg. SL und Ziel in derselben Kerze ⇒ SL (konservativ).
    *  · Jede Kerze wird genau einmal verarbeitet (lastBarTime) ⇒ wiederholte Aufrufe ändern nichts.
    */
-  const PAPER_DEFAULTS = Object.freeze({ startBalance: 100, riskPct: 2, exitMode: "split", spread: 0.45, leverage: 20, maxOpen: 1, minBalance: 5 });
+  const PAPER_DEFAULTS = Object.freeze({ startBalance: 100, riskPct: 2, exitMode: "split", spread: 0.45, leverage: 20, maxOpen: 1, minBalance: 5, overnightPct: 0.02 });
+
+  /** Anzahl Übernacht-Abrechnungen (22:00 UTC) in (t1, t2]; Freitag zählt dreifach (Wochenende), Sa/So keine. */
+  function rolloverUnits(t1, t2) {
+    let n = 0;
+    for (let d = Math.floor(t1 / 86400); d <= Math.floor(t2 / 86400); d++) {
+      const ro = d * 86400 + 22 * 3600;
+      if (ro <= t1 || ro > t2) continue;
+      const wd = new Date(ro * 1000).getUTCDay();
+      if (wd === 6 || wd === 0) continue;
+      n += wd === 5 ? 3 : 1;
+    }
+    return n;
+  }
 
   function paperNew(opts) {
     const cfg = Object.assign({}, PAPER_DEFAULTS, opts && opts.cfg);
@@ -418,13 +518,13 @@
     pos.unitsLeft -= units;
     if (pos.unitsLeft > 1e-12) return false;
     const grossUsd = pos.legs.reduce((s, l) => s + l.pnlUsd, 0);
-    const netUsd = grossUsd - pos.costUsd;
+    const netUsd = grossUsd - pos.costUsd - (pos.feeUsd || 0);
     const pnlEur = netUsd / eurusd;
     acct.balance += pnlEur;
     const exitPrice = pos.legs.reduce((s, l) => s + l.price * l.units, 0) / pos.units;
     const result = pnlEur > 0.005 ? "W" : pnlEur < -0.005 ? "L" : "BE";
     acct.closed.push({ id: pos.id, dir: pos.dir, time: pos.time, entry: pos.entry, sl: pos.sl, tp1: pos.tp1, tp2: pos.tp2, score: pos.score,
-      units: pos.units, exitTime: time, exitPrice, reason: pos.legs.map((l) => l.reason).join(" + "), costEur: pos.costUsd / eurusd,
+      units: pos.units, exitTime: time, exitPrice, reason: pos.legs.map((l) => l.reason).join(" + "), costEur: pos.costUsd / eurusd, feeEur: (pos.feeUsd || 0) / eurusd,
       pnlEur, result, balanceAfter: acct.balance, riskEur: pos.riskEur });
     return true;
   }
@@ -453,6 +553,12 @@
         const pos = acct.open[k];
         if (b.time <= pos.time) continue;
         pos.barsHeld++;
+        if (cfg.overnightPct) {
+          const from = pos.feeT || pos.time, to = b.time + tfSec;
+          const nights = rolloverUnits(from, to);
+          if (nights) pos.feeUsd = (pos.feeUsd || 0) + nights * cfg.overnightPct / 100 * pos.unitsLeft * pos.entry;
+          pos.feeT = to;
+        }
         const d = pos.dir;
         const hitSL = d === 1 ? b.low <= pos.slCur : b.high >= pos.slCur;
         const hit1 = d === 1 ? b.high >= pos.tp1 : b.low <= pos.tp1;
@@ -479,7 +585,7 @@
           units = Math.min(units, acct.balance * eurusd * cfg.leverage / s.entry);
           if (units > 0) {
             acct.open.push({ id: acct.nextId++, dir: s.dir, time: s.time, entry: s.entry, sl: s.sl, tp1: s.tp1, tp2: s.tp2, score: s.score,
-              units, unitsLeft: units, slCur: s.sl, tp1Done: false, barsHeld: 0, costUsd: cfg.spread * units, riskEur, legs: [] });
+              units, unitsLeft: units, slCur: s.sl, tp1Done: false, barsHeld: 0, costUsd: cfg.spread * units, feeUsd: 0, feeT: b.time + tfSec, riskEur, legs: [] });
           }
         }
       }
@@ -495,7 +601,7 @@
     let peak = acct.cfg.startBalance, maxDd = 0, bal = acct.cfg.startBalance;
     for (const t of c) { bal = t.balanceAfter; peak = Math.max(peak, bal); maxDd = Math.max(maxDd, (peak - bal) / peak * 100); }
     const er = eurusd > 0 ? eurusd : 1.08;
-    const unreal = acct.open.reduce((s, p) => s + (p.legs.reduce((a, g) => a + g.pnlUsd, 0) + p.dir * (lastPrice - p.entry) * p.unitsLeft - p.costUsd) / er, 0);
+    const unreal = acct.open.reduce((s, p) => s + (p.legs.reduce((a, g) => a + g.pnlUsd, 0) + p.dir * (lastPrice - p.entry) * p.unitsLeft - p.costUsd - (p.feeUsd || 0)) / er, 0);
     return { balance: acct.balance, equity: acct.balance + (na(unreal) ? 0 : unreal), unrealized: unreal, pnl: acct.balance - acct.cfg.startBalance,
       pnlPct: (acct.balance / acct.cfg.startBalance - 1) * 100, trades: c.length, wins: w.length, losses: l.length, be: c.length - w.length - l.length,
       winRate: (w.length + l.length) ? w.length / (w.length + l.length) * 100 : NaN, profitFactor: gl > 0 ? gw / gl : (gw > 0 ? Infinity : NaN),
@@ -525,7 +631,7 @@
     return out;
   }
 
-  return { NA, na, DEFAULTS, profileFor, goldOpen, run, project, scenarioWeights, htfDirection, evalTrade, demoBars,
+  return { NA, na, DEFAULTS, profileFor, goldOpen, sessionBar, candlePatterns, rolloverUnits, BULL_PATTERNS, BEAR_PATTERNS, run, project, scenarioWeights, htfDirection, evalTrade, demoBars,
            PAPER_DEFAULTS, paperNew, paperUpdate, paperSummary,
            _internals: { sma, ema, rma, rsi, atr, linreg, pivot, vwapDaily, crossover, crossunder } };
 });

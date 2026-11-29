@@ -8,7 +8,7 @@ Die App liegt zusätzlich unter `docs/app/index.html`. Einmalig in GitHub einsch
 ## Starten am PC
 1. `dist/TOI-App.html` herunterladen.
 2. Doppelklick, die Datei öffnet sich im Browser (Chrome, Edge, Firefox, Safari).
-3. Oben Datenquelle und Timeframe (1m / 5m) wählen.
+3. Oben Datenquelle und Timeframe wählen (1m, 5m, 15m, 1h, 4h, 1D).
 
 Die Datei enthält Chart-Bibliothek und Engine. Eine Internetverbindung braucht sie nur für die Kursdaten.
 
@@ -97,3 +97,46 @@ Ein virtuelles Konto handelt **jedes Signal der App automatisch** und merkt sich
 | 1m | 3,5 Tage (davon ~2,5 Handelstage) | 49 | 35 % | 0,48 | 73,74 € |
 
 Ohne Spread: 5m 119 €, 1m 81 €. Auf **1m frisst der Spread einen großen Teil der Bewegung**, und auch ohne Kosten ist das Ergebnis negativ. Die Stichproben sind **viel zu klein** für eine belastbare Aussage. Das Demo-Konto ist genau dafür da, über Wochen echte Daten zu sammeln.
+
+
+## Version 1.3: Timeframes, Live-Stream, Muster, Inspektor
+**Timeframes 1m · 5m · 15m · 1h · 4h · 1D** mit eigenem Profil je Timeframe:
+| TF | Swing L/R | Cooldown | HTF-Filter | Timeout Demo-Konto |
+|---|---|---|---|---|
+| 1m | 8/4 | 10 | 15m | 60 Kerzen |
+| 5m | 5/3 | 4 | 1h | 60 |
+| 15m | 5/3 | 3 | 4h | 48 |
+| 1h | 5/3 | 3 | 4h | 48 |
+| 4h | 4/2 | 2 | 1D | 30 |
+| 1D | 3/2 | 2 | 1 Woche (EMA 10/40, Wochenbeginn Montag) | 20 |
+
+**Live statt Abfrage:** Mit Binance läuft ein WebSocket-Stream. Die laufende Kerze bewegt sich bei jedem Handel, ihre vorläufige Bewertung wird höchstens einmal pro Sekunde neu berechnet. Bei Kerzenschluss folgt sofort die volle Neuberechnung. Eine Abfrage alle 30 s dient als Sicherheitsnetz. Bricht der Stream ab, verbindet die App neu, und der Status zeigt „Abfrage“. Ein bereits geladener Timeframe öffnet sich sofort aus dem Zwischenspeicher (~150 ms).
+
+**Inspektor:** Fährst du über eine Kerze oder tippst sie auf dem iPad an, zeigt die App ihre Analyse: OHLC, Score Long/Short, Signal oder Grund, erkannte Muster, RSI, Struktur und HTF.
+
+**Gold-Handelszeiten:** Wochenend- und Pausen-Kerzen werden ausgeblendet. Der Chart sieht damit aus wie ein XAUUSD-Chart. Während der Markt geschlossen ist, zeigt der Status „Gold-Markt geschlossen“.
+
+**Bekannte Muster** (nur geschlossene Kerzen, symmetrisch Long/Short, Mindestgröße relativ zur ATR):
+* Kerzen: Bullish/Bearish Engulfing, Hammer / Shooting Star (nur am lokalen Tief/Hoch der letzten 5 Kerzen), Morning/Evening Star, Three White Soldiers / Three Black Crows, Doji und Inside Bar (neutral, nur Info).
+* Chartmuster: **Doppelboden / Doppeltop** aus zwei bestätigten Swings innerhalb von 0,5 ATR. Gemeldet wird erst beim Schlusskurs jenseits der Nackenlinie, nie vorher.
+* Im Chart erscheinen sie als grüne/rote Punkte. Namen zeigt der Inspektor, auf Wunsch auch direkt im Chart (Einstellungen).
+* **In Score/Trigger standardmäßig AUS.** Im Test auf echten Kursen brachten die Muster keinen konsistenten Vorteil (siehe unten). Schaltbar unter Einstellungen als „experimentell“.
+
+**Demo-Konto je Timeframe:** Jeder Timeframe hat sein eigenes Konto. Ein bestehendes Konto aus Version 1.2 wird automatisch übernommen. **Übernachtgebühren** sind neu: Abrechnung 22:00 UTC, freitags dreifach. Standard 0,02 % des Positionswerts je Nacht, ein Platzhalter. Den echten Satz findest du auf eToro bei Gold unter Gebühren und stellst ihn unter „Konto-Regeln“ ein.
+
+### Backtest auf echten PAXG-Kursen (29.11.2026; Standardregeln, Spread 0,45, Übernacht 0,02 %, nur Gold-Handelszeiten)
+| TF | Zeitraum | Muster | Trades | Quote | Profit-Faktor | Konto | 1. Hälfte | 2. Hälfte |
+|---|---|---|---|---|---|---|---|---|
+| 1m | 2 Tage | aus | 50 | 34 % | 0,48 | 73 € | 83 € | 88 € |
+| 5m | 15 Tage | aus | 86 | 52 % | 1,01 | 101 € | 103 € | 100 € |
+| 15m | 2 Monate | aus | 137 | 45 % | 0,71 | 67 € | 72 € | 95 € |
+| 1h | 8 Monate | aus | 128 | 46 % | 0,87 | 84 € | 87 € | 99 € |
+| **4h** | **16 Monate** | aus | **80** | **56 %** | **1,51** | **134 €** | **112 €** | **120 €** |
+| 1D | 6 Jahre | aus | 76 | 53 % | 1,20 | 112 € | 97 € | 115 € |
+| 5m / 15m / 1h / 4h / 1D | | **an** | | | 0,91 / 0,63 / 0,98 / 1,44 / 1,18 | 93 / 60 / 98 / 130 / 110 € | | |
+
+Die Hälften-Spalten sind jeweils ein frisches 100-€-Konto nur für diese Hälfte. Einordnung:
+* **4h ist der einzige Timeframe, der in beiden Hälften klar positiv ist.** Kürzere Timeframes verlieren nach Kosten.
+* Die Muster verbessern das Ergebnis nicht verlässlich. Sie bleiben ein visuelles Hilfsmittel.
+* In der App kann das 4h-Konto abweichen (z. B. +46 %), weil das Fenster etwas anders abgegrenzt ist (Wochenend-Kerzen, Historienbeginn).
+* Alles beruht auf PAXG, nicht auf eToro-Kursen. Vergangene Ergebnisse sind keine Garantie.

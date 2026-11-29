@@ -10,7 +10,7 @@ python3 -m unittest discover -s tests -v
 echo
 if command -v node >/dev/null; then
   echo "== Node: Web-Engine"
-  node --test web/test/engine.test.js web/test/paper.test.js
+  node --test web/test/engine.test.js web/test/paper.test.js web/test/patterns.test.js
 else
   echo "== Node nicht installiert – Web-Engine-Tests übersprungen"
 fi
