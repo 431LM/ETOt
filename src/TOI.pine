@@ -1,0 +1,739 @@
+//@version=6
+// ═══════════════════════════════════════════════════════════════════════════════════════
+//  Trading Overlay Intelligence (TOI) · v1.0.0
+//  Zielmarkt V1 : XAUUSD (Gold) · 1-Minuten- und 5-Minuten-Chart
+//  Zweck        : Chart-Analyse-Overlay für manuelle Entscheidungen (z. B. auf eToro).
+//                 KEIN Trading-Bot, KEINE Orderausführung, KEINE Anlageberatung.
+//
+//  Repainting-Policy (Details: docs/REPAINTING.md)
+//   · Swings, Struktur, Zonen, Statistik  → nur auf geschlossenen Kerzen (barstate.isconfirmed)
+//   · Signale                             → Standard: nur bei Kerzenschluss (Modus "Bestätigt")
+//   · HTF-Filter                          → request.security(expr[1], lookahead_on) = nur
+//                                           abgeschlossene HTF-Kerzen (offizielles No-Repaint-Idiom)
+//   · Dashboard / Projektion / EMAs / VWAP → laufende Kerze verändert die Werte (gekennzeichnet)
+// ═══════════════════════════════════════════════════════════════════════════════════════
+indicator("Trading Overlay Intelligence (TOI)", shorttitle = "TOI", overlay = true, max_lines_count = 500, max_labels_count = 500, max_boxes_count = 500, max_polylines_count = 100)
+
+// ═══════════════════════════════ MODUL 0 · KONSTANTEN & TYPEN ═══════════════════════════
+const string TOI_VERSION = "1.0.0"
+
+const string G_GEN  = "0 · Allgemein"
+const string G_EMA  = "1 · Trend (EMA)"
+const string G_OSC  = "2 · Momentum (RSI / MACD)"
+const string G_RISK = "3 · Volatilität & Risiko (ATR)"
+const string G_VOL  = "4 · VWAP & Volumen"
+const string G_STR  = "5 · Marktstruktur (Swings)"
+const string G_ZONE = "6 · Support/Resistance-Zonen"
+const string G_HTF  = "7 · Höherer Timeframe (HTF)"
+const string G_SIG  = "8 · Signal-Engine"
+const string G_W    = "9 · Score-Gewichte"
+const string G_PROJ = "10 · Projektion (Szenarien)"
+const string G_DASH = "11 · Dashboard & Statistik"
+
+const string MODE_CONF = "Bestätigt (Kerzenschluss)"
+const string MODE_LIVE = "Live (repaintet intrabar)"
+
+// Support-/Resistance-Zone (reine Daten; Zeichnung erfolgt separat auf der letzten Bar)
+type Zone
+    float top
+    float bottom
+    int   left
+    int   touches = 1
+
+// Ausgelöstes Signal für die chartinterne Auswertung (TP1 vs. SL)
+type Trade
+    int   dir
+    float entry
+    float sl
+    float tp1
+    int   bar
+
+// Aggregierte Signal-Statistik
+type Stats
+    int signals  = 0
+    int wins     = 0
+    int losses   = 0
+    int timeouts = 0
+
+// ═══════════════════════════════ MODUL 1 · INPUTS ═══════════════════════════════════════
+// --- 0 · Allgemein
+string iProfile    = input.string("Auto", "Parameter-Profil", options = ["Auto", "Manuell"], group = G_GEN, tooltip = "Auto: abgestimmte Swing-, Cooldown- und HTF-Werte für 1m bzw. 5m. Auf allen anderen Timeframes gelten automatisch die manuellen Werte.")
+string iSignalMode = input.string(MODE_CONF, "Signalmodus", options = [MODE_CONF, MODE_LIVE], group = G_GEN, tooltip = "Bestätigt: Signale erscheinen erst bei Kerzenschluss und verschwinden nie wieder (kein Repainting). Live: Signale können während der Kerze erscheinen UND wieder verschwinden.")
+bool   iMarkUnval  = input.bool(true, "Nicht validierte Märkte/Timeframes markieren", group = G_GEN)
+bool   iUseSession = input.bool(false, "Session-Filter", group = G_GEN, inline = "sess")
+string iSession    = input.session("0800-2100", "", group = G_GEN, inline = "sess")
+string iTimezone   = input.string("Europe/Berlin", "Zeitzone der Session", group = G_GEN)
+
+// --- 1 · Trend (EMA)
+int   iEmaFastLen  = input.int(9, "EMA schnell", minval = 1, group = G_EMA, inline = "e1")
+color iEmaFastCol  = input.color(#00BCD4, "", group = G_EMA, inline = "e1")
+int   iEmaMidLen   = input.int(20, "EMA mittel", minval = 1, group = G_EMA, inline = "e2")
+color iEmaMidCol   = input.color(#FFEB3B, "", group = G_EMA, inline = "e2")
+int   iEmaSlowLen  = input.int(50, "EMA langsam", minval = 1, group = G_EMA, inline = "e3")
+color iEmaSlowCol  = input.color(#AB47BC, "", group = G_EMA, inline = "e3")
+int   iEmaTrendLen = input.int(200, "EMA Trend", minval = 1, group = G_EMA, inline = "e4")
+color iEmaTrendCol = input.color(#E0E0E0, "", group = G_EMA, inline = "e4")
+bool  iShowEmas    = input.bool(true, "EMAs anzeigen", group = G_EMA)
+
+// --- 2 · Momentum
+int   iRsiLen   = input.int(14, "RSI Länge", minval = 2, group = G_OSC)
+float iRsiOB    = input.float(70.0, "RSI überkauft", minval = 50.0, maxval = 100.0, group = G_OSC, inline = "rsi")
+float iRsiOS    = input.float(30.0, "überverkauft", minval = 0.0, maxval = 50.0, group = G_OSC, inline = "rsi")
+int   iMacdFast = input.int(12, "MACD schnell", minval = 1, group = G_OSC, inline = "macd")
+int   iMacdSlow = input.int(26, "langsam", minval = 2, group = G_OSC, inline = "macd")
+int   iMacdSig  = input.int(9, "Signal", minval = 1, group = G_OSC, inline = "macd")
+
+// --- 3 · Volatilität & Risiko
+int   iAtrLen     = input.int(14, "ATR Länge", minval = 1, group = G_RISK)
+bool  iUseVola    = input.bool(true, "Volatilitätsfilter (ATR / ATR-Mittel)", group = G_RISK, tooltip = "Blockiert Signale in toten Phasen (Verhältnis zu klein) und in News-Spikes (Verhältnis zu groß).")
+int   iAtrBaseLen = input.int(100, "ATR-Mittel Länge", minval = 10, group = G_RISK)
+float iAtrMin     = input.float(0.6, "ATR-Verhältnis min.", minval = 0.0, step = 0.05, group = G_RISK, inline = "vr")
+float iAtrMax     = input.float(2.8, "max.", minval = 0.5, step = 0.1, group = G_RISK, inline = "vr")
+float iExtAtr     = input.float(2.5, "Überdehnung: max. Abstand zu EMA mittel (× ATR)", minval = 0.5, step = 0.1, group = G_RISK)
+float iSlAtr      = input.float(1.5, "Stop-Fallback ohne Swing (× ATR)", minval = 0.1, step = 0.1, group = G_RISK)
+float iSlBufAtr   = input.float(0.2, "Stop-Puffer hinter Swing (× ATR)", minval = 0.0, step = 0.05, group = G_RISK)
+float iSlMinAtr   = input.float(0.75, "Stop-Abstand min. (× ATR)", minval = 0.1, step = 0.05, group = G_RISK, inline = "slr")
+float iSlMaxAtr   = input.float(3.0, "max.", minval = 0.2, step = 0.1, group = G_RISK, inline = "slr")
+float iTp1R       = input.float(1.0, "TP1 (× Risiko R)", minval = 0.1, step = 0.1, group = G_RISK, inline = "tp")
+float iTp2R       = input.float(2.0, "TP2 (× R)", minval = 0.1, step = 0.1, group = G_RISK, inline = "tp")
+
+// --- 4 · VWAP & Volumen
+bool  iShowVwap    = input.bool(true, "VWAP anzeigen", group = G_VOL, inline = "vw")
+color iVwapCol     = input.color(#FF9800, "", group = G_VOL, inline = "vw")
+int   iVolLen      = input.int(20, "Volumen-Mittel Länge", minval = 2, group = G_VOL)
+float iRelVolThr   = input.float(1.3, "Rel. Volumen Schwelle", minval = 0.1, step = 0.1, group = G_VOL)
+float iVolValidPct = input.float(90.0, "Volumen gültig ab (% Bars mit Volumen > 0)", minval = 0.0, maxval = 100.0, group = G_VOL, tooltip = "Gold-CFDs liefern meist nur Tick-Volumen, manche Datenquellen gar keins. Unterhalb dieser Abdeckung werden VWAP und Volumen-Faktor deaktiviert und aus dem Score herausgerechnet.")
+
+// --- 5 · Marktstruktur
+int  iSwingL        = input.int(5, "Swing-Länge links (manuell)", minval = 1, maxval = 50, group = G_STR, inline = "sw")
+int  iSwingR        = input.int(3, "rechts", minval = 1, maxval = 50, group = G_STR, inline = "sw", tooltip = "Ein Swing ist erst 'rechts' Bars nach dem Hoch/Tief bestätigt. Das ist eine bewusste Verzögerung, keine Vorschau.")
+bool iShowSwings    = input.bool(true, "Bestätigte Swing-Punkte anzeigen", group = G_STR)
+bool iShowStructLbl = input.bool(true, "HH / HL / LH / LL Labels", group = G_STR)
+bool iShowBos       = input.bool(true, "Break-of-Structure (BOS) markieren", group = G_STR)
+
+// --- 6 · Zonen
+bool  iShowZones = input.bool(true, "Zonen anzeigen", group = G_ZONE)
+float iZoneWidth = input.float(0.6, "Zonenbreite (× ATR)", minval = 0.05, step = 0.05, group = G_ZONE)
+int   iMaxZones  = input.int(4, "Max. Zonen je Seite", minval = 1, maxval = 20, group = G_ZONE)
+float iBreakAtr  = input.float(0.25, "Bruch-Puffer (× ATR)", minval = 0.0, step = 0.05, group = G_ZONE)
+bool  iFlipZones = input.bool(true, "Gebrochene Zonen umkehren (R→S / S→R)", group = G_ZONE)
+float iMinRoom   = input.float(1.0, "Min. Raum bis Gegenzone (× ATR)", minval = 0.0, step = 0.1, group = G_ZONE)
+color iResCol    = input.color(#F23645, "Widerstand", group = G_ZONE, inline = "zc")
+color iSupCol    = input.color(#089981, "Unterstützung", group = G_ZONE, inline = "zc")
+
+// --- 7 · HTF
+bool   iUseHtf  = input.bool(true, "HTF-Trendfilter verwenden", group = G_HTF)
+bool   iHtfAuto = input.bool(true, "HTF automatisch (1m → 15m, 5m → 60m)", group = G_HTF)
+string iHtfTf   = input.timeframe("15", "HTF manuell", group = G_HTF)
+int    iHtfFast = input.int(50, "HTF EMA schnell", minval = 1, group = G_HTF, inline = "he")
+int    iHtfSlow = input.int(200, "langsam", minval = 2, group = G_HTF, inline = "he")
+
+// --- 8 · Signal-Engine
+float iThreshold  = input.float(60.0, "Min. Score für Signal (0–100)", minval = 0.0, maxval = 100.0, group = G_SIG)
+float iMinEdge    = input.float(20.0, "Min. Vorsprung vor Gegenrichtung", minval = 0.0, maxval = 100.0, group = G_SIG)
+int   iCooldown   = input.int(5, "Cooldown in Bars (manuell)", minval = 0, group = G_SIG)
+bool  iTrigPb     = input.bool(true, "Trigger: Pullback-Reclaim der EMA mittel", group = G_SIG)
+int   iPbLookback = input.int(3, "Pullback-Fenster (Bars)", minval = 0, maxval = 20, group = G_SIG)
+bool  iTrigBos    = input.bool(true, "Trigger: Break of Structure", group = G_SIG)
+bool  iTrigMacd   = input.bool(true, "Trigger: MACD-Kreuzung", group = G_SIG)
+bool  iShowSigLbl = input.bool(true, "Signal-Labels (Details im Tooltip)", group = G_SIG)
+bool  iShowLevels = input.bool(true, "Entry/SL/TP-Linien des letzten Signals", group = G_SIG)
+int   iLevelBars  = input.int(30, "Linienlänge (Bars)", minval = 5, maxval = 400, group = G_SIG)
+bool  iAlertFn    = input.bool(true, "Detail-Alerts über alert()", group = G_SIG)
+
+// --- 9 · Gewichte (werden automatisch auf 0–100 normiert; fehlende Daten fallen heraus)
+float iWStack  = input.float(20.0, "EMA-Stack (9/20/50)", minval = 0.0, group = G_W)
+float iWTrend  = input.float(10.0, "Preis vs. EMA 200", minval = 0.0, group = G_W)
+float iWStruct = input.float(15.0, "Marktstruktur", minval = 0.0, group = G_W)
+float iWHtf    = input.float(10.0, "HTF-Trend", minval = 0.0, group = G_W)
+float iWRsi    = input.float(10.0, "RSI-Regime", minval = 0.0, group = G_W)
+float iWMacd   = input.float(10.0, "MACD-Histogramm", minval = 0.0, group = G_W)
+float iWVwap   = input.float(10.0, "Preis vs. VWAP", minval = 0.0, group = G_W)
+float iWVol    = input.float(5.0, "Volumen-Bestätigung", minval = 0.0, group = G_W)
+float iWRoom   = input.float(10.0, "Raum bis Gegenzone", minval = 0.0, group = G_W)
+
+// --- 10 · Projektion
+bool  iShowProj = input.bool(true, "Szenario-Projektion anzeigen", group = G_PROJ)
+int   iProjBars = input.int(30, "Horizont (Bars)", minval = 5, maxval = 200, group = G_PROJ)
+int   iProjReg  = input.int(20, "Drift: Regressionslänge", minval = 5, group = G_PROJ)
+float iProjDamp = input.float(0.93, "Drift-Dämpfung je Bar", minval = 0.5, maxval = 1.0, step = 0.01, group = G_PROJ)
+float iDriftCap = input.float(0.35, "Max. Drift je Bar (× ATR)", minval = 0.0, step = 0.05, group = G_PROJ)
+float iProjCone = input.float(1.0, "Kegelbreite (× ATR · √k)", minval = 0.1, step = 0.1, group = G_PROJ)
+bool  iProjSR   = input.bool(true, "S/R-Zonen bremsen Szenarien", group = G_PROJ)
+float iProjSRk  = input.float(0.35, "Restbewegung jenseits Zone", minval = 0.0, maxval = 1.0, step = 0.05, group = G_PROJ)
+bool  iProjConf = input.bool(true, "Nur von bestätigter Kerze projizieren", group = G_PROJ, tooltip = "An: Projektion startet an der letzten geschlossenen Kerze und springt nicht mit jedem Tick.")
+
+// --- 11 · Dashboard & Statistik
+bool   iShowDash  = input.bool(true, "Dashboard anzeigen", group = G_DASH)
+string iDashPos   = input.string("Oben rechts", "Position", options = ["Oben rechts", "Oben links", "Unten rechts", "Unten links"], group = G_DASH)
+string iDashSize  = input.string("Klein", "Schriftgröße", options = ["Winzig", "Klein", "Normal"], group = G_DASH)
+bool   iShowStats = input.bool(true, "Signal-Statistik (TP1 vs. SL)", group = G_DASH)
+int    iEvalBars  = input.int(60, "Statistik: Timeout nach Bars", minval = 5, maxval = 1000, group = G_DASH)
+
+// ═══════════════════════════════ MODUL 2 · KONTEXT & VALIDIERUNG ════════════════════════
+bool   is1m      = timeframe.isminutes and timeframe.multiplier == 1
+bool   is5m      = timeframe.isminutes and timeframe.multiplier == 5
+bool   tfValid   = is1m or is5m
+string tickerUp  = str.upper(syminfo.ticker)
+bool   symValid  = str.contains(tickerUp, "XAUUSD") or str.contains(tickerUp, "GOLD")
+bool   ctxValid  = tfValid and symValid
+bool   useAuto   = iProfile == "Auto"
+int    swingL    = useAuto and is1m ? 8 : useAuto and is5m ? 5 : iSwingL
+int    swingR    = useAuto and is1m ? 4 : useAuto and is5m ? 3 : iSwingR
+int    cooldown  = useAuto and is1m ? 10 : useAuto and is5m ? 4 : iCooldown
+string htfTf     = iHtfAuto and is1m ? "15" : iHtfAuto and is5m ? "60" : iHtfTf
+bool   liveMode  = iSignalMode == MODE_LIVE
+bool   confBar   = barstate.isconfirmed
+bool   evalOK    = liveMode or confBar
+bool   inSession = not iUseSession or not na(time(timeframe.period, iSession, iTimezone))
+
+// ═══════════════════════════════ MODUL 3 · KERNINDIKATOREN ══════════════════════════════
+float emaFast  = ta.ema(close, iEmaFastLen)
+float emaMid   = ta.ema(close, iEmaMidLen)
+float emaSlow  = ta.ema(close, iEmaSlowLen)
+float emaTrend = ta.ema(close, iEmaTrendLen)
+float rsi      = ta.rsi(close, iRsiLen)
+[macdLine, macdSignal, macdHist] = ta.macd(close, iMacdFast, iMacdSlow, iMacdSig)
+float atr      = ta.atr(iAtrLen)
+float atrBase  = ta.sma(atr, iAtrBaseLen)
+float atrRatio = atrBase > 0 ? atr / atrBase : na
+float slope    = ta.linreg(close, iProjReg, 0) - ta.linreg(close, iProjReg, 1)
+
+// ═══════════════════════════════ MODUL 4 · VOLUMEN & VWAP ═══════════════════════════════
+float volFlag     = nz(volume) > 0 ? 1.0 : 0.0
+float volCoverage = math.sum(volFlag, iVolLen) / iVolLen * 100.0
+bool  volValid    = not na(volCoverage) and volCoverage >= iVolValidPct
+float volAvg      = ta.sma(volume, iVolLen)
+float relVol      = volValid and volAvg > 0 ? volume / volAvg : na
+float vwapVal     = ta.vwap(hlc3)
+bool  vwapValid   = volValid and not na(vwapVal)
+
+// ═══════════════════════════════ MODUL 5 · MARKTSTRUKTUR ════════════════════════════════
+// ta.pivothigh/low liefern einen Wert erst swingR Bars NACH dem Extrem (Bestätigung).
+// Zusätzlich nur auf geschlossenen Kerzen auswerten: auf einer laufenden Kerze kann ein
+// Pivot sonst kurz auftauchen und wieder verschwinden.
+float phRaw = ta.pivothigh(high, swingL, swingR)
+float plRaw = ta.pivotlow(low, swingL, swingR)
+bool  newPH = confBar and not na(phRaw)
+bool  newPL = confBar and not na(plRaw)
+
+var float lastSH      = na
+var float prevSH      = na
+var int   lastSHBar   = na
+var float lastSL      = na
+var float prevSL      = na
+var int   lastSLBar   = na
+var int   structState = 0   // 1 = bullisch (HH/HL bzw. BOS ↑), -1 = bärisch, 0 = neutral
+
+if newPH
+    prevSH    := lastSH
+    lastSH    := phRaw
+    lastSHBar := bar_index - swingR
+if newPL
+    prevSL    := lastSL
+    lastSL    := plRaw
+    lastSLBar := bar_index - swingR
+
+if newPH or newPL
+    bool upSeq = not na(prevSH) and not na(prevSL) and lastSH > prevSH and lastSL > prevSL
+    bool dnSeq = not na(prevSH) and not na(prevSL) and lastSH < prevSH and lastSL < prevSL
+    if upSeq
+        structState := 1
+    else if dnSeq
+        structState := -1
+
+// Break of Structure: Schlusskurs kreuzt den letzten bestätigten Swing
+bool xUpSH = ta.crossover(close, lastSH)
+bool xDnSL = ta.crossunder(close, lastSL)
+bool bosUp = confBar and xUpSH
+bool bosDn = confBar and xDnSL
+if bosUp
+    structState := 1
+if bosDn
+    structState := -1
+
+if newPH and iShowStructLbl
+    string tH = na(prevSH) ? "SH" : lastSH > prevSH ? "HH" : "LH"
+    label.new(lastSHBar, lastSH, tH, style = label.style_label_down, color = color.new(color.black, 100), textcolor = color.new(iResCol, 10), size = size.tiny)
+if newPL and iShowStructLbl
+    string tL = na(prevSL) ? "SL" : lastSL > prevSL ? "HL" : "LL"
+    label.new(lastSLBar, lastSL, tL, style = label.style_label_up, color = color.new(color.black, 100), textcolor = color.new(iSupCol, 10), size = size.tiny)
+
+// ═══════════════════════════════ MODUL 6 · SUPPORT/RESISTANCE-ZONEN ═════════════════════
+// Neue Zone aus bestätigtem Pivot; überlappende Zonen werden gemittelt (touches + 1).
+f_addZone(array<Zone> zones, float top, float bottom, int left, int maxN) =>
+    bool merged = false
+    for z in zones
+        if not merged and top >= z.bottom and bottom <= z.top
+            z.top     := (z.top + top) / 2.0
+            z.bottom  := (z.bottom + bottom) / 2.0
+            z.touches := z.touches + 1
+            merged    := true
+    if not merged
+        zones.push(Zone.new(top, bottom, left, 1))
+    while zones.size() > maxN
+        zones.shift()
+    merged
+
+// Bruch einer Zone per Schlusskurs (+ Puffer). Optional Rollentausch R→S bzw. S→R.
+f_breakZones(array<Zone> zones, array<Zone> opposite, bool isRes, float buf, bool flip, int maxN) =>
+    int broken = 0
+    if zones.size() > 0
+        for i = zones.size() - 1 to 0
+            Zone z = zones.get(i)
+            bool isBroken = isRes ? close > z.top + buf : close < z.bottom - buf
+            if isBroken
+                zones.remove(i)
+                broken += 1
+                if flip
+                    opposite.push(Zone.new(z.top, z.bottom, bar_index, 1))
+                    while opposite.size() > maxN
+                        opposite.shift()
+    broken
+
+// Nächster Widerstand: Zone mit top >= Preis und kleinstem bottom
+f_nearestRes(array<Zone> zones, float price) =>
+    float bot = na
+    float top = na
+    for z in zones
+        if z.top >= price and (na(bot) or z.bottom < bot)
+            bot := z.bottom
+            top := z.top
+    [bot, top]
+
+// Nächste Unterstützung: Zone mit bottom <= Preis und größtem top
+f_nearestSup(array<Zone> zones, float price) =>
+    float top = na
+    float bot = na
+    for z in zones
+        if z.bottom <= price and (na(top) or z.top > top)
+            top := z.top
+            bot := z.bottom
+    [top, bot]
+
+var array<Zone> resZones = array.new<Zone>()
+var array<Zone> supZones = array.new<Zone>()
+
+if newPH and not na(atr)
+    f_addZone(resZones, phRaw, phRaw - atr * iZoneWidth, lastSHBar, iMaxZones)
+if newPL and not na(atr)
+    f_addZone(supZones, plRaw + atr * iZoneWidth, plRaw, lastSLBar, iMaxZones)
+if confBar and not na(atr)
+    f_breakZones(resZones, supZones, true, atr * iBreakAtr, iFlipZones, iMaxZones)
+    f_breakZones(supZones, resZones, false, atr * iBreakAtr, iFlipZones, iMaxZones)
+
+[resBot, resTop] = f_nearestRes(resZones, close)
+[supTop, supBot] = f_nearestSup(supZones, close)
+float distRes = na(resBot) ? na : math.max(0.0, resBot - close)
+float distSup = na(supTop) ? na : math.max(0.0, close - supTop)
+
+// ═══════════════════════════════ MODUL 7 · HÖHERER TIMEFRAME ════════════════════════════
+// No-Repaint-Idiom: Ausdruck um 1 HTF-Bar verschoben + lookahead_on ⇒ es wird ausschließlich
+// die zuletzt ABGESCHLOSSENE HTF-Kerze verwendet – historisch und in Echtzeit identisch.
+f_htfDir(int fastLen, int slowLen) =>
+    float e1 = ta.ema(close, fastLen)
+    float e2 = ta.ema(close, slowLen)
+    int d = close > e1 and e1 > e2 ? 1 : close < e1 and e1 < e2 ? -1 : 0
+    d
+
+int  htfRaw    = request.security(syminfo.tickerid, htfTf, f_htfDir(iHtfFast, iHtfSlow)[1], lookahead = barmerge.lookahead_on)
+bool htfTfOK   = timeframe.in_seconds(htfTf) > timeframe.in_seconds(timeframe.period)
+bool htfActive = iUseHtf and htfTfOK and not na(htfRaw)
+int  htfDir    = htfActive ? htfRaw : 0
+
+// ═══════════════════════════════ MODUL 8 · SCORE-ENGINE ═════════════════════════════════
+// Liefert [Score 0–100, Begründungstext] für dir = 1 (Long) bzw. -1 (Short).
+// Nicht verfügbare Faktoren (HTF aus, kein Volumen) werden aus der Normierung entfernt.
+f_score(int dir) =>
+    float earned = 0.0
+    float avail  = 0.0
+    string why   = ""
+    // 1) EMA-Stack 9/20/50
+    bool stFull = dir == 1 ? emaFast > emaMid and emaMid > emaSlow : emaFast < emaMid and emaMid < emaSlow
+    bool stHalf = dir == 1 ? emaFast > emaMid : emaFast < emaMid
+    avail  += iWStack
+    earned += stFull ? iWStack : stHalf ? iWStack * 0.5 : 0.0
+    why    += (stFull ? "✓" : stHalf ? "◐" : "✗") + " EMA-Stack 9/20/50\n"
+    // 2) Preis vs. EMA 200
+    bool trOK = dir == 1 ? close > emaTrend : close < emaTrend
+    avail  += iWTrend
+    earned += trOK ? iWTrend : 0.0
+    why    += (trOK ? "✓" : "✗") + " Preis vs. EMA 200\n"
+    // 3) Marktstruktur
+    bool sOK = structState == dir
+    avail  += iWStruct
+    earned += sOK ? iWStruct : 0.0
+    why    += (sOK ? "✓" : "✗") + " Marktstruktur\n"
+    // 4) HTF-Trend
+    if htfActive
+        bool hOK = htfDir == dir
+        avail  += iWHtf
+        earned += hOK ? iWHtf : 0.0
+        why    += (hOK ? "✓" : "✗") + " HTF-Trend\n"
+    else
+        why    += "– HTF-Trend (inaktiv)\n"
+    // 5) RSI-Regime (Momentum auf der richtigen Seite, aber nicht überdehnt)
+    bool rOK = dir == 1 ? rsi > 50 and rsi < iRsiOB : rsi < 50 and rsi > iRsiOS
+    avail  += iWRsi
+    earned += rOK ? iWRsi : 0.0
+    why    += (rOK ? "✓" : "✗") + " RSI-Regime\n"
+    // 6) MACD-Histogramm: Seite (½) + Richtung (½)
+    bool mSide = dir == 1 ? macdHist > 0 : macdHist < 0
+    bool mRise = dir == 1 ? macdHist > macdHist[1] : macdHist < macdHist[1]
+    avail  += iWMacd
+    earned += (mSide ? iWMacd * 0.5 : 0.0) + (mRise ? iWMacd * 0.5 : 0.0)
+    why    += (mSide and mRise ? "✓" : mSide or mRise ? "◐" : "✗") + " MACD-Histogramm\n"
+    // 7) VWAP
+    if vwapValid
+        bool vOK = dir == 1 ? close > vwapVal : close < vwapVal
+        avail  += iWVwap
+        earned += vOK ? iWVwap : 0.0
+        why    += (vOK ? "✓" : "✗") + " Preis vs. VWAP\n"
+    else
+        why    += "– VWAP (keine validen Volumendaten)\n"
+    // 8) Volumen-Bestätigung
+    if volValid and not na(relVol)
+        bool volOK = relVol >= iRelVolThr and (dir == 1 ? close > open : close < open)
+        avail  += iWVol
+        earned += volOK ? iWVol : 0.0
+        why    += (volOK ? "✓" : "✗") + " Volumen-Bestätigung\n"
+    else
+        why    += "– Volumen (keine validen Daten)\n"
+    // 9) Raum bis zur Gegenzone
+    float room   = dir == 1 ? distRes : distSup
+    bool  roomOK = na(room) or (not na(atr) and room >= iMinRoom * atr)
+    avail  += iWRoom
+    earned += roomOK ? iWRoom : 0.0
+    why    += (roomOK ? "✓" : "✗") + " Raum bis Gegenzone\n"
+    float score = avail > 0 ? earned / avail * 100.0 : 0.0
+    [score, why]
+
+[scoreL, whyL] = f_score(1)
+[scoreS, whyS] = f_score(-1)
+
+// ═══════════════════════════════ MODUL 9 · TRIGGER, FILTER, SIGNALE ═════════════════════
+bool warm   = bar_index >= math.max(iEmaTrendLen, iAtrBaseLen)
+bool volaOK = not iUseVola or (not na(atrRatio) and atrRatio >= iAtrMin and atrRatio <= iAtrMax)
+bool extL   = not na(atr) and close - emaMid > iExtAtr * atr
+bool extS   = not na(atr) and emaMid - close > iExtAtr * atr
+
+int  bsTouchL = ta.barssince(low <= emaMid)
+int  bsTouchS = ta.barssince(high >= emaMid)
+bool macdXUp  = ta.crossover(macdLine, macdSignal)
+bool macdXDn  = ta.crossunder(macdLine, macdSignal)
+
+bool trigPbL   = iTrigPb and not na(bsTouchL) and bsTouchL <= iPbLookback and close > emaMid and close > open
+bool trigPbS   = iTrigPb and not na(bsTouchS) and bsTouchS <= iPbLookback and close < emaMid and close < open
+bool trigBosL  = iTrigBos and xUpSH
+bool trigBosS  = iTrigBos and xDnSL
+bool trigMacdL = iTrigMacd and macdXUp
+bool trigMacdS = iTrigMacd and macdXDn
+bool trigL     = trigPbL or trigBosL or trigMacdL
+bool trigS     = trigPbS or trigBosS or trigMacdS
+
+bool rawBuy  = warm and inSession and volaOK and trigL and not extL and scoreL >= iThreshold and scoreL - scoreS >= iMinEdge
+bool rawSell = warm and inSession and volaOK and trigS and not extS and scoreS >= iThreshold and scoreS - scoreL >= iMinEdge and not rawBuy
+
+var int lastBuyBar  = na
+var int lastSellBar = na
+bool cdBuyOK  = na(lastBuyBar) or bar_index - lastBuyBar >= math.max(cooldown, 1)
+bool cdSellOK = na(lastSellBar) or bar_index - lastSellBar >= math.max(cooldown, 1)
+
+bool buySig  = rawBuy and evalOK and cdBuyOK
+bool sellSig = rawSell and evalOK and cdSellOK
+if buySig
+    lastBuyBar := bar_index
+if sellSig
+    lastSellBar := bar_index
+
+// Begründung für den aktuellen Zustand (Dashboard)
+string trigTxtL = (trigPbL ? "Pullback " : "") + (trigBosL ? "BOS " : "") + (trigMacdL ? "MACD" : "")
+string trigTxtS = (trigPbS ? "Pullback " : "") + (trigBosS ? "BOS " : "") + (trigMacdS ? "MACD" : "")
+string stateWhy = "—"
+if rawBuy
+    stateWhy := "Trigger: " + trigTxtL
+else if rawSell
+    stateWhy := "Trigger: " + trigTxtS
+else if not warm
+    stateWhy := "Warm-up (zu wenig Historie)"
+else if not inSession
+    stateWhy := "Außerhalb der Session"
+else if not volaOK
+    stateWhy := "Volatilität außerhalb Bereich"
+else if math.max(scoreL, scoreS) < iThreshold
+    stateWhy := "Score unter Schwelle"
+else if math.abs(scoreL - scoreS) < iMinEdge
+    stateWhy := "Kein klarer Vorsprung"
+else if scoreL > scoreS and extL
+    stateWhy := "Long-Bias, aber überdehnt"
+else if scoreS > scoreL and extS
+    stateWhy := "Short-Bias, aber überdehnt"
+else if scoreL > scoreS
+    stateWhy := "Long-Bias, kein Trigger"
+else
+    stateWhy := "Short-Bias, kein Trigger"
+
+// ═══════════════════════════════ MODUL 10 · RISIKO-LEVELS ═══════════════════════════════
+// Stop hinter dem letzten bestätigten Swing (+ Puffer), sonst ATR-Fallback; Abstand geklemmt.
+f_levels(int dir) =>
+    float entry  = close
+    float swing  = dir == 1 ? lastSL : lastSH
+    float stopS  = na(swing) ? na : swing - dir * iSlBufAtr * atr
+    bool  sValid = not na(stopS) and (dir == 1 ? stopS < entry : stopS > entry)
+    float risk   = sValid ? math.abs(entry - stopS) : iSlAtr * atr
+    risk        := math.min(math.max(risk, iSlMinAtr * atr), iSlMaxAtr * atr)
+    [entry, entry - dir * risk, entry + dir * risk * iTp1R, entry + dir * risk * iTp2R]
+
+[eL, slL, tp1L, tp2L] = f_levels(1)
+[eS, slS, tp1S, tp2S] = f_levels(-1)
+
+// ═══════════════════════════════ MODUL 11 · SIGNAL-STATISTIK ════════════════════════════
+// Vorwärts-Auswertung ohne Zukunftsdaten: jede Bar NACH dem Signal wird geprüft.
+// Treffen SL und TP1 in derselben Bar, zählt das konservativ als Verlust.
+var array<Trade> trades = array.new<Trade>()
+var Stats stats = Stats.new()
+
+if confBar and trades.size() > 0
+    for i = trades.size() - 1 to 0
+        Trade t = trades.get(i)
+        if bar_index > t.bar
+            bool hitSL = t.dir == 1 ? low <= t.sl : high >= t.sl
+            bool hitTP = t.dir == 1 ? high >= t.tp1 : low <= t.tp1
+            if hitSL
+                stats.losses := stats.losses + 1
+                trades.remove(i)
+            else if hitTP
+                stats.wins := stats.wins + 1
+                trades.remove(i)
+            else if bar_index - t.bar >= iEvalBars
+                stats.timeouts := stats.timeouts + 1
+                trades.remove(i)
+
+if confBar and buySig and not na(atr)
+    trades.push(Trade.new(1, eL, slL, tp1L, bar_index))
+    stats.signals := stats.signals + 1
+if confBar and sellSig and not na(atr)
+    trades.push(Trade.new(-1, eS, slS, tp1S, bar_index))
+    stats.signals := stats.signals + 1
+while trades.size() > 200
+    trades.shift()
+    stats.timeouts := stats.timeouts + 1
+
+// ═══════════════════════════════ MODUL 12 · VISUALISIERUNG ══════════════════════════════
+plot(iShowEmas ? emaFast : na, "EMA schnell", iEmaFastCol, 1)
+plot(iShowEmas ? emaMid : na, "EMA mittel", iEmaMidCol, 1)
+plot(iShowEmas ? emaSlow : na, "EMA langsam", iEmaSlowCol, 1)
+plot(iShowEmas ? emaTrend : na, "EMA Trend", iEmaTrendCol, 2)
+plot(iShowVwap and vwapValid ? vwapVal : na, "VWAP", iVwapCol, 2, plot.style_linebr)
+
+// Swing-Marker: werden erst bei Bestätigung gezeichnet, optisch an der Pivot-Kerze (offset in die VERGANGENHEIT)
+plotshape(iShowSwings and newPH, "Swing High (bestätigt)", shape.triangledown, location.abovebar, color.new(iResCol, 20), offset = -swingR, size = size.tiny)
+plotshape(iShowSwings and newPL, "Swing Low (bestätigt)", shape.triangleup, location.belowbar, color.new(iSupCol, 20), offset = -swingR, size = size.tiny)
+plotshape(iShowBos and bosUp, "BOS aufwärts", shape.diamond, location.abovebar, color.new(iSupCol, 0), text = "BOS", textcolor = iSupCol, size = size.tiny)
+plotshape(iShowBos and bosDn, "BOS abwärts", shape.diamond, location.belowbar, color.new(iResCol, 0), text = "BOS", textcolor = iResCol, size = size.tiny)
+
+// Signale ohne Labels als einfache Marker
+plotshape(buySig and not iShowSigLbl, "BUY", shape.labelup, location.belowbar, iSupCol, text = "BUY", textcolor = color.white, size = size.small)
+plotshape(sellSig and not iShowSigLbl, "SELL", shape.labeldown, location.abovebar, iResCol, text = "SELL", textcolor = color.white, size = size.small)
+
+bgcolor(iMarkUnval and not ctxValid ? color.new(color.gray, 93) : na, title = "Nicht validierter Kontext")
+
+f_px(float v) =>
+    na(v) ? "—" : str.tostring(v, format.mintick)
+
+f_sigTooltip(string side, float sc, float scOpp, float e, float sl, float t1, float t2, string why) =>
+    side + " · Score " + str.tostring(sc, "#") + " (Gegenseite " + str.tostring(scOpp, "#") + ")\nEntry " + f_px(e) + "\nSL " + f_px(sl) + "\nTP1 " + f_px(t1) + "\nTP2 " + f_px(t2) + "\n\nFaktoren:\n" + why + "\nAnalyse-Hinweis, keine Anlageberatung."
+
+if buySig and iShowSigLbl
+    label.new(bar_index, low, "BUY " + str.tostring(scoreL, "#"), yloc = yloc.belowbar, style = label.style_label_up, color = iSupCol, textcolor = color.white, size = size.small, tooltip = f_sigTooltip("BUY", scoreL, scoreS, eL, slL, tp1L, tp2L, whyL))
+if sellSig and iShowSigLbl
+    label.new(bar_index, high, "SELL " + str.tostring(scoreS, "#"), yloc = yloc.abovebar, style = label.style_label_down, color = iResCol, textcolor = color.white, size = size.small, tooltip = f_sigTooltip("SELL", scoreS, scoreL, eS, slS, tp1S, tp2S, whyS))
+
+// Entry/SL/TP-Linien nur für das jeweils letzte Signal
+var array<line>  lvLines  = array.new<line>()
+var array<label> lvLabels = array.new<label>()
+if (buySig or sellSig) and iShowLevels
+    for ln in lvLines
+        ln.delete()
+    lvLines.clear()
+    for lb in lvLabels
+        lb.delete()
+    lvLabels.clear()
+    float e  = buySig ? eL : eS
+    float s  = buySig ? slL : slS
+    float t1 = buySig ? tp1L : tp1S
+    float t2 = buySig ? tp2L : tp2S
+    int   x2 = bar_index + iLevelBars
+    lvLines.push(line.new(bar_index, e, x2, e, color = color.new(color.gray, 0), style = line.style_dashed, width = 1))
+    lvLines.push(line.new(bar_index, s, x2, s, color = iResCol, style = line.style_solid, width = 1))
+    lvLines.push(line.new(bar_index, t1, x2, t1, color = iSupCol, style = line.style_dotted, width = 1))
+    lvLines.push(line.new(bar_index, t2, x2, t2, color = iSupCol, style = line.style_solid, width = 1))
+    lvLabels.push(label.new(x2, e, "Entry " + f_px(e), style = label.style_label_left, color = color.new(color.gray, 70), textcolor = color.white, size = size.tiny))
+    lvLabels.push(label.new(x2, s, "SL " + f_px(s), style = label.style_label_left, color = color.new(iResCol, 70), textcolor = color.white, size = size.tiny))
+    lvLabels.push(label.new(x2, t1, "TP1 " + f_px(t1), style = label.style_label_left, color = color.new(iSupCol, 70), textcolor = color.white, size = size.tiny))
+    lvLabels.push(label.new(x2, t2, "TP2 " + f_px(t2), style = label.style_label_left, color = color.new(iSupCol, 70), textcolor = color.white, size = size.tiny))
+
+// Zonen werden auf der letzten Bar komplett neu gezeichnet (keine veralteten Referenzen)
+var array<box> zoneBoxes = array.new<box>()
+f_drawZones(array<Zone> zones, bool isRes) =>
+    color c = isRes ? iResCol : iSupCol
+    for z in zones
+        string txt = (isRes ? "R" : "S") + " ×" + str.tostring(z.touches)
+        zoneBoxes.push(box.new(z.left, z.top, bar_index, z.bottom, border_color = color.new(c, 55), border_width = 1, bgcolor = color.new(c, 85), extend = extend.right, text = txt, text_size = size.tiny, text_color = color.new(c, 20), text_halign = text.align_right, text_valign = text.align_center))
+    zones.size()
+
+if barstate.islast
+    for bx in zoneBoxes
+        bx.delete()
+    zoneBoxes.clear()
+    if iShowZones
+        f_drawZones(resZones, true)
+        f_drawZones(supZones, false)
+
+// ═══════════════════════════════ MODUL 13 · SZENARIO-PROJEKTION ═════════════════════════
+// Heuristisches Modell (KEINE Prognose): gedämpfte Regressionsdrift + ATR·√k-Kegel,
+// optional gebremst an der nächsten S/R-Zone. Gewichte stammen aus den Scores.
+f_softCap(float v, float lvl, int dir, float k) =>
+    float res = v
+    if dir == 1 and v > lvl
+        res := lvl + (v - lvl) * k
+    if dir == -1 and v < lvl
+        res := lvl - (lvl - v) * k
+    res
+
+var array<polyline> projPolys  = array.new<polyline>()
+var array<label>    projLabels = array.new<label>()
+
+if barstate.islast
+    for pl in projPolys
+        pl.delete()
+    projPolys.clear()
+    for lb in projLabels
+        lb.delete()
+    projLabels.clear()
+    if iShowProj and not na(atr) and not na(slope)
+        bool  useC = iProjConf and not confBar
+        int   o    = useC ? bar_index - 1 : bar_index
+        float p0   = useC ? close[1] : close
+        float a    = useC ? atr[1] : atr
+        float s    = useC ? slope[1] : slope
+        float sL   = useC ? scoreL[1] : scoreL
+        float sS   = useC ? scoreS[1] : scoreS
+        s := math.max(-iDriftCap * a, math.min(iDriftCap * a, s))
+        array<chart.point> ptsB = array.from(chart.point.from_index(o, p0))
+        array<chart.point> ptsU = array.from(chart.point.from_index(o, p0))
+        array<chart.point> ptsD = array.from(chart.point.from_index(o, p0))
+        float cum   = 0.0
+        float lastB = p0
+        float lastU = p0
+        float lastD = p0
+        for k = 1 to iProjBars
+            cum += s * math.pow(iProjDamp, k)
+            float b     = p0 + cum
+            float coneW = a * iProjCone * math.sqrt(k)
+            float u     = b + coneW
+            float d     = b - coneW
+            if iProjSR and not na(resBot) and resBot > p0
+                u := math.max(b, f_softCap(u, resBot, 1, iProjSRk))
+            if iProjSR and not na(supTop) and supTop < p0
+                d := math.min(b, f_softCap(d, supTop, -1, iProjSRk))
+            ptsB.push(chart.point.from_index(o + k, b))
+            ptsU.push(chart.point.from_index(o + k, u))
+            ptsD.push(chart.point.from_index(o + k, d))
+            lastB := b
+            lastU := u
+            lastD := d
+        array<chart.point> conePts = ptsU.copy()
+        for j = ptsD.size() - 1 to 0
+            conePts.push(ptsD.get(j))
+        float wU   = math.max(sL, 0.0)
+        float wD   = math.max(sS, 0.0)
+        float wN   = 50.0
+        float wTot = wU + wD + wN
+        float pU   = wU / wTot * 100.0
+        float pD   = wD / wTot * 100.0
+        float pN   = wN / wTot * 100.0
+        int   lwU  = pU >= pD and pU >= pN ? 3 : 1
+        int   lwD  = pD > pU and pD >= pN ? 3 : 1
+        int   lwN  = lwU == 1 and lwD == 1 ? 3 : 1
+        string tip = "Heuristisches Szenario-Gewicht aus den Long/Short-Scores (+ neutrale Basis 50). KEINE statistische Wahrscheinlichkeit und KEINE Kursprognose."
+        projPolys.push(polyline.new(conePts, false, true, xloc.bar_index, color.new(color.gray, 100), color.new(#787B86, 90)))
+        projPolys.push(polyline.new(ptsU, false, false, xloc.bar_index, color.new(iSupCol, 0), na, line.style_dashed, lwU))
+        projPolys.push(polyline.new(ptsD, false, false, xloc.bar_index, color.new(iResCol, 0), na, line.style_dashed, lwD))
+        projPolys.push(polyline.new(ptsB, false, false, xloc.bar_index, color.new(#B2B5BE, 0), na, line.style_dotted, lwN))
+        projLabels.push(label.new(o + iProjBars, lastU, "Bull " + str.tostring(pU, "#") + "%", style = label.style_label_left, color = color.new(iSupCol, 70), textcolor = color.white, size = size.tiny, tooltip = tip))
+        projLabels.push(label.new(o + iProjBars, lastB, "Basis " + str.tostring(pN, "#") + "%", style = label.style_label_left, color = color.new(#787B86, 70), textcolor = color.white, size = size.tiny, tooltip = tip))
+        projLabels.push(label.new(o + iProjBars, lastD, "Bear " + str.tostring(pD, "#") + "%", style = label.style_label_left, color = color.new(iResCol, 70), textcolor = color.white, size = size.tiny, tooltip = tip))
+
+// ═══════════════════════════════ MODUL 14 · DASHBOARD ═══════════════════════════════════
+f_pos(string p) =>
+    p == "Oben links" ? position.top_left : p == "Unten rechts" ? position.bottom_right : p == "Unten links" ? position.bottom_left : position.top_right
+
+f_size(string s) =>
+    s == "Winzig" ? size.tiny : s == "Normal" ? size.normal : size.small
+
+f_row(table t, int r, string k, string v, color vc, string sz) =>
+    t.cell(0, r, k, text_color = color.new(#B2B5BE, 0), text_size = sz, text_halign = text.align_left)
+    t.cell(1, r, v, text_color = vc, text_size = sz, text_halign = text.align_right)
+
+f_dirTxt(int d) =>
+    d == 1 ? "bullisch" : d == -1 ? "bärisch" : "neutral"
+
+f_dirCol(int d) =>
+    d == 1 ? color.new(#26A69A, 0) : d == -1 ? color.new(#EF5350, 0) : color.new(#B2B5BE, 0)
+
+var table dash = table.new(f_pos(iDashPos), 2, 20, bgcolor = color.new(#131722, 8), frame_color = color.new(#363A45, 0), frame_width = 1, border_color = color.new(#2A2E39, 0), border_width = 1)
+
+if barstate.islast and iShowDash
+    string sz     = f_size(iDashSize)
+    color  cTxt   = color.new(#D1D4DC, 0)
+    color  cWarn  = color.new(#FF9800, 0)
+    string state  = rawBuy ? "BUY" : rawSell ? "SELL" : "WAIT"
+    color  stCol  = rawBuy ? color.new(#26A69A, 0) : rawSell ? color.new(#EF5350, 0) : color.new(#B2B5BE, 0)
+    string stSfx  = confBar ? "" : " (vorläufig)"
+    int    emaDir = emaFast > emaMid and emaMid > emaSlow ? 1 : emaFast < emaMid and emaMid < emaSlow ? -1 : 0
+    string htfTxt = htfActive ? f_dirTxt(htfDir) + " (" + htfTf + ")" : iUseHtf ? "n. v. (" + htfTf + ")" : "aus"
+    string macdTx = str.tostring(macdHist, "#.###") + (macdHist > macdHist[1] ? " ↑" : " ↓")
+    string atrTx  = f_px(atr) + (na(atrRatio) ? "" : " · ×" + str.tostring(atrRatio, "#.00"))
+    string vwapTx = vwapValid ? (close > vwapVal ? "darüber " : "darunter ") + f_px(vwapVal) : "n. v. (kein Volumen)"
+    string volTx  = volValid and not na(relVol) ? "RelVol " + str.tostring(relVol, "#.00") : "keine validen Daten"
+    string resTx  = na(resBot) ? "—" : f_px(resBot) + " (" + str.tostring(distRes / atr, "#.0") + " ATR)"
+    string supTx  = na(supTop) ? "—" : f_px(supTop) + " (" + str.tostring(distSup / atr, "#.0") + " ATR)"
+    int    lastSigBar = na(lastBuyBar) ? lastSellBar : na(lastSellBar) ? lastBuyBar : math.max(lastBuyBar, lastSellBar)
+    string lastSigTx  = na(lastSigBar) ? "—" : (lastSigBar == lastBuyBar ? "BUY" : "SELL") + " vor " + str.tostring(bar_index - lastSigBar) + " Bars"
+    int    decided = stats.wins + stats.losses
+    string statTx  = iShowStats ? str.tostring(stats.signals) + " Sig · " + str.tostring(stats.wins) + "W/" + str.tostring(stats.losses) + "L/" + str.tostring(stats.timeouts) + "T" + (decided > 0 ? " · " + str.tostring(stats.wins * 100.0 / decided, "#") + "%" : "") : "aus"
+    dash.cell(0, 0, "TOI " + TOI_VERSION, text_color = cTxt, text_size = sz, text_halign = text.align_left, bgcolor = color.new(#2A2E39, 0))
+    dash.cell(1, 0, syminfo.ticker + " · " + timeframe.period, text_color = cTxt, text_size = sz, text_halign = text.align_right, bgcolor = color.new(#2A2E39, 0))
+    f_row(dash, 1, "Kontext", ctxValid ? "✓ validiert" : "⚠ NICHT validiert", ctxValid ? color.new(#26A69A, 0) : cWarn, sz)
+    f_row(dash, 2, "Signal", state + stSfx, stCol, sz)
+    f_row(dash, 3, "Grund", stateWhy, cTxt, sz)
+    f_row(dash, 4, "Score Long", str.tostring(scoreL, "#"), scoreL >= iThreshold ? color.new(#26A69A, 0) : cTxt, sz)
+    f_row(dash, 5, "Score Short", str.tostring(scoreS, "#"), scoreS >= iThreshold ? color.new(#EF5350, 0) : cTxt, sz)
+    f_row(dash, 6, "EMA-Trend", f_dirTxt(emaDir) + (close > emaTrend ? " · > EMA200" : " · < EMA200"), f_dirCol(emaDir), sz)
+    f_row(dash, 7, "Struktur", f_dirTxt(structState), f_dirCol(structState), sz)
+    f_row(dash, 8, "HTF", htfTxt, htfActive ? f_dirCol(htfDir) : cWarn, sz)
+    f_row(dash, 9, "RSI", str.tostring(rsi, "#.0"), rsi >= iRsiOB or rsi <= iRsiOS ? cWarn : cTxt, sz)
+    f_row(dash, 10, "MACD-Hist.", macdTx, macdHist > 0 ? color.new(#26A69A, 0) : color.new(#EF5350, 0), sz)
+    f_row(dash, 11, "ATR", atrTx, volaOK ? cTxt : cWarn, sz)
+    f_row(dash, 12, "VWAP", vwapTx, vwapValid ? cTxt : cWarn, sz)
+    f_row(dash, 13, "Volumen", volTx, volValid ? cTxt : cWarn, sz)
+    f_row(dash, 14, "Widerstand", resTx, color.new(#EF5350, 0), sz)
+    f_row(dash, 15, "Unterstützung", supTx, color.new(#26A69A, 0), sz)
+    f_row(dash, 16, "Letztes Signal", lastSigTx, cTxt, sz)
+    f_row(dash, 17, "Statistik TP1/SL", statTx, cTxt, sz)
+    f_row(dash, 18, "Kerze", confBar ? "geschlossen" : "läuft · Werte vorläufig", confBar ? cTxt : cWarn, sz)
+    f_row(dash, 19, "Modus", liveMode ? "Live (repaintet)" : "Bestätigt", liveMode ? cWarn : cTxt, sz)
+
+// ═══════════════════════════════ MODUL 15 · ALERTS ══════════════════════════════════════
+alertcondition(buySig, "TOI · BUY", "TOI BUY auf {{ticker}} ({{interval}}) @ {{close}}")
+alertcondition(sellSig, "TOI · SELL", "TOI SELL auf {{ticker}} ({{interval}}) @ {{close}}")
+alertcondition(buySig or sellSig, "TOI · BUY oder SELL", "TOI Signal auf {{ticker}} ({{interval}}) @ {{close}}")
+
+if iAlertFn and (buySig or sellSig)
+    string side = buySig ? "BUY" : "SELL"
+    string msg  = "TOI " + side + " · " + syminfo.ticker + " " + timeframe.period + " · Score " + str.tostring(buySig ? scoreL : scoreS, "#") + " · Entry " + f_px(buySig ? eL : eS) + " · SL " + f_px(buySig ? slL : slS) + " · TP1 " + f_px(buySig ? tp1L : tp1S) + " · TP2 " + f_px(buySig ? tp2L : tp2S) + (ctxValid ? "" : " · NICHT validierter Kontext")
+    if liveMode
+        alert(msg, alert.freq_once_per_bar)
+    else
+        alert(msg, alert.freq_once_per_bar_close)
