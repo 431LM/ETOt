@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0 – 2026-11-29
+* 24/7-Demo-Konto: GitHub-Actions-Runner (`bot/paper-runner.js`, alle 15 min) führt je Timeframe ein Konto mit 100 € Start, Daten im Branch `demo-konto-daten`.
+* App: Umschalter „24/7-Server / Browser“, Übersicht aller Server-Konten, Hinweise bei neuen Server-Trades.
+* Fix: Konto-Umschalter löste fälschlich einen Timeframe-Wechsel aus.
+* 3 Runner-Tests (Start ab erstem Lauf, viele Läufe = ein Lauf, nur geschlossene Kerzen).
+
 ## 1.3.0 – 2026-11-29
 * Timeframes 15m, 1h, 4h, 1D mit eigenen Profilen; HTF für 1D = Wochenkerzen (Montag).
 * Live-WebSocket-Stream (Binance) mit sekündlicher Bewertung der laufenden Kerze, Zwischenspeicher für sofortigen TF-Wechsel, Kerzenschluss-Erkennung per Uhr.

@@ -140,3 +140,17 @@ Die Hälften-Spalten sind jeweils ein frisches 100-€-Konto nur für diese Häl
 * Die Muster verbessern das Ergebnis nicht verlässlich. Sie bleiben ein visuelles Hilfsmittel.
 * In der App kann das 4h-Konto abweichen (z. B. +46 %), weil das Fenster etwas anders abgegrenzt ist (Wochenend-Kerzen, Historienbeginn).
 * Alles beruht auf PAXG, nicht auf eToro-Kursen. Vergangene Ergebnisse sind keine Garantie.
+
+
+## Version 1.4: 24/7-Demo-Konto (läuft auch bei geschlossener App)
+Ein GitHub-Actions-Workflow (`.github/workflows/demo-konto.yml`) startet **alle 15 Minuten** `bot/paper-runner.js`. Der Runner lädt die aktuellen Kurse, berechnet mit **derselben Engine wie die App** die Signale und führt die Demo-Konten fort. Es gibt **ein Konto je Timeframe (1m–1D), jedes mit 100 € Start** ab dem ersten Lauf. Gerechnet wird nur vorwärts, nichts wird rückwirkend gebucht.
+
+* **Wann wird gekauft?** Wenn auf einer geschlossenen Kerze alle Kriterien erfüllt sind (Trigger + Score ≥ 60 + Vorsprung ≥ 20 + Filter), der **Gold-Markt offen** ist und das Konto **keine offene Position** hat. Dann wird ein Demo-Trade nach den Konto-Regeln eröffnet (2 % Risiko, ½ TP1 + Rest TP2, Spread, Übernachtgebühren).
+* **Speicherort:** Branch `demo-konto-daten` (`konto-1m.json` … `konto-1D.json`, `uebersicht.json`). Jeder Lauf ist ein Commit, die Historie ist damit nachvollziehbar.
+* **Anzeige:** Gedächtnis-Zentrum → **„24/7-Server“** (Standard). Oben eine Übersicht aller Konten, darunter das Konto des gewählten Timeframes. Neue Trades melden sich als Hinweis, die Daten werden jede Minute neu abgerufen. „Browser“ zeigt weiterhin das lokale Konto.
+* **Einstellungen:** Das Server-Konto nutzt die **Standard-Einstellungen**. Änderungen in der App (Schwelle, Muster …) wirken nur auf Anzeige und Browser-Konto.
+* **Verzögerung:** GitHub startet geplante Läufe oft einige Minuten später. Gebucht wird trotzdem zum Schlusskurs der Signalkerze, genau wie im Backtest. Für 4h/1D ist das realistisch. Bei 1m/5m ist es optimistisch, weil man real erst später einsteigen könnte.
+* **Robustheit:** Fällt ein Lauf aus, holt der nächste alle verpassten Kerzen nach. Getestet: viele Einzelläufe ergeben exakt dasselbe Konto wie ein Lauf am Ende. Längere Ausfälle (1m > ~5 Tage) erscheinen als Lücke.
+* **Grenzen von GitHub:** Bei öffentlichen Repositories ist Actions kostenlos. GitHub pausiert geplante Workflows nach 60 Tagen ohne Repository-Aktivität. Dann unter Actions wieder aktivieren.
+
+**Einmalig nötig:** In GitHub unter **Actions** prüfen, dass Workflows erlaubt sind, und den Workflow „Demo-Konto 24/7“ einmal per **Run workflow** starten (danach läuft er automatisch). Unter *Settings → Actions → General → Workflow permissions* muss „Read and write permissions“ erlaubt sein, falls der Lauf beim Speichern scheitert.

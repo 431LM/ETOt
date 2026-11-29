@@ -1,0 +1,55 @@
+# TOI Demo-Konten 24/7 – virtuelles Geld, keine echten Orders.
+# Führt alle ~15 Minuten bot/paper-runner.js aus und speichert die Konten im Branch "demo-konto-daten".
+# Die TOI-App liest diese Daten und zeigt sie im Gedächtnis-Zentrum als "24/7-Konto" an.
+name: Demo-Konto 24/7
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"   # alle 15 Minuten (GitHub kann Läufe um einige Minuten verzögern)
+  workflow_dispatch: {}            # manueller Start über "Run workflow"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: demo-konto
+  cancel-in-progress: false
+
+jobs:
+  konto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Daten-Branch vorbereiten
+        run: |
+          git config --global user.name "toi-demo-bot"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin demo-konto-daten >/dev/null; then
+            git fetch --depth=1 origin demo-konto-daten
+            git worktree add -B demo-konto-daten state origin/demo-konto-daten
+          else
+            git worktree add --detach state
+            cd state
+            git checkout --orphan demo-konto-daten
+            git rm -rf --quiet . || true
+          fi
+
+      - name: Demo-Konten fortführen
+        run: node bot/paper-runner.js state
+
+      - name: Kontostand speichern
+        run: |
+          cd state
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Keine Änderungen."
+          else
+            git commit --quiet -m "Demo-Konto $(date -u +%Y-%m-%dT%H:%MZ)"
+            for i in 1 2 3; do git push origin demo-konto-daten && break; sleep 5; git pull --rebase origin demo-konto-daten || true; done
+          fi

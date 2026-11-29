@@ -24,7 +24,7 @@ Ein Pine-Script-v6-Overlay für **TradingView**, das auf dem Hauptchart Trading-
 | Variante | Datei | Wofür |
 |---|---|---|
 | **Pine-Indikator** | `src/TOI.pine` | direkt im TradingView-Chart |
-| **Web-App** | `dist/TOI-App.html` | eigenständig im Browser, ohne TradingView, mit eToro-Abgleich. Details: [`docs/WEB-APP.md`](docs/WEB-APP.md) |
+| **Web-App** | `dist/TOI-App.html` bzw. https://431lm.github.io/ETOt/app/ | eigenständig im Browser, ohne TradingView, mit eToro-Abgleich. Details: [`docs/WEB-APP.md`](docs/WEB-APP.md) |
 
 ## Schnellstart (Pine)
 1. Inhalt von [`src/TOI.pine`](src/TOI.pine) in den TradingView **Pine Editor** kopieren → Speichern → **Zum Chart hinzufügen**.
