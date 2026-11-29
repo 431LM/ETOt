@@ -20,7 +20,13 @@ Ein Pine-Script-v6-Overlay für **TradingView**, das auf dem Hauptchart Trading-
 | grauer Kegel mit 3 Pfaden | Szenario-Projektion Bull / Basis / Bear mit heuristischen Gewichten |
 | Tabelle | Dashboard: Kontext, Signal + Grund, Scores, alle Indikatorzustände, Zonen, Statistik, Kerzenstatus |
 
-## Schnellstart
+## Zwei Varianten
+| Variante | Datei | Wofür |
+|---|---|---|
+| **Pine-Indikator** | `src/TOI.pine` | direkt im TradingView-Chart |
+| **Web-App** | `dist/TOI-App.html` | eigenständig im Browser, ohne TradingView, mit eToro-Abgleich. Details: [`docs/WEB-APP.md`](docs/WEB-APP.md) |
+
+## Schnellstart (Pine)
 1. Inhalt von [`src/TOI.pine`](src/TOI.pine) in den TradingView **Pine Editor** kopieren → Speichern → **Zum Chart hinzufügen**.
 2. Chart: `OANDA:XAUUSD` (o. ä.) auf **1m** oder **5m**.
 3. Ausführlich: [`docs/INSTALLATION.md`](docs/INSTALLATION.md).
@@ -42,6 +48,9 @@ src/TOI.pine             Indikator (einzige Datei, 16 Module)
 tools/pine_lint.py       statischer Regel-Prüfer (kein Compiler)
 tests/toi_model.py       Python-Referenzmodell der Signal-Logik
 tests/test_toi_model.py  29 Unit-Tests
+tests/test_engine_parity.py  Parität Python ↔ JS-Engine
+web/                     Web-App (Oberfläche, Engine, Chart-Bibliothek, Tests)
+dist/TOI-App.html        fertige Web-App in einer Datei
 run_tests.sh             Lint + Tests
 docs/                    ARCHITECTURE · INSTALLATION · REPAINTING · TESTING
 ```
@@ -51,7 +60,7 @@ Architektur: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 ```bash
 ./run_tests.sh
 ```
-Benötigt nur Python ≥ 3.9 (keine Pakete). Ergebnisse und Grenzen: [`docs/TESTING.md`](docs/TESTING.md).
+Benötigt Python ≥ 3.9 und für die Web-Engine Node.js ≥ 18 (keine Pakete). Ergebnisse und Grenzen: [`docs/TESTING.md`](docs/TESTING.md).
 
 ## Status V1.0.0 – ehrlich
 

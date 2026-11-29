@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TOI Gold-Analyse</title>
+<style>
+  :root {
+    --bg: #0f1218; --panel: #161a22; --panel-2: #1d222c; --line: #2a303c; --text: #d7dbe3; --muted: #8b93a3;
+    --buy: #22b07d; --sell: #ef5350; --wait: #9aa3b2; --warn: #ffa726; --accent: #4f8cff;
+    --buy-bg: rgba(34,176,125,.14); --sell-bg: rgba(239,83,80,.14); --wait-bg: rgba(154,163,178,.10);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  button, select, input { font: inherit; color: inherit; }
+  header { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: .2px; }
+  header h1 span { color: var(--muted); font-weight: 400; }
+  .ctrl { display: flex; gap: 6px; align-items: center; }
+  .ctrl label { color: var(--muted); font-size: 12px; }
+  select, input[type=text], input[type=number], input[type=password] { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .seg button { background: var(--panel-2); border: 0; padding: 5px 12px; cursor: pointer; }
+  .seg button[aria-pressed=true] { background: var(--accent); color: #fff; }
+  .btn { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  .btn:hover { border-color: var(--accent); }
+  .status { margin-left: auto; display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
+  .dot.live { background: var(--buy); box-shadow: 0 0 0 3px rgba(34,176,125,.2); }
+  .dot.err { background: var(--sell); }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: calc(100vh - 56px); }
+  #chartWrap { position: relative; min-height: 420px; border-right: 1px solid var(--line); }
+  #chart { position: absolute; inset: 0; }
+  #srcNote { position: absolute; left: 10px; top: 8px; z-index: 3; font-size: 12px; color: var(--muted); background: rgba(15,18,24,.75); padding: 3px 8px; border-radius: 4px; pointer-events: none; }
+  #legend { position: absolute; left: 10px; top: 32px; z-index: 3; font-size: 11px; color: var(--muted); pointer-events: none; display: flex; gap: 10px; flex-wrap: wrap; }
+  #legend i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 4px; }
+  aside { background: var(--panel); overflow-y: auto; max-height: calc(100vh - 56px); }
+  .card { padding: 14px 16px; border-bottom: 1px solid var(--line); }
+  .card h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 600; }
+  #signalBox { border-radius: 10px; padding: 14px; text-align: center; background: var(--wait-bg); border: 1px solid var(--line); }
+  #signalBox.buy { background: var(--buy-bg); border-color: var(--buy); }
+  #signalBox.sell { background: var(--sell-bg); border-color: var(--sell); }
+  #signalState { font-size: 30px; font-weight: 750; letter-spacing: 1px; }
+  #signalBox.buy #signalState { color: var(--buy); } #signalBox.sell #signalState { color: var(--sell); } #signalBox.wait #signalState { color: var(--wait); }
+  #signalWhy { color: var(--muted); font-size: 13px; margin-top: 2px; }
+  #signalSub { font-size: 11px; color: var(--warn); margin-top: 4px; min-height: 1em; }
+  .bars { display: grid; gap: 6px; margin-top: 12px; }
+  .barrow { display: grid; grid-template-columns: 54px 1fr 32px; gap: 8px; align-items: center; font-size: 12px; }
+  .track { height: 8px; background: var(--panel-2); border-radius: 4px; position: relative; overflow: hidden; }
+  .fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+  .thr { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); opacity: .55; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  .factors { list-style: none; margin: 0; padding: 0; font-size: 13px; display: grid; gap: 3px; }
+  .factors li { display: flex; gap: 8px; } .factors .st { width: 16px; text-align: center; }
+  .ok { color: var(--buy); } .no { color: var(--sell); } .half { color: var(--warn); } .na { color: var(--muted); }
+  .lv { display: grid; grid-template-columns: 52px 1fr 1fr 28px; gap: 4px 8px; font-size: 13px; align-items: center; font-variant-numeric: tabular-nums; }
+  .lv .h { color: var(--muted); font-size: 11px; }
+  .lv button { background: none; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; padding: 0 4px; font-size: 11px; color: var(--muted); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .warnbox { font-size: 12px; color: var(--warn); border: 1px solid rgba(255,167,38,.35); background: rgba(255,167,38,.08); border-radius: 6px; padding: 6px 8px; margin-top: 8px; }
+  #history { grid-column: 1 / -1; border-top: 1px solid var(--line); padding: 12px 16px 24px; background: var(--bg); }
+  #history h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0 0 8px; }
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 5px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  footer { grid-column: 1 / -1; font-size: 11px; color: var(--muted); padding: 10px 16px 18px; }
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; max-width: 520px; width: calc(100% - 32px); padding: 0; }
+  dialog::backdrop { background: rgba(0,0,0,.55); }
+  dialog form { padding: 16px 18px; display: grid; gap: 10px; }
+  dialog h3 { margin: 0 0 4px; font-size: 15px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .grid2 label, .chk { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+  .chk { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 13px; }
+  .row-end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+  #toast { position: fixed; right: 16px; bottom: 16px; z-index: 50; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; max-width: 320px; display: none; box-shadow: 0 6px 24px rgba(0,0,0,.4); }
+  #toast.show { display: block; }
+  main > * { min-width: 0; }
+  @media (max-width: 900px) {
+    main { grid-template-columns: minmax(0, 1fr); }
+    #chartWrap { height: 62vh; border-right: 0; border-bottom: 1px solid var(--line); }
+    aside { max-height: none; }
+    .status { margin-left: 0; width: 100%; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>TOI <span>· Gold-Analyse</span></h1>
+  <div class="ctrl">
+    <label for="source">Daten</label>
+    <select id="source">
+      <option value="binance">PAXG/USDT · Binance (ohne Schlüssel)</option>
+      <option value="twelve">XAU/USD · Twelve Data (API-Schlüssel)</option>
+      <option value="demo">Demo (synthetisch)</option>
+    </select>
+  </div>
+  <div class="ctrl"><span class="seg" role="group" aria-label="Timeframe">
+    <button type="button" data-tf="60" aria-pressed="true">1m</button>
+    <button type="button" data-tf="300" aria-pressed="false">5m</button>
+  </span></div>
+  <button class="btn" id="btnSettings" type="button">Einstellungen</button>
+  <button class="btn" id="btnNotify" type="button" title="Browser-Benachrichtigung und Ton bei neuem Signal">🔔 Alarm aus</button>
+  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Lade …</span></div>
+</header>
+
+<main>
+  <div id="chartWrap">
+    <div id="chart"></div>
+    <div id="srcNote"></div>
+    <div id="legend">
+      <span><i style="background:#00BCD4"></i>EMA 9</span><span><i style="background:#FFEB3B"></i>EMA 20</span>
+      <span><i style="background:#AB47BC"></i>EMA 50</span><span><i style="background:#E0E0E0"></i>EMA 200</span>
+      <span><i style="background:#FF9800"></i>VWAP</span><span><i style="background:#787B86"></i>Szenarien</span>
+    </div>
+  </div>
+
+  <aside>
+    <section class="card">
+      <h2>Signal (geschlossene Kerze)</h2>
+      <div id="signalBox" class="wait">
+        <div id="signalState">—</div>
+        <div id="signalWhy">Lade Daten …</div>
+        <div id="signalSub"></div>
+      </div>
+      <div class="bars">
+        <div class="barrow"><span>Long</span><div class="track"><div class="fill" id="fillL" style="background:var(--buy)"></div><div class="thr" id="thrL"></div></div><b id="valL">–</b></div>
+        <div class="barrow"><span>Short</span><div class="track"><div class="fill" id="fillS" style="background:var(--sell)"></div><div class="thr" id="thrS"></div></div><b id="valS">–</b></div>
+      </div>
+      <div class="hint" id="liveHint"></div>
+    </section>
+
+    <section class="card">
+      <h2 id="lvTitle">Level (Vorschlag)</h2>
+      <div class="lv" id="levels"></div>
+      <div class="hint" id="lvHint">Stop hinter dem letzten bestätigten Swing (oder ATR-Fallback), Ziele als R-Vielfache.</div>
+    </section>
+
+    <section class="card">
+      <h2>eToro-Abgleich</h2>
+      <div class="ctrl" style="flex-wrap:wrap">
+        <label for="etoroPx">eToro-Kurs jetzt</label>
+        <input id="etoroPx" type="number" step="0.01" inputmode="decimal" placeholder="z. B. 3652.40" style="width:120px">
+        <button class="btn" id="btnOffset" type="button">Übernehmen</button>
+        <button class="btn" id="btnOffsetReset" type="button">Zurücksetzen</button>
+      </div>
+      <div class="hint" id="offsetInfo">Trage den aktuellen eToro-Preis ein. Die App verschiebt alle Level um die Differenz zur Datenquelle (Spalte „eToro“).</div>
+    </section>
+
+    <section class="card">
+      <h2 id="facTitle">Faktoren</h2>
+      <ul class="factors" id="factors"></ul>
+    </section>
+
+    <section class="card">
+      <h2>Markt</h2>
+      <dl class="kv" id="market"></dl>
+      <div id="ctxWarn"></div>
+    </section>
+  </aside>
+
+  <section id="history">
+    <h2>Signal-Historie (Auswertung TP1 vs. SL, ohne Spread/Gebühren)</h2>
+    <div class="kv" id="statsLine" style="grid-template-columns:repeat(auto-fit,minmax(120px,auto));justify-content:start;margin-bottom:8px"></div>
+    <div class="tablewrap"><table>
+      <thead><tr><th>Zeit</th><th>Signal</th><th>Score</th><th>Entry</th><th>SL</th><th>TP1</th><th>TP2</th><th>Ergebnis</th></tr></thead>
+      <tbody id="histBody"></tbody>
+    </table></div>
+  </section>
+
+  <footer>
+    TOI ist ein Analysewerkzeug, kein Trading-Bot und keine Anlageberatung. Es werden keine Orders ausgeführt.
+    Kurse der Datenquelle weichen von eToro ab (PAXG ist ein Gold-Token, kein Spot-XAUUSD; Spreads/Gebühren sind nicht enthalten).
+    Charts: TradingView Lightweight Charts™ (Apache-2.0).
+  </footer>
+</main>
+
+<dialog id="dlg">
+  <form method="dialog" id="settingsForm">
+    <h3>Einstellungen</h3>
+    <div class="grid2">
+      <label>Min. Score für Signal<input type="number" name="threshold" min="0" max="100" step="1"></label>
+      <label>Min. Vorsprung<input type="number" name="minEdge" min="0" max="100" step="1"></label>
+      <label>TP1 (× R)<input type="number" name="tp1R" min="0.1" step="0.1"></label>
+      <label>TP2 (× R)<input type="number" name="tp2R" min="0.1" step="0.1"></label>
+      <label>Projektion (Bars)<input type="number" name="projBars" min="5" max="200" step="1"></label>
+      <label>Min. Volumen-Abdeckung %<input type="number" name="volValidPct" min="0" max="100" step="1"></label>
+    </div>
+    <label class="chk"><input type="checkbox" name="useHtf"> HTF-Trendfilter (1m → 15m, 5m → 60m)</label>
+    <label class="chk"><input type="checkbox" name="useVola"> Volatilitätsfilter</label>
+    <label class="chk"><input type="checkbox" name="showZones"> S/R-Zonen anzeigen</label>
+    <label class="chk"><input type="checkbox" name="showProj"> Szenario-Projektion anzeigen</label>
+    <label class="chk"><input type="checkbox" name="showSwings"> Swings / BOS anzeigen</label>
+    <label class="grid2" style="grid-template-columns:1fr">Twelve-Data-API-Schlüssel (nur für XAU/USD, wird nur in diesem Browser gespeichert)
+      <input type="password" name="twelveKey" autocomplete="off" placeholder="kostenlos auf twelvedata.com">
+    </label>
+    <div class="row-end">
+      <button class="btn" value="reset" type="submit">Standard</button>
+      <button class="btn" value="cancel" type="submit">Abbrechen</button>
+      <button class="btn" value="ok" type="submit" style="border-color:var(--accent)">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script src="vendor/lightweight-charts.standalone.production.js"></script>
+<script src="toi-engine.js"></script>
+<script>
+(function () {
+  "use strict";
+  const LWC = window.LightweightCharts;
+  const $ = (id) => document.getElementById(id);
+  const na = TOI.na;
+
+  // ───────────── Einstellungen (localStorage nur als Komfort, Fehler werden ignoriert) ─────────────
+  const UI_DEFAULTS = { source: "binance", tf: 60, threshold: 60, minEdge: 20, tp1R: 1, tp2R: 2, projBars: 30, volValidPct: 90,
+    useHtf: true, useVola: true, showZones: true, showProj: true, showSwings: true, twelveKey: "", notify: false, etoroOffset: null, etoroOffsetAt: null };
+  const store = {
+    load() { try { return Object.assign({}, UI_DEFAULTS, JSON.parse(localStorage.getItem("toi.settings") || "{}")); } catch (e) { return Object.assign({}, UI_DEFAULTS); } },
+    save(s) { try { localStorage.setItem("toi.settings", JSON.stringify(s)); } catch (e) { /* privat/gesperrt */ } },
+  };
+  let S = store.load();
+
+  // ───────────── Datenquellen ─────────────
+  const TZ_SHIFT = -new Date().getTimezoneOffset() * 60; // Anzeige in Ortszeit
+  const chartTime = (t) => t + TZ_SHIFT;
+  const fmtTime = (t) => new Date(t * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const px = (v) => na(v) ? "—" : v.toFixed(2);
+
+  const HISTORY_BARS = { 60: 4500, 300: 3200 };
+  const SOURCES = {
+    binance: {
+      label: "PAXG/USDT (Binance) · Gold-Token als XAUUSD-Proxy", validated: "proxy", pollMs: 10000,
+      async fetchRange(tfSec, limit, endTimeMs) {
+        const iv = tfSec === 60 ? "1m" : "5m";
+        const url = `https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=${iv}&limit=${limit}` + (endTimeMs ? `&endTime=${endTimeMs}` : "");
+        const r = await fetch(url, { cache: "no-store" });
+        if (!r.ok) throw new Error(`Binance HTTP ${r.status}`);
+        const d = await r.json();
+        return d.map((k) => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
+      },
+      async history(tfSec) {
+        const need = HISTORY_BARS[tfSec]; let out = []; let end = null;
+        while (out.length < need) {
+          const chunk = await this.fetchRange(tfSec, 1000, end);
+          if (!chunk.length) break;
+          out = chunk.concat(out.filter((b) => b.time > chunk[chunk.length - 1].time));
+          end = chunk[0].time * 1000 - 1;
+          if (chunk.length < 1000) break;
+        }
+        return out;
+      },
+      async latest(tfSec) { return this.fetchRange(tfSec, 5, null); },
+    },
+    twelve: {
+      label: "XAU/USD (Twelve Data) · Spot-Gold", validated: "yes", pollMs: 120000,
+      async fetchN(tfSec, n) {
+        if (!S.twelveKey) throw new Error("Kein Twelve-Data-Schlüssel (Einstellungen)");
+        const iv = tfSec === 60 ? "1min" : "5min";
+        const url = `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=${iv}&outputsize=${n}&timezone=UTC&order=asc&apikey=${encodeURIComponent(S.twelveKey)}`;
+        const r = await fetch(url, { cache: "no-store" });
+        const d = await r.json();
+        if (d.status !== "ok" || !Array.isArray(d.values)) throw new Error("Twelve Data: " + (d.message || "unbekannter Fehler"));
+        return d.values.map((v) => ({ time: Math.floor(Date.parse(v.datetime.replace(" ", "T") + "Z") / 1000), open: +v.open, high: +v.high, low: +v.low, close: +v.close, volume: v.volume !== undefined ? +v.volume : NaN }))
+          .sort((a, b) => a.time - b.time);
+      },
+      async history(tfSec) { return this.fetchN(tfSec, 5000); },
+      async latest(tfSec) { return this.fetchN(tfSec, 5); },
+    },
+    demo: {
+      label: "Demo · synthetische Daten (nicht handeln!)", validated: "no", pollMs: 2000,
+      bars: null, tick: 0,
+      async history(tfSec) {
+        const now = Math.floor(Date.now() / 1000);
+        this.bars = TOI.demoBars(HISTORY_BARS[tfSec], tfSec, 42, Math.floor(now / tfSec) * tfSec - (HISTORY_BARS[tfSec] - 1) * tfSec);
+        this.tick = 0; return this.bars.slice();
+      },
+      async latest(tfSec) {
+        // simuliert: jede Abfrage bewegt die laufende Kerze, alle 6 Abfragen schließt sie
+        const b = this.bars, last = b[b.length - 1];
+        this.tick++;
+        if (this.tick % 6 === 0) {
+          const nb = TOI.demoBars(1, tfSec, 1000 + this.tick, last.time + tfSec, last.close)[0];
+          b.push(nb); if (b.length > 6000) b.shift();
+        } else {
+          const step = TOI.demoBars(2, tfSec, 5000 + this.tick, last.time, last.close)[1];
+          last.close = step.close; last.high = Math.max(last.high, step.close); last.low = Math.min(last.low, step.close); last.volume += 20;
+        }
+        return b.slice(-5).map((x) => Object.assign({}, x));
+      },
+    },
+  };
+
+  // ───────────── Chart ─────────────
+  const chart = LWC.createChart($("chart"), {
+    autoSize: true,
+    layout: { background: { type: "solid", color: "#0f1218" }, textColor: "#8b93a3", fontSize: 11 },
+    grid: { vertLines: { color: "#1b2029" }, horzLines: { color: "#1b2029" } },
+    rightPriceScale: { borderColor: "#2a303c", scaleMargins: { top: 0.12, bottom: 0.08 } },
+    timeScale: { borderColor: "#2a303c", timeVisible: true, secondsVisible: false, rightOffset: 36 },
+    crosshair: { mode: LWC.CrosshairMode.Normal },
+    localization: { locale: "de-DE", priceFormatter: (p) => p.toFixed(2) },
+  });
+  const candles = chart.addCandlestickSeries({ upColor: "#22b07d", downColor: "#ef5350", borderVisible: false, wickUpColor: "#22b07d", wickDownColor: "#ef5350" });
+  const lineOpts = (color, w) => ({ color, lineWidth: w || 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
+  const sEma = [chart.addLineSeries(lineOpts("#00BCD4")), chart.addLineSeries(lineOpts("#FFEB3B")), chart.addLineSeries(lineOpts("#AB47BC")), chart.addLineSeries(lineOpts("#E0E0E0", 2))];
+  const sVwap = chart.addLineSeries(Object.assign(lineOpts("#FF9800", 2), { lineStyle: LWC.LineStyle.Solid }));
+  const projOpts = (color, w, style) => Object.assign(lineOpts(color, w), { lineStyle: style, lastValueVisible: true, priceLineVisible: false });
+  const sProjU = chart.addLineSeries(projOpts("#22b07d", 1, LWC.LineStyle.Dashed));
+  const sProjB = chart.addLineSeries(projOpts("#9aa3b2", 1, LWC.LineStyle.Dotted));
+  const sProjD = chart.addLineSeries(projOpts("#ef5350", 1, LWC.LineStyle.Dashed));
+
+  // Primitive: S/R-Zonen als Rechtecke + Szenario-Kegel als gefüllte Fläche
+  const overlay = {
+    zones: [], cone: null, _chart: null, _series: null, _req: null,
+    attached(p) { this._chart = p.chart; this._series = p.series; this._req = p.requestUpdate; },
+    detached() {},
+    update() { if (this._req) this._req(); },
+    updateAllViews() {},
+    paneViews() {
+      const self = this;
+      return [{
+        zOrder() { return "bottom"; },
+        renderer() {
+          return {
+            draw(target) {
+              const ts = self._chart.timeScale(), s = self._series;
+              target.useBitmapCoordinateSpace((scope) => {
+                const ctx = scope.context, hr = scope.horizontalPixelRatio, vr = scope.verticalPixelRatio, W = scope.bitmapSize.width;
+                for (const z of self.zones) {
+                  const y1 = s.priceToCoordinate(z.top), y2 = s.priceToCoordinate(z.bottom);
+                  if (y1 === null || y2 === null) continue;
+                  let x = ts.timeToCoordinate(z.left); x = x === null ? 0 : Math.max(0, x);
+                  ctx.fillStyle = z.isRes ? "rgba(239,83,80,0.13)" : "rgba(34,176,125,0.13)";
+                  ctx.strokeStyle = z.isRes ? "rgba(239,83,80,0.45)" : "rgba(34,176,125,0.45)";
+                  const top = Math.min(y1, y2) * vr, h = Math.max(1, Math.abs(y2 - y1) * vr);
+                  ctx.fillRect(x * hr, top, W - x * hr, h);
+                  ctx.lineWidth = 1; ctx.strokeRect(x * hr + .5, top + .5, W - x * hr, h);
+                  ctx.fillStyle = z.isRes ? "rgba(239,83,80,0.9)" : "rgba(34,176,125,0.9)";
+                  ctx.font = `${10 * vr}px system-ui, sans-serif`;
+                  ctx.fillText((z.isRes ? "R" : "S") + " ×" + z.touches, x * hr + 4 * hr, top + h / 2 + 3.5 * vr);
+                }
+                const c = self.cone;
+                if (c && c.up.length > 1) {
+                  ctx.beginPath(); let started = false;
+                  const pt = (k, v) => { const x = ts.logicalToCoordinate(c.logical0 + k), y = s.priceToCoordinate(v); return (x === null || y === null) ? null : [x * hr, y * vr]; };
+                  for (let k = 0; k < c.up.length; k++) { const p = pt(k, c.up[k]); if (!p) continue; if (!started) { ctx.moveTo(p[0], p[1]); started = true; } else ctx.lineTo(p[0], p[1]); }
+                  for (let k = c.dn.length - 1; k >= 0; k--) { const p = pt(k, c.dn[k]); if (p) ctx.lineTo(p[0], p[1]); }
+                  ctx.closePath(); ctx.fillStyle = "rgba(120,123,134,0.13)"; if (started) ctx.fill();
+                }
+              });
+            },
+          };
+        },
+      }];
+    },
+  };
+  candles.attachPrimitive(overlay);
+  let levelLines = [];
+
+  // ───────────── Zustand ─────────────
+  let bars = [];            // alle Kerzen inkl. laufender
+  let lastRun = null;       // Ergebnis auf geschlossenen Kerzen
+  let provisional = null;   // letzte Zeile inkl. laufender Kerze
+  let pollTimer = null, loadToken = 0, notifiedTime = null, firstRender = true;
+
+  function params() {
+    return TOI.profileFor(S.tf, { threshold: +S.threshold, minEdge: +S.minEdge, tp1R: +S.tp1R, tp2R: +S.tp2R, projBars: +S.projBars,
+      volValidPct: +S.volValidPct, useHtf: !!S.useHtf, useVola: !!S.useVola });
+  }
+  const isClosed = (b) => b.time + S.tf <= Math.floor(Date.now() / 1000);
+
+  function setStatus(kind, text) { $("dot").className = "dot " + (kind || ""); $("statusText").textContent = text; }
+  function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 6000); }
+
+  async function load() {
+    const token = ++loadToken; clearInterval(pollTimer);
+    const src = SOURCES[S.source];
+    setStatus("", "Lade Historie …"); $("srcNote").textContent = src.label + " · " + (S.tf === 60 ? "1m" : "5m");
+    try {
+      const h = await src.history(S.tf);
+      if (token !== loadToken) return;
+      if (h.length < 300) throw new Error(`zu wenig Historie (${h.length} Kerzen)`);
+      bars = h; firstRender = true; notifiedTime = null;
+      recompute(); setStatus("live", "Live · " + new Date().toLocaleTimeString("de-DE"));
+      pollTimer = setInterval(poll, src.pollMs);
+    } catch (e) {
+      if (token !== loadToken) return;
+      setStatus("err", "Fehler: " + e.message);
+      $("signalWhy").textContent = "Keine Daten: " + e.message; $("signalState").textContent = "—";
+    }
+  }
+
+  async function poll() {
+    const token = loadToken;
+    try {
+      const fresh = await SOURCES[S.source].latest(S.tf);
+      if (token !== loadToken || !fresh.length) return;
+      const lastClosedBefore = lastClosedTime();
+      for (const b of fresh) {
+        const i = bars.length - 1;
+        if (i >= 0 && bars[i].time === b.time) bars[i] = b;
+        else if (i < 0 || b.time > bars[i].time) bars.push(b);
+      }
+      if (bars.length > HISTORY_BARS[S.tf] + 500) bars = bars.slice(-HISTORY_BARS[S.tf]);
+      recompute(lastClosedTime() !== lastClosedBefore);
+      setStatus("live", "Live · " + new Date().toLocaleTimeString("de-DE"));
+    } catch (e) { setStatus("err", "Abruf fehlgeschlagen: " + e.message + " (neuer Versuch läuft)"); }
+  }
+  function lastClosedTime() { for (let i = bars.length - 1; i >= 0; i--) if (isClosed(bars[i])) return bars[i].time; return null; }
+
+  function recompute() {
+    const p = params();
+    const closed = bars.filter(isClosed);
+    const forming = bars.length && !isClosed(bars[bars.length - 1]) ? bars[bars.length - 1] : null;
+    lastRun = TOI.run(closed, p);
+    provisional = forming ? TOI.run(closed.concat([forming]), p).rows.at(-1) : null;
+    render(closed, forming, p);
+    checkNewSignal();
+  }
+
+  function checkNewSignal() {
+    const last = lastRun.rows.at(-1); if (!last) return;
+    if (notifiedTime === null) { notifiedTime = last.time; return; }  // nur Signale nach dem Laden melden
+    if (last.time <= notifiedTime) return;
+    notifiedTime = last.time;
+    if (last.buy || last.sell) {
+      const side = last.buy ? "BUY" : "SELL", lv = last.buy ? last.levelsL : last.levelsS;
+      const msg = `TOI ${side} · Score ${Math.round(last.buy ? last.scoreL : last.scoreS)} · Entry ${px(withOffset(lv.entry))} · SL ${px(withOffset(lv.sl))} · TP1 ${px(withOffset(lv.tp1))}` + (S.etoroOffset !== null ? " (eToro-angepasst)" : "");
+      toast(msg); document.title = `● ${side} – TOI`;
+      if (S.notify) {
+        beep(side === "BUY" ? 880 : 440);
+        try { if ("Notification" in window && Notification.permission === "granted") new Notification("TOI " + side, { body: msg }); } catch (e) { /* ignorieren */ }
+      }
+    }
+  }
+  function beep(freq) {
+    try { const ac = new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = freq; o.connect(g); g.connect(ac.destination); g.gain.setValueAtTime(0.15, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.5); o.start(); o.stop(ac.currentTime + 0.5); } catch (e) { /* kein Audio */ }
+  }
+  const withOffset = (v) => (na(v) || S.etoroOffset === null) ? v : v + S.etoroOffset;
+
+  // ───────────── Darstellung ─────────────
+  function render(closed, forming, p) {
+    const rows = lastRun.rows, all = forming ? closed.concat([forming]) : closed;
+    candles.setData(all.map((b) => ({ time: chartTime(b.time), open: b.open, high: b.high, low: b.low, close: b.close })));
+    const line = (key) => rows.map((r) => na(r[key]) ? { time: chartTime(r.time) } : { time: chartTime(r.time), value: r[key] });
+    sEma[0].setData(line("emaFast")); sEma[1].setData(line("emaMid")); sEma[2].setData(line("emaSlow")); sEma[3].setData(line("emaTrend"));
+    sVwap.setData(rows.map((r) => (r.vwapValid ? { time: chartTime(r.time), value: r.vwap } : { time: chartTime(r.time) })));
+
+    // Marker
+    const mk = [];
+    if (S.showSwings) {
+      for (const r of rows) {
+        if (r.newPH && r.phTime !== null) mk.push({ time: chartTime(r.phTime), position: "aboveBar", color: "rgba(239,83,80,.75)", shape: "arrowDown", size: 0.5, text: na(r.prevSH) ? "" : (r.lastSH > r.prevSH ? "HH" : "LH") });
+        if (r.newPL && r.plTime !== null) mk.push({ time: chartTime(r.plTime), position: "belowBar", color: "rgba(34,176,125,.75)", shape: "arrowUp", size: 0.5, text: na(r.prevSL) ? "" : (r.lastSL > r.prevSL ? "HL" : "LL") });
+      }
+    }
+    for (const r of rows) {
+      if (r.buy) mk.push({ time: chartTime(r.time), position: "belowBar", color: "#22b07d", shape: "arrowUp", size: 1.6, text: "BUY " + Math.round(r.scoreL) });
+      if (r.sell) mk.push({ time: chartTime(r.time), position: "aboveBar", color: "#ef5350", shape: "arrowDown", size: 1.6, text: "SELL " + Math.round(r.scoreS) });
+    }
+    mk.sort((a, b) => a.time - b.time);
+    candles.setMarkers(mk);
+
+    // Zonen
+    overlay.zones = S.showZones ? lastRun.zones.res.map((z) => ({ ...z, left: chartTime(z.left), isRes: true })).concat(lastRun.zones.sup.map((z) => ({ ...z, left: chartTime(z.left), isRes: false }))) : [];
+
+    // Level-Linien des letzten Signals
+    for (const l of levelLines) candles.removePriceLine(l); levelLines = [];
+    const lastSig = lastRun.signals.at(-1);
+    if (lastSig) {
+      const add = (price, color, title, style) => levelLines.push(candles.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title }));
+      add(lastSig.entry, "#9aa3b2", "Entry", LWC.LineStyle.Dashed);
+      add(lastSig.sl, "#ef5350", "SL", LWC.LineStyle.Solid);
+      add(lastSig.tp1, "#22b07d", "TP1", LWC.LineStyle.Dotted);
+      add(lastSig.tp2, "#22b07d", "TP2", LWC.LineStyle.Solid);
+    }
+
+    // Projektion ab letzter geschlossener Kerze
+    const last = rows.at(-1);
+    if (S.showProj && last && !na(last.atr) && !na(last.slope)) {
+      const pr = TOI.project(closed.at(-1).close, last.atr, last.slope, p, last.resBot, last.supTop);
+      const t0 = closed.at(-1).time;
+      const toLine = (arr) => arr.map((v, k) => ({ time: chartTime(t0 + k * S.tf), value: v }));
+      const w = TOI.scenarioWeights(last.scoreL, last.scoreS);
+      sProjU.applyOptions({ title: `Bull ${Math.round(w.bull)}%`, lineWidth: w.bull >= w.bear && w.bull >= w.base ? 2 : 1 });
+      sProjD.applyOptions({ title: `Bear ${Math.round(w.bear)}%`, lineWidth: w.bear > w.bull && w.bear >= w.base ? 2 : 1 });
+      sProjB.applyOptions({ title: `Basis ${Math.round(w.base)}%` });
+      sProjU.setData(toLine(pr.up)); sProjB.setData(toLine(pr.base)); sProjD.setData(toLine(pr.dn));
+      overlay.cone = { up: pr.up, dn: pr.dn, logical0: closed.length - 1 };
+    } else {
+      sProjU.setData([]); sProjB.setData([]); sProjD.setData([]); overlay.cone = null;
+    }
+    overlay.update();
+    if (firstRender) { const span = window.innerWidth < 600 ? 60 : 160; chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, all.length - span), to: all.length + (S.showProj ? p.projBars + 4 : 8) }); firstRender = false; }
+
+    renderPanel(last, p);
+    renderHistory();
+  }
+
+  function renderPanel(r, p) {
+    if (!r) return;
+    const state = r.rawBuy ? "buy" : r.rawSell ? "sell" : "wait";
+    $("signalBox").className = state;
+    $("signalState").textContent = state === "buy" ? "BUY" : state === "sell" ? "SELL" : "WAIT";
+    $("signalWhy").textContent = r.why;
+    const cooled = (r.rawBuy && !r.buy) || (r.rawSell && !r.sell);
+    $("signalSub").textContent = cooled ? "Setup aktiv, aber Cooldown nach letztem Signal" : (r.buy || r.sell) ? "Neues Signal auf dieser Kerze" : "";
+    const setBar = (id, v) => { $("fill" + id).style.width = Math.max(0, Math.min(100, v)) + "%"; $("val" + id).textContent = Math.round(v); };
+    setBar("L", r.scoreL); setBar("S", r.scoreS);
+    $("thrL").style.left = p.threshold + "%"; $("thrS").style.left = p.threshold + "%";
+    if (provisional) {
+      const ps = provisional.rawBuy ? "BUY" : provisional.rawSell ? "SELL" : "WAIT";
+      $("liveHint").textContent = `Laufende Kerze (vorläufig): ${ps} · Long ${Math.round(provisional.scoreL)} / Short ${Math.round(provisional.scoreS)} – zählt erst bei Kerzenschluss.`;
+    } else $("liveHint").textContent = "";
+
+    // Level: aktive Seite (Signal/Bias)
+    const side = r.rawSell || (!r.rawBuy && r.scoreS > r.scoreL) ? -1 : 1;
+    const lv = side === 1 ? r.levelsL : r.levelsS;
+    $("lvTitle").textContent = `Level (Vorschlag ${side === 1 ? "Long" : "Short"}${state === "wait" ? ", nur Orientierung" : ""})`;
+    const rowsLv = [["Entry", lv.entry], ["SL", lv.sl], ["TP1", lv.tp1], ["TP2", lv.tp2]];
+    $("levels").innerHTML = `<span class="h"></span><span class="h">Quelle</span><span class="h">eToro${S.etoroOffset === null ? " (–)" : ""}</span><span></span>` +
+      rowsLv.map(([k, v]) => `<span>${k}</span><span>${px(v)}</span><span>${S.etoroOffset === null ? "—" : px(withOffset(v))}</span><button type="button" data-copy="${px(withOffset(v))}" title="Kopieren">⧉</button>`).join("");
+    const risk = Math.abs(lv.entry - lv.sl);
+    $("lvHint").textContent = na(risk) ? "" : `Risiko ${px(risk)} USD je Unze (${(risk / r.atr).toFixed(2)} ATR). Stop hinter letztem bestätigten Swing bzw. ATR-Fallback.`;
+
+    // Faktoren der führenden Seite
+    const fac = side === 1 ? r.factorsL : r.factorsS;
+    $("facTitle").textContent = `Faktoren ${side === 1 ? "Long" : "Short"}`;
+    const sym = { ok: "✓", half: "◐", no: "✗", na: "–" };
+    $("factors").innerHTML = fac.map((f) => `<li><span class="st ${f.state}">${sym[f.state]}</span><span class="${f.state === "na" ? "na" : ""}">${f.name}${f.state === "na" ? " (keine Daten)" : ""}</span></li>`).join("");
+
+    const dirTxt = (d) => d === 1 ? '<span class="ok">bullisch</span>' : d === -1 ? '<span class="no">bärisch</span>' : "neutral";
+    const emaDir = r.emaFast > r.emaMid && r.emaMid > r.emaSlow ? 1 : r.emaFast < r.emaMid && r.emaMid < r.emaSlow ? -1 : 0;
+    const kv = [
+      ["Kurs", px(bars.at(-1).close)], ["EMA-Trend", dirTxt(emaDir)], ["Struktur", dirTxt(r.structState)],
+      ["HTF (" + (p.htfSec / 60) + "m)", r.htfActive ? dirTxt(r.htfDir) : '<span class="na">n. v.</span>'],
+      ["RSI", na(r.rsi) ? "—" : r.rsi.toFixed(1)], ["MACD-Hist.", na(r.macdHist) ? "—" : r.macdHist.toFixed(3) + (r.macdHist > r.macdHistPrev ? " ↑" : " ↓")],
+      ["ATR", px(r.atr) + (na(r.atrRatio) ? "" : " · ×" + r.atrRatio.toFixed(2))], ["VWAP", r.vwapValid ? px(r.vwap) : '<span class="na">n. v.</span>'],
+      ["Rel. Volumen", r.volValid && !na(r.relVol) ? r.relVol.toFixed(2) : '<span class="na">n. v.</span>'],
+      ["Widerstand", na(r.resBot) ? "—" : `${px(r.resBot)} <span class="na">(${(r.distRes / r.atr).toFixed(1)} ATR)</span>`],
+      ["Unterstützung", na(r.supTop) ? "—" : `${px(r.supTop)} <span class="na">(${(r.distSup / r.atr).toFixed(1)} ATR)</span>`],
+      ["Letzte Kerze", fmtTime(r.time)],
+    ];
+    $("market").innerHTML = kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+    const src = SOURCES[S.source];
+    $("ctxWarn").innerHTML = src.validated === "yes" ? "" : src.validated === "proxy"
+      ? '<div class="warnbox">PAXG ist ein Gold-Token (1 Token = 1 Feinunze), der rund um die Uhr gehandelt wird. Er folgt dem Goldpreis eng, ist aber kein Spot-XAUUSD: am Wochenende läuft PAXG weiter, Gold nicht. Nutze den eToro-Abgleich.</div>'
+      : '<div class="warnbox">Demo-Daten sind zufällig erzeugt – nur zum Ausprobieren der Oberfläche.</div>';
+    if (S.etoroOffset !== null) {
+      const ageMin = Math.round((Date.now() - S.etoroOffsetAt) / 60000);
+      $("offsetInfo").innerHTML = `Aktive Differenz: <b>${S.etoroOffset >= 0 ? "+" : ""}${S.etoroOffset.toFixed(2)}</b> (vor ${ageMin} min gesetzt)` + (ageMin > 60 ? ' <span class="half">– bitte neu abgleichen</span>' : "");
+    }
+  }
+
+  function renderHistory() {
+    const sigs = lastRun.signals.slice(-40).reverse();
+    const st = lastRun.rows.at(-1).stats, dec = st.wins + st.losses;
+    $("statsLine").innerHTML = `<dt>Signale</dt><dd>${st.signals}</dd><dt>TP1 zuerst</dt><dd class="ok">${st.wins}</dd><dt>SL zuerst</dt><dd class="no">${st.losses}</dd><dt>Timeout</dt><dd>${st.timeouts}</dd><dt>Trefferquote</dt><dd>${dec ? Math.round(st.wins / dec * 100) + " %" : "—"}</dd>`;
+    $("histBody").innerHTML = sigs.length ? sigs.map((s) => `<tr><td>${fmtTime(s.time)}</td><td class="${s.dir === 1 ? "ok" : "no"}">${s.dir === 1 ? "BUY" : "SELL"}</td><td>${Math.round(s.score)}</td><td>${px(s.entry)}</td><td>${px(s.sl)}</td><td>${px(s.tp1)}</td><td>${px(s.tp2)}</td><td class="${s.result === "TP1" ? "ok" : s.result === "SL" ? "no" : "na"}">${s.result}</td></tr>`).join("")
+      : '<tr><td colspan="8" style="text-align:left;color:var(--muted)">Noch keine Signale in der geladenen Historie.</td></tr>';
+  }
+
+  // ───────────── Bedienelemente ─────────────
+  $("source").value = S.source;
+  document.querySelectorAll(".seg button").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.tf === S.tf)));
+  const updNotifyBtn = () => { $("btnNotify").textContent = S.notify ? "🔔 Alarm an" : "🔕 Alarm aus"; };
+  updNotifyBtn();
+
+  $("source").addEventListener("change", (e) => {
+    S.source = e.target.value; store.save(S);
+    if (S.source === "twelve" && !S.twelveKey) { openSettings(); toast("Für XAU/USD wird ein kostenloser Twelve-Data-Schlüssel benötigt."); }
+    load();
+  });
+  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+    S.tf = +b.dataset.tf; store.save(S);
+    document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    load();
+  }));
+  $("btnNotify").addEventListener("click", async () => {
+    S.notify = !S.notify; store.save(S); updNotifyBtn();
+    if (S.notify) { beep(660); try { if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission(); } catch (e) { /* ignorieren */ } }
+  });
+  $("btnOffset").addEventListener("click", () => {
+    const v = parseFloat(String($("etoroPx").value).replace(",", "."));
+    if (!Number.isFinite(v) || !bars.length) { toast("Bitte einen gültigen eToro-Kurs eingeben."); return; }
+    S.etoroOffset = v - bars.at(-1).close; S.etoroOffsetAt = Date.now(); store.save(S);
+    if (Math.abs(S.etoroOffset) > 50) toast("Achtung: Differenz über 50 USD – richtiges Instrument?");
+    renderPanel(lastRun.rows.at(-1), params());
+  });
+  $("btnOffsetReset").addEventListener("click", () => { S.etoroOffset = null; S.etoroOffsetAt = null; store.save(S); $("offsetInfo").textContent = "Kein Abgleich aktiv."; renderPanel(lastRun.rows.at(-1), params()); });
+  $("levels").addEventListener("click", async (e) => {
+    const b = e.target.closest("button[data-copy]"); if (!b) return;
+    try { await navigator.clipboard.writeText(b.dataset.copy); toast("Kopiert: " + b.dataset.copy); } catch (err) { toast("Kopieren nicht möglich: " + b.dataset.copy); }
+  });
+
+  const form = $("settingsForm");
+  function openSettings() {
+    for (const el of form.elements) { if (!el.name) continue; if (el.type === "checkbox") el.checked = !!S[el.name]; else el.value = S[el.name] ?? ""; }
+    $("dlg").showModal();
+  }
+  $("btnSettings").addEventListener("click", openSettings);
+  $("dlg").addEventListener("close", () => {
+    const rv = $("dlg").returnValue;
+    if (rv === "reset") { const keep = { source: S.source, tf: S.tf, twelveKey: S.twelveKey, notify: S.notify, etoroOffset: S.etoroOffset, etoroOffsetAt: S.etoroOffsetAt }; S = Object.assign({}, UI_DEFAULTS, keep); }
+    else if (rv === "ok") {
+      for (const el of form.elements) { if (!el.name) continue; S[el.name] = el.type === "checkbox" ? el.checked : el.type === "number" ? +el.value : el.value.trim(); }
+    } else return;
+    store.save(S);
+    if (bars.length) { firstRender = true; recompute(); }
+    if (S.source === "twelve") load();
+  });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = "TOI Gold-Analyse"; });
+
+  window.__TOI_APP__ = { get bars() { return bars; }, get lastRun() { return lastRun; }, reload: load };
+  load();
+})();
+</script>
+</body>
+</html>

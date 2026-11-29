@@ -1,0 +1,404 @@
+/*
+ * toi-engine.js – TOI-Signal-Engine (JavaScript-Port von src/TOI.pine bzw. tests/toi_model.py)
+ *
+ * Reine Berechnungslogik ohne DOM. Läuft im Browser (window.TOI) und in Node (module.exports).
+ * Jede Bar wird ausschließlich mit Daten bis einschließlich dieser Bar berechnet (kausal).
+ * Signale werden nur auf übergebenen Bars berechnet – die App übergibt nur GESCHLOSSENE Kerzen
+ * (entspricht Pine-Modus "Bestätigt"); die laufende Kerze wird separat als "vorläufig" bewertet.
+ *
+ * Bar-Format: { time: Unix-Sekunden UTC, open, high, low, close, volume }
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.TOI = api;
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+
+  const NA = NaN;
+  const na = (x) => x === null || x === undefined || Number.isNaN(x);
+
+  // ───────────────────────────── Parameter (Defaults = Pine "Auto"-Profil 1m) ─────────────
+  const DEFAULTS = Object.freeze({
+    emaFast: 9, emaMid: 20, emaSlow: 50, emaTrend: 200,
+    rsiLen: 14, rsiOB: 70, rsiOS: 30,
+    macdFast: 12, macdSlow: 26, macdSig: 9,
+    atrLen: 14, useVola: true, atrBaseLen: 100, atrMin: 0.6, atrMax: 2.8, extAtr: 2.5,
+    slAtr: 1.5, slBufAtr: 0.2, slMinAtr: 0.75, slMaxAtr: 3.0, tp1R: 1.0, tp2R: 2.0,
+    volLen: 20, relVolThr: 1.3, volValidPct: 90,
+    swingL: 8, swingR: 4, cooldown: 10,
+    zoneWidth: 0.6, maxZones: 4, breakAtr: 0.25, flipZones: true, minRoom: 1.0,
+    threshold: 60, minEdge: 20, trigPb: true, pbLookback: 3, trigBos: true, trigMacd: true,
+    wStack: 20, wTrend: 10, wStruct: 15, wHtf: 10, wRsi: 10, wMacd: 10, wVwap: 10, wVol: 5, wRoom: 10,
+    evalBars: 60,
+    useHtf: true, htfSec: 900, htfFast: 50, htfSlow: 200,
+    projReg: 20, projBars: 30, projDamp: 0.93, driftCap: 0.35, projCone: 1.0, projSR: true, projSRk: 0.35,
+  });
+
+  /** Auto-Profil wie in Pine: 1m → Swing 8/4, Cooldown 10, HTF 15m · 5m → 5/3, 4, HTF 60m */
+  function profileFor(tfSec, overrides) {
+    const p = Object.assign({}, DEFAULTS);
+    if (tfSec === 300) Object.assign(p, { swingL: 5, swingR: 3, cooldown: 4, htfSec: 3600 });
+    else if (tfSec === 60) Object.assign(p, { swingL: 8, swingR: 4, cooldown: 10, htfSec: 900 });
+    return Object.assign(p, overrides || {});
+  }
+
+  // ───────────────────────────── Serien-Primitive (Pine-Semantik) ─────────────────────────
+  function sma(src, n) {
+    const out = new Array(src.length).fill(NA);
+    for (let i = n - 1; i < src.length; i++) {
+      let s = 0, bad = false;
+      for (let j = i + 1 - n; j <= i; j++) { if (na(src[j])) { bad = true; break; } s += src[j]; }
+      out[i] = bad ? NA : s / n;
+    }
+    return out;
+  }
+  function maSeeded(src, n, alpha) {
+    const seed = sma(src, n), out = new Array(src.length);
+    let prev = NA;
+    for (let i = 0; i < src.length; i++) {
+      const cur = na(prev) ? seed[i] : (na(src[i]) ? prev : alpha * src[i] + (1 - alpha) * prev);
+      out[i] = cur; prev = cur;
+    }
+    return out;
+  }
+  const ema = (src, n) => maSeeded(src, n, 2 / (n + 1));
+  const rma = (src, n) => maSeeded(src, n, 1 / n);
+  function rsi(src, n) {
+    const up = [NA], dn = [NA];
+    for (let i = 1; i < src.length; i++) { const ch = src[i] - src[i - 1]; up.push(Math.max(ch, 0)); dn.push(-Math.min(ch, 0)); }
+    const u = rma(up, n), d = rma(dn, n);
+    return u.map((a, i) => { const b = d[i]; if (na(a) || na(b)) return NA; if (b === 0) return 100; if (a === 0) return 0; return 100 - 100 / (1 + a / b); });
+  }
+  function atr(bars, n) {
+    const tr = bars.map((b, i) => i === 0 ? b.high - b.low : Math.max(b.high - b.low, Math.abs(b.high - bars[i - 1].close), Math.abs(b.low - bars[i - 1].close)));
+    return rma(tr, n);
+  }
+  function linreg(src, n, offset) {
+    const out = new Array(src.length).fill(NA), xm = (n - 1) / 2;
+    let sxx = 0; for (let x = 0; x < n; x++) sxx += (x - xm) * (x - xm);
+    for (let i = n - 1; i < src.length; i++) {
+      let ym = 0; for (let j = 0; j < n; j++) ym += src[i + 1 - n + j]; ym /= n;
+      let sxy = 0; for (let j = 0; j < n; j++) sxy += (j - xm) * (src[i + 1 - n + j] - ym);
+      const slope = sxy / sxx; out[i] = ym - slope * xm + slope * (n - 1 - offset);
+    }
+    return out;
+  }
+  function rollingSum(src, n) {
+    const out = new Array(src.length).fill(NA);
+    for (let i = n - 1; i < src.length; i++) { let s = 0; for (let j = i + 1 - n; j <= i; j++) s += src[j]; out[i] = s; }
+    return out;
+  }
+  /** Wert am Bestätigungsbar i für Kandidat c = i - right. Links strikt, rechts >= / <=. */
+  function pivot(src, left, right, high) {
+    const out = new Array(src.length).fill(NA);
+    for (let i = 0; i < src.length; i++) {
+      const c = i - right; if (c - left < 0) continue;
+      const v = src[c]; let ok = true;
+      for (let j = c - left; j < c && ok; j++) ok = high ? v > src[j] : v < src[j];
+      for (let j = c + 1; j <= i && ok; j++) ok = high ? v >= src[j] : v <= src[j];
+      if (ok) out[i] = v;
+    }
+    return out;
+  }
+  function vwapDaily(bars) {
+    const out = []; let cpv = 0, cv = 0, day = null;
+    for (const b of bars) {
+      const d = Math.floor(b.time / 86400);
+      if (d !== day) { day = d; cpv = 0; cv = 0; }
+      const v = na(b.volume) ? 0 : b.volume;
+      cpv += (b.high + b.low + b.close) / 3 * v; cv += v;
+      out.push(cv > 0 ? cpv / cv : NA);
+    }
+    return out;
+  }
+  const crossover = (a, b, a1, b1) => !(na(a) || na(b) || na(a1) || na(b1)) && a > b && a1 <= b1;
+  const crossunder = (a, b, a1, b1) => !(na(a) || na(b) || na(a1) || na(b1)) && a < b && a1 >= b1;
+
+  /**
+   * HTF-Richtung ohne Lookahead (entspricht Pine request.security(f()[1], lookahead_on)):
+   * Jede Bar erhält die Richtung der zuletzt ABGESCHLOSSENEN HTF-Kerze. Eine HTF-Kerze gilt als
+   * abgeschlossen, sobald eine Bar einer späteren HTF-Periode existiert.
+   */
+  function htfDirection(bars, htfSec, fastLen, slowLen) {
+    const buckets = []; // {key, close}
+    const bucketIdx = new Array(bars.length);
+    for (let i = 0; i < bars.length; i++) {
+      const key = Math.floor(bars[i].time / htfSec);
+      if (!buckets.length || buckets[buckets.length - 1].key !== key) buckets.push({ key, close: bars[i].close });
+      else buckets[buckets.length - 1].close = bars[i].close;
+      bucketIdx[i] = buckets.length - 1;
+    }
+    const closes = buckets.map((b) => b.close);
+    const e1 = ema(closes, fastLen), e2 = ema(closes, slowLen);
+    const dir = closes.map((c, k) => (na(e1[k]) || na(e2[k])) ? NA : (c > e1[k] && e1[k] > e2[k] ? 1 : c < e1[k] && e1[k] < e2[k] ? -1 : 0));
+    return bars.map((_, i) => { const k = bucketIdx[i] - 1; return k >= 0 ? dir[k] : NA; });
+  }
+
+  // ───────────────────────────── Zonen ────────────────────────────────────────────────────
+  function addZone(zones, top, bottom, left, maxN) {
+    let merged = false;
+    for (const z of zones) {
+      if (!merged && top >= z.bottom && bottom <= z.top) {
+        z.top = (z.top + top) / 2; z.bottom = (z.bottom + bottom) / 2; z.touches += 1; merged = true;
+      }
+    }
+    if (!merged) zones.push({ top, bottom, left, touches: 1 });
+    while (zones.length > maxN) zones.shift();
+    return merged;
+  }
+  function breakZones(zones, opposite, isRes, close, buf, flip, maxN, leftTime) {
+    let broken = 0;
+    for (let i = zones.length - 1; i >= 0; i--) {
+      const z = zones[i];
+      if (isRes ? close > z.top + buf : close < z.bottom - buf) {
+        zones.splice(i, 1); broken++;
+        if (flip) { opposite.push({ top: z.top, bottom: z.bottom, left: leftTime, touches: 1 }); while (opposite.length > maxN) opposite.shift(); }
+      }
+    }
+    return broken;
+  }
+  function nearestRes(zones, price) {
+    let bot = NA, top = NA;
+    for (const z of zones) if (z.top >= price && (na(bot) || z.bottom < bot)) { bot = z.bottom; top = z.top; }
+    return [bot, top];
+  }
+  function nearestSup(zones, price) {
+    let top = NA, bot = NA;
+    for (const z of zones) if (z.bottom <= price && (na(top) || z.top > top)) { top = z.top; bot = z.bottom; }
+    return [top, bot];
+  }
+  function evalTrade(d, sl, tp1, low, high) {
+    const hitSL = d === 1 ? low <= sl : high >= sl;
+    const hitTP = d === 1 ? high >= tp1 : low <= tp1;
+    return hitSL ? "loss" : hitTP ? "win" : "open";
+  }
+
+  // ───────────────────────────── Projektion ───────────────────────────────────────────────
+  function softCap(v, lvl, d, k) {
+    if (d === 1 && v > lvl) return lvl + (v - lvl) * k;
+    if (d === -1 && v < lvl) return lvl - (lvl - v) * k;
+    return v;
+  }
+  function project(p0, a, slope, p, resBot, supTop) {
+    const s = Math.max(-p.driftCap * a, Math.min(p.driftCap * a, slope));
+    const base = [p0], up = [p0], dn = [p0];
+    let cum = 0;
+    for (let k = 1; k <= p.projBars; k++) {
+      cum += s * Math.pow(p.projDamp, k);
+      const b = p0 + cum, w = a * p.projCone * Math.sqrt(k);
+      let u = b + w, d = b - w;
+      if (p.projSR && !na(resBot) && resBot > p0) u = Math.max(b, softCap(u, resBot, 1, p.projSRk));
+      if (p.projSR && !na(supTop) && supTop < p0) d = Math.min(b, softCap(d, supTop, -1, p.projSRk));
+      base.push(b); up.push(u); dn.push(d);
+    }
+    return { base, up, dn };
+  }
+  function scenarioWeights(scoreL, scoreS) {
+    const wU = Math.max(scoreL, 0), wD = Math.max(scoreS, 0), wN = 50, t = wU + wD + wN;
+    return { bull: wU / t * 100, bear: wD / t * 100, base: wN / t * 100 };
+  }
+
+  // ───────────────────────────── Engine ───────────────────────────────────────────────────
+  /**
+   * @param {Array} bars  geschlossene Kerzen, aufsteigend nach Zeit
+   * @param {Object} p    Parameter (profileFor / DEFAULTS)
+   * @returns {{rows: Array, series: Object, zones: {res: Array, sup: Array}, trades: Array}}
+   */
+  function run(bars, p) {
+    p = Object.assign({}, DEFAULTS, p || {});
+    const n = bars.length;
+    const o = bars.map((b) => b.open), h = bars.map((b) => b.high), lo = bars.map((b) => b.low);
+    const c = bars.map((b) => b.close), v = bars.map((b) => b.volume);
+    const eFast = ema(c, p.emaFast), eMid = ema(c, p.emaMid), eSlow = ema(c, p.emaSlow), eTrend = ema(c, p.emaTrend);
+    const r = rsi(c, p.rsiLen);
+    const mF = ema(c, p.macdFast), mS = ema(c, p.macdSlow);
+    const mLine = mF.map((a, i) => (na(a) || na(mS[i])) ? NA : a - mS[i]);
+    const mSig = ema(mLine, p.macdSig);
+    const mHist = mLine.map((a, i) => (na(a) || na(mSig[i])) ? NA : a - mSig[i]);
+    const a = atr(bars, p.atrLen), aBase = sma(a, p.atrBaseLen);
+    const volFlag = v.map((x) => (!na(x) && x > 0) ? 1 : 0);
+    const volCov = rollingSum(volFlag, p.volLen).map((s) => na(s) ? NA : s / p.volLen * 100);
+    const volAvg = sma(v, p.volLen);
+    const vw = vwapDaily(bars);
+    const lr0 = linreg(c, p.projReg, 0), lr1 = linreg(c, p.projReg, 1);
+    const slope = lr0.map((x, i) => (na(x) || na(lr1[i])) ? NA : x - lr1[i]);
+    const ph = pivot(h, p.swingL, p.swingR, true), pl = pivot(lo, p.swingL, p.swingR, false);
+    const htf = p.useHtf ? htfDirection(bars, p.htfSec, p.htfFast, p.htfSlow) : new Array(n).fill(NA);
+
+    let lastSH = NA, prevSH = NA, lastSL = NA, prevSL = NA, lastSHTime = null, lastSLTime = null;
+    let structState = 0, prevLastSH = NA, prevLastSL = NA;
+    const resZones = [], supZones = [];
+    let lastBuy = null, lastSell = null, bsTouchL = null, bsTouchS = null;
+    const trades = [], closedTrades = [];
+    const stats = { signals: 0, wins: 0, losses: 0, timeouts: 0 };
+    const rows = new Array(n);
+
+    for (let i = 0; i < n; i++) {
+      const atrI = a[i];
+      const atrRatio = (!na(aBase[i]) && aBase[i] > 0) ? a[i] / aBase[i] : NA;
+      const volValid = !na(volCov[i]) && volCov[i] >= p.volValidPct;
+      const relVol = (volValid && !na(volAvg[i]) && volAvg[i] > 0) ? v[i] / volAvg[i] : NA;
+      const vwapValid = volValid && !na(vw[i]);
+      const htfActive = p.useHtf && !na(htf[i]);
+      const htfDir = htfActive ? htf[i] : 0;
+
+      // Struktur
+      const newPH = !na(ph[i]), newPL = !na(pl[i]);
+      if (newPH) { prevSH = lastSH; lastSH = ph[i]; lastSHTime = bars[i - p.swingR].time; }
+      if (newPL) { prevSL = lastSL; lastSL = pl[i]; lastSLTime = bars[i - p.swingR].time; }
+      if (newPH || newPL) {
+        const have = !na(prevSH) && !na(prevSL);
+        if (have && lastSH > prevSH && lastSL > prevSL) structState = 1;
+        else if (have && lastSH < prevSH && lastSL < prevSL) structState = -1;
+      }
+      const xUp = i > 0 && crossover(c[i], lastSH, c[i - 1], prevLastSH);
+      const xDn = i > 0 && crossunder(c[i], lastSL, c[i - 1], prevLastSL);
+      if (xUp) structState = 1;
+      if (xDn) structState = -1;
+
+      // Zonen
+      if (newPH && !na(atrI)) addZone(resZones, ph[i], ph[i] - atrI * p.zoneWidth, lastSHTime, p.maxZones);
+      if (newPL && !na(atrI)) addZone(supZones, pl[i] + atrI * p.zoneWidth, pl[i], lastSLTime, p.maxZones);
+      if (!na(atrI)) {
+        breakZones(resZones, supZones, true, c[i], atrI * p.breakAtr, p.flipZones, p.maxZones, bars[i].time);
+        breakZones(supZones, resZones, false, c[i], atrI * p.breakAtr, p.flipZones, p.maxZones, bars[i].time);
+      }
+      const [resBot, resTop] = nearestRes(resZones, c[i]);
+      const [supTop, supBot] = nearestSup(supZones, c[i]);
+      const distRes = na(resBot) ? NA : Math.max(0, resBot - c[i]);
+      const distSup = na(supTop) ? NA : Math.max(0, c[i] - supTop);
+
+      // Score
+      const score = (d) => {
+        let earned = 0, avail = 0; const f = [];
+        const add = (name, w, frac, state) => { avail += w; earned += w * frac; f.push({ name, state }); };
+        const stFull = d === 1 ? (eFast[i] > eMid[i] && eMid[i] > eSlow[i]) : (eFast[i] < eMid[i] && eMid[i] < eSlow[i]);
+        const stHalf = d === 1 ? eFast[i] > eMid[i] : eFast[i] < eMid[i];
+        add("EMA-Stack 9/20/50", p.wStack, stFull ? 1 : stHalf ? 0.5 : 0, stFull ? "ok" : stHalf ? "half" : "no");
+        const trOk = d === 1 ? c[i] > eTrend[i] : c[i] < eTrend[i];
+        add("Preis vs. EMA 200", p.wTrend, trOk ? 1 : 0, trOk ? "ok" : "no");
+        add("Marktstruktur", p.wStruct, structState === d ? 1 : 0, structState === d ? "ok" : "no");
+        if (htfActive) add("HTF-Trend", p.wHtf, htfDir === d ? 1 : 0, htfDir === d ? "ok" : "no");
+        else f.push({ name: "HTF-Trend", state: "na" });
+        const rOk = d === 1 ? (r[i] > 50 && r[i] < p.rsiOB) : (r[i] < 50 && r[i] > p.rsiOS);
+        add("RSI-Regime", p.wRsi, rOk ? 1 : 0, rOk ? "ok" : "no");
+        const hp = i > 0 ? mHist[i - 1] : NA;
+        const mSide = !na(mHist[i]) && (d === 1 ? mHist[i] > 0 : mHist[i] < 0);
+        const mRise = !na(hp) && !na(mHist[i]) && (d === 1 ? mHist[i] > hp : mHist[i] < hp);
+        add("MACD-Histogramm", p.wMacd, (mSide ? 0.5 : 0) + (mRise ? 0.5 : 0), mSide && mRise ? "ok" : (mSide || mRise) ? "half" : "no");
+        if (vwapValid) { const ok = d === 1 ? c[i] > vw[i] : c[i] < vw[i]; add("Preis vs. VWAP", p.wVwap, ok ? 1 : 0, ok ? "ok" : "no"); }
+        else f.push({ name: "Preis vs. VWAP", state: "na" });
+        if (volValid && !na(relVol)) { const ok = relVol >= p.relVolThr && (d === 1 ? c[i] > o[i] : c[i] < o[i]); add("Volumen-Bestätigung", p.wVol, ok ? 1 : 0, ok ? "ok" : "no"); }
+        else f.push({ name: "Volumen-Bestätigung", state: "na" });
+        const room = d === 1 ? distRes : distSup;
+        const roomOk = na(room) || (!na(atrI) && room >= p.minRoom * atrI);
+        add("Raum bis Gegenzone", p.wRoom, roomOk ? 1 : 0, roomOk ? "ok" : "no");
+        return { value: avail > 0 ? earned / avail * 100 : 0, factors: f };
+      };
+      const sL = score(1), sS = score(-1), scL = sL.value, scS = sS.value;
+
+      // Trigger, Filter, Signale
+      const warm = i >= Math.max(p.emaTrend, p.atrBaseLen);
+      const volaOk = !p.useVola || (!na(atrRatio) && atrRatio >= p.atrMin && atrRatio <= p.atrMax);
+      const mid = eMid[i];
+      const extL = !na(atrI) && !na(mid) && c[i] - mid > p.extAtr * atrI;
+      const extS = !na(atrI) && !na(mid) && mid - c[i] > p.extAtr * atrI;
+      if (!na(mid) && lo[i] <= mid) bsTouchL = i;
+      if (!na(mid) && h[i] >= mid) bsTouchS = i;
+      const mxUp = i > 0 && crossover(mLine[i], mSig[i], mLine[i - 1], mSig[i - 1]);
+      const mxDn = i > 0 && crossunder(mLine[i], mSig[i], mLine[i - 1], mSig[i - 1]);
+      const tPbL = p.trigPb && bsTouchL !== null && i - bsTouchL <= p.pbLookback && !na(mid) && c[i] > mid && c[i] > o[i];
+      const tPbS = p.trigPb && bsTouchS !== null && i - bsTouchS <= p.pbLookback && !na(mid) && c[i] < mid && c[i] < o[i];
+      const tBosL = p.trigBos && xUp, tBosS = p.trigBos && xDn;
+      const tMacdL = p.trigMacd && mxUp, tMacdS = p.trigMacd && mxDn;
+      const trigL = tPbL || tBosL || tMacdL, trigS = tPbS || tBosS || tMacdS;
+      const rawBuy = warm && volaOk && trigL && !extL && scL >= p.threshold && scL - scS >= p.minEdge;
+      const rawSell = warm && volaOk && trigS && !extS && scS >= p.threshold && scS - scL >= p.minEdge && !rawBuy;
+      const cd = Math.max(p.cooldown, 1);
+      const buy = rawBuy && (lastBuy === null || i - lastBuy >= cd);
+      const sell = rawSell && (lastSell === null || i - lastSell >= cd);
+      if (buy) lastBuy = i;
+      if (sell) lastSell = i;
+
+      let why;
+      const trigTxt = (pb, bos, mc) => [pb && "Pullback", bos && "BOS", mc && "MACD"].filter(Boolean).join(" + ");
+      if (rawBuy) why = "Trigger: " + trigTxt(tPbL, tBosL, tMacdL);
+      else if (rawSell) why = "Trigger: " + trigTxt(tPbS, tBosS, tMacdS);
+      else if (!warm) why = "Warm-up (zu wenig Historie)";
+      else if (!volaOk) why = "Volatilität außerhalb Bereich";
+      else if (Math.max(scL, scS) < p.threshold) why = "Score unter Schwelle";
+      else if (Math.abs(scL - scS) < p.minEdge) why = "Kein klarer Vorsprung";
+      else if (scL > scS && extL) why = "Long-Bias, aber überdehnt";
+      else if (scS > scL && extS) why = "Short-Bias, aber überdehnt";
+      else if (scL > scS) why = "Long-Bias, kein Trigger";
+      else why = "Short-Bias, kein Trigger";
+
+      // Levels
+      const levels = (d) => {
+        if (na(atrI)) return { entry: c[i], sl: NA, tp1: NA, tp2: NA };
+        const entry = c[i], swing = d === 1 ? lastSL : lastSH;
+        const stopS = na(swing) ? NA : swing - d * p.slBufAtr * atrI;
+        const sValid = !na(stopS) && (d === 1 ? stopS < entry : stopS > entry);
+        let risk = sValid ? Math.abs(entry - stopS) : p.slAtr * atrI;
+        risk = Math.min(Math.max(risk, p.slMinAtr * atrI), p.slMaxAtr * atrI);
+        return { entry, sl: entry - d * risk, tp1: entry + d * risk * p.tp1R, tp2: entry + d * risk * p.tp2R };
+      };
+      const lvL = levels(1), lvS = levels(-1);
+
+      // Statistik (Auswertung ab Folgebar, SL zuerst = konservativ)
+      for (let k = trades.length - 1; k >= 0; k--) {
+        const t = trades[k];
+        if (i > t.bar) {
+          const res = evalTrade(t.dir, t.sl, t.tp1, lo[i], h[i]);
+          if (res === "loss") { stats.losses++; t.result = "SL"; t.closeTime = bars[i].time; closedTrades.push(t); trades.splice(k, 1); }
+          else if (res === "win") { stats.wins++; t.result = "TP1"; t.closeTime = bars[i].time; closedTrades.push(t); trades.splice(k, 1); }
+          else if (i - t.bar >= p.evalBars) { stats.timeouts++; t.result = "Timeout"; t.closeTime = bars[i].time; closedTrades.push(t); trades.splice(k, 1); }
+        }
+      }
+      if (buy && !na(atrI)) { trades.push({ dir: 1, time: bars[i].time, bar: i, score: scL, ...lvL, result: "offen" }); stats.signals++; }
+      if (sell && !na(atrI)) { trades.push({ dir: -1, time: bars[i].time, bar: i, score: scS, ...lvS, result: "offen" }); stats.signals++; }
+      while (trades.length > 200) { const t = trades.shift(); t.result = "Timeout"; closedTrades.push(t); stats.timeouts++; }
+
+      rows[i] = {
+        time: bars[i].time, scoreL: scL, scoreS: scS, factorsL: sL.factors, factorsS: sS.factors,
+        rawBuy, rawSell, buy, sell, why, structState, htfDir, htfActive,
+        newPH, newPL, phTime: newPH ? lastSHTime : null, plTime: newPL ? lastSLTime : null, lastSH, lastSL, prevSH, prevSL,
+        bosUp: xUp, bosDn: xDn, resBot, resTop, supTop, supBot, distRes, distSup,
+        levelsL: lvL, levelsS: lvS, atr: atrI, atrRatio, volaOk, rsi: r[i], macdHist: mHist[i], macdHistPrev: i > 0 ? mHist[i - 1] : NA,
+        volValid, relVol, vwap: vw[i], vwapValid, slope: slope[i],
+        emaFast: eFast[i], emaMid: eMid[i], emaSlow: eSlow[i], emaTrend: eTrend[i],
+        stats: { ...stats },
+      };
+      prevLastSH = lastSH; prevLastSL = lastSL;
+    }
+    const allSignals = closedTrades.concat(trades).sort((x, y) => x.time - y.time);
+    return { rows, zones: { res: resZones.map((z) => ({ ...z })), sup: supZones.map((z) => ({ ...z })) }, signals: allSignals };
+  }
+
+  // ───────────────────────────── Synthetische Daten (Demo/Tests, keine Marktdaten) ────────
+  function mulberry32(seed) {
+    return function () { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  function demoBars(n, tfSec, seed, startTime, startPrice) {
+    const rnd = mulberry32(seed || 42);
+    const gauss = () => { let u = 0, w = 0; while (u === 0) u = rnd(); while (w === 0) w = rnd(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * w); };
+    const out = []; let price = startPrice || 3650, drift = 0;
+    const t0 = startTime || (Math.floor(Date.now() / 1000 / tfSec) * tfSec - n * tfSec);
+    const scale = Math.sqrt(tfSec / 60);
+    for (let i = 0; i < n; i++) {
+      if (i % 250 === 0) drift = [-0.12, -0.06, 0, 0.06, 0.12][Math.floor(rnd() * 5)] * scale;
+      const sigma = 0.55 * scale * (1 + 0.5 * Math.sin(i / 90) ** 2);
+      const path = [price];
+      for (let k = 0; k < 4; k++) path.push(path[k] + drift / 4 + gauss() * sigma / 2);
+      const cl = path[4], hi = Math.max(...path) + Math.abs(gauss() * sigma / 4), lw = Math.min(...path) - Math.abs(gauss() * sigma / 4);
+      const r2 = (x) => Math.round(x * 100) / 100;
+      out.push({ time: t0 + i * tfSec, open: r2(price), high: r2(hi), low: r2(lw), close: r2(cl), volume: Math.round(50 + Math.abs(gauss()) * 120) });
+      price = r2(cl);
+    }
+    return out;
+  }
+
+  return { NA, na, DEFAULTS, profileFor, run, project, scenarioWeights, htfDirection, evalTrade, demoBars,
+           _internals: { sma, ema, rma, rsi, atr, linreg, pivot, vwapDaily, crossover, crossunder } };
+});
