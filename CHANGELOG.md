@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0 – 2026-11-29
+* Gedächtnis-Zentrum: virtuelles Demo-Konto (100 €) handelt alle Signale automatisch, mit Journal, Kennzahlen, Equity-Kurve, CSV-Export und Backup.
+* Filter für Gold-Handelszeiten (kein Wochenende, keine Tagespause), Standard an.
+* Konto-Logik `paperUpdate` in der Engine mit 9 Tests (Buchhaltung, konservative Regeln, Idempotenz, schrittweise = auf einmal).
+
 ## 1.1.0 – 2026-11-29
 * Eigenständige Web-App `dist/TOI-App.html` (ohne TradingView): Chart mit allen TOI-Elementen, Signal-Karte, Level mit eToro-Abgleich, Faktoren, Signal-Historie, Alarm.
 * Datenquellen: Binance PAXG/USDT (ohne Schlüssel), Twelve Data XAU/USD (Schlüssel, ungetestet), Demo.

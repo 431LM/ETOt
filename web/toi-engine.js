@@ -32,6 +32,7 @@
     wStack: 20, wTrend: 10, wStruct: 15, wHtf: 10, wRsi: 10, wMacd: 10, wVwap: 10, wVol: 5, wRoom: 10,
     evalBars: 60,
     useHtf: true, htfSec: 900, htfFast: 50, htfSlow: 200,
+    goldHours: false,
     projReg: 20, projBars: 30, projDamp: 0.93, driftCap: 0.35, projCone: 1.0, projSR: true, projSRk: 0.35,
   });
 
@@ -133,6 +134,18 @@
     const e1 = ema(closes, fastLen), e2 = ema(closes, slowLen);
     const dir = closes.map((c, k) => (na(e1[k]) || na(e2[k])) ? NA : (c > e1[k] && e1[k] > e2[k] ? 1 : c < e1[k] && e1[k] < e2[k] ? -1 : 0));
     return bars.map((_, i) => { const k = bucketIdx[i] - 1; return k >= 0 ? dir[k] : NA; });
+  }
+
+  /**
+   * Gold-Handelszeiten (XAUUSD/eToro, konservativ in UTC): geschlossen Freitag ab 21:00 bis Sonntag 23:00
+   * sowie täglich 21:00–23:00 (Tagespause 17–18 Uhr New York, deckt Sommer- und Winterzeit ab).
+   */
+  function goldOpen(t) {
+    const d = new Date(t * 1000), wd = d.getUTCDay(), h = d.getUTCHours();
+    if (wd === 6) return false;
+    if (wd === 5 && h >= 21) return false;
+    if (wd === 0 && h < 23) return false;
+    return !(h >= 21 && h < 23);
   }
 
   // ───────────────────────────── Zonen ────────────────────────────────────────────────────
@@ -313,8 +326,9 @@
       const tBosL = p.trigBos && xUp, tBosS = p.trigBos && xDn;
       const tMacdL = p.trigMacd && mxUp, tMacdS = p.trigMacd && mxDn;
       const trigL = tPbL || tBosL || tMacdL, trigS = tPbS || tBosS || tMacdS;
-      const rawBuy = warm && volaOk && trigL && !extL && scL >= p.threshold && scL - scS >= p.minEdge;
-      const rawSell = warm && volaOk && trigS && !extS && scS >= p.threshold && scS - scL >= p.minEdge && !rawBuy;
+      const sessOk = !p.goldHours || goldOpen(bars[i].time);
+      const rawBuy = warm && sessOk && volaOk && trigL && !extL && scL >= p.threshold && scL - scS >= p.minEdge;
+      const rawSell = warm && sessOk && volaOk && trigS && !extS && scS >= p.threshold && scS - scL >= p.minEdge && !rawBuy;
       const cd = Math.max(p.cooldown, 1);
       const buy = rawBuy && (lastBuy === null || i - lastBuy >= cd);
       const sell = rawSell && (lastSell === null || i - lastSell >= cd);
@@ -326,6 +340,7 @@
       if (rawBuy) why = "Trigger: " + trigTxt(tPbL, tBosL, tMacdL);
       else if (rawSell) why = "Trigger: " + trigTxt(tPbS, tBosS, tMacdS);
       else if (!warm) why = "Warm-up (zu wenig Historie)";
+      else if (!sessOk) why = "Gold-Markt geschlossen (Wochenende/Tagespause)";
       else if (!volaOk) why = "Volatilität außerhalb Bereich";
       else if (Math.max(scL, scS) < p.threshold) why = "Score unter Schwelle";
       else if (Math.abs(scL - scS) < p.minEdge) why = "Kein klarer Vorsprung";
@@ -376,6 +391,117 @@
     return { rows, zones: { res: resZones.map((z) => ({ ...z })), sup: supZones.map((z) => ({ ...z })) }, signals: allSignals };
   }
 
+  // ───────────────────────────── Demo-Konto (Papierhandel, kein echtes Geld) ──────────────
+  /*
+   * Das Konto handelt jedes Signal der Engine virtuell nach festen Regeln:
+   *  · Einstieg zum Schlusskurs der Signalkerze, Spread-Kosten werden sofort berücksichtigt.
+   *  · Positionsgröße: riskPct % des Kontostands als Verlust bis SL, begrenzt durch den Hebel.
+   *  · Ausstieg je nach exitMode: "split" = ½ bei TP1, Stop auf Einstand, Rest bei TP2;
+   *    "tp1" = alles bei TP1; "tp2" = alles bei TP2. Timeout nach evalBars Kerzen zum Schlusskurs.
+   *  · Geprüft wird ab der Kerze NACH dem Einstieg. SL und Ziel in derselben Kerze ⇒ SL (konservativ).
+   *  · Jede Kerze wird genau einmal verarbeitet (lastBarTime) ⇒ wiederholte Aufrufe ändern nichts.
+   */
+  const PAPER_DEFAULTS = Object.freeze({ startBalance: 100, riskPct: 2, exitMode: "split", spread: 0.45, leverage: 20, maxOpen: 1, minBalance: 5 });
+
+  function paperNew(opts) {
+    const cfg = Object.assign({}, PAPER_DEFAULTS, opts && opts.cfg);
+    return {
+      version: 1, createdAt: (opts && opts.createdAt) || Math.floor(Date.now() / 1000), startTime: opts ? opts.startTime : null,
+      source: opts && opts.source, tf: opts && opts.tf, cfg, balance: cfg.startBalance, lastBarTime: null,
+      open: [], closed: [], skipped: 0, gaps: [], nextId: 1,
+    };
+  }
+
+  function paperClose(acct, pos, time, price, units, reason, eurusd) {
+    const pnlUsd = pos.dir * (price - pos.entry) * units;
+    pos.legs.push({ time, price, units, pnlUsd, reason });
+    pos.unitsLeft -= units;
+    if (pos.unitsLeft > 1e-12) return false;
+    const grossUsd = pos.legs.reduce((s, l) => s + l.pnlUsd, 0);
+    const netUsd = grossUsd - pos.costUsd;
+    const pnlEur = netUsd / eurusd;
+    acct.balance += pnlEur;
+    const exitPrice = pos.legs.reduce((s, l) => s + l.price * l.units, 0) / pos.units;
+    const result = pnlEur > 0.005 ? "W" : pnlEur < -0.005 ? "L" : "BE";
+    acct.closed.push({ id: pos.id, dir: pos.dir, time: pos.time, entry: pos.entry, sl: pos.sl, tp1: pos.tp1, tp2: pos.tp2, score: pos.score,
+      units: pos.units, exitTime: time, exitPrice, reason: pos.legs.map((l) => l.reason).join(" + "), costEur: pos.costUsd / eurusd,
+      pnlEur, result, balanceAfter: acct.balance, riskEur: pos.riskEur });
+    return true;
+  }
+
+  /**
+   * Verarbeitet alle noch nicht verarbeiteten geschlossenen Kerzen.
+   * @param acct    Konto (wird verändert und zurückgegeben)
+   * @param bars    geschlossene Kerzen (aufsteigend)
+   * @param signals Signale aus run().signals (time, dir, entry, sl, tp1, tp2, score)
+   * @param opts    { tfSec, evalBars, eurusd }
+   */
+  function paperUpdate(acct, bars, signals, opts) {
+    const cfg = acct.cfg, eurusd = opts.eurusd > 0 ? opts.eurusd : 1.08, tfSec = opts.tfSec, evalBars = opts.evalBars || 60;
+    if (!bars.length) return acct;
+    const sigAt = new Map();
+    for (const s of signals) if (!sigAt.has(s.time)) sigAt.set(s.time, s);
+    if (acct.lastBarTime !== null && bars[0].time > acct.lastBarTime + tfSec) {
+      acct.gaps.push({ from: acct.lastBarTime, to: bars[0].time }); // App war länger zu als die geladene Historie
+    }
+    const startTime = acct.startTime !== null && acct.startTime !== undefined ? acct.startTime : acct.createdAt;
+    for (const b of bars) {
+      if (acct.lastBarTime !== null && b.time <= acct.lastBarTime) continue;
+      if (b.time < startTime) { acct.lastBarTime = b.time; continue; }
+      // 1) offene Positionen ab der Folgekerze prüfen
+      for (let k = acct.open.length - 1; k >= 0; k--) {
+        const pos = acct.open[k];
+        if (b.time <= pos.time) continue;
+        pos.barsHeld++;
+        const d = pos.dir;
+        const hitSL = d === 1 ? b.low <= pos.slCur : b.high >= pos.slCur;
+        const hit1 = d === 1 ? b.high >= pos.tp1 : b.low <= pos.tp1;
+        const hit2 = d === 1 ? b.high >= pos.tp2 : b.low <= pos.tp2;
+        let done = false;
+        if (hitSL) done = paperClose(acct, pos, b.time, pos.slCur, pos.unitsLeft, pos.tp1Done ? "Einstand" : "SL", eurusd);
+        else if (cfg.exitMode === "tp1" && hit1) done = paperClose(acct, pos, b.time, pos.tp1, pos.unitsLeft, "TP1", eurusd);
+        else if (cfg.exitMode === "tp2" && hit2) done = paperClose(acct, pos, b.time, pos.tp2, pos.unitsLeft, "TP2", eurusd);
+        else if (cfg.exitMode === "split") {
+          if (!pos.tp1Done && hit1) { paperClose(acct, pos, b.time, pos.tp1, pos.units / 2, "TP1 ½", eurusd); pos.tp1Done = true; pos.slCur = pos.entry; }
+          if (pos.tp1Done && hit2) done = paperClose(acct, pos, b.time, pos.tp2, pos.unitsLeft, "TP2", eurusd);
+        }
+        if (!done && pos.barsHeld >= evalBars) done = paperClose(acct, pos, b.time, b.close, pos.unitsLeft, "Timeout", eurusd);
+        if (done) acct.open.splice(k, 1);
+      }
+      // 2) neues Signal auf dieser (geschlossenen) Kerze
+      const s = sigAt.get(b.time);
+      if (s && !na(s.sl)) {
+        if (acct.open.length >= cfg.maxOpen || acct.balance < cfg.minBalance) acct.skipped++;
+        else {
+          const dist = Math.abs(s.entry - s.sl);
+          const riskEur = acct.balance * cfg.riskPct / 100;
+          let units = dist > 0 ? riskEur * eurusd / dist : 0;
+          units = Math.min(units, acct.balance * eurusd * cfg.leverage / s.entry);
+          if (units > 0) {
+            acct.open.push({ id: acct.nextId++, dir: s.dir, time: s.time, entry: s.entry, sl: s.sl, tp1: s.tp1, tp2: s.tp2, score: s.score,
+              units, unitsLeft: units, slCur: s.sl, tp1Done: false, barsHeld: 0, costUsd: cfg.spread * units, riskEur, legs: [] });
+          }
+        }
+      }
+      acct.lastBarTime = b.time;
+    }
+    return acct;
+  }
+
+  /** Kennzahlen + offene P/L zum aktuellen Preis (nur Anzeige). */
+  function paperSummary(acct, lastPrice, eurusd) {
+    const c = acct.closed, w = c.filter((t) => t.result === "W"), l = c.filter((t) => t.result === "L");
+    const gw = w.reduce((s, t) => s + t.pnlEur, 0), gl = -l.reduce((s, t) => s + t.pnlEur, 0);
+    let peak = acct.cfg.startBalance, maxDd = 0, bal = acct.cfg.startBalance;
+    for (const t of c) { bal = t.balanceAfter; peak = Math.max(peak, bal); maxDd = Math.max(maxDd, (peak - bal) / peak * 100); }
+    const er = eurusd > 0 ? eurusd : 1.08;
+    const unreal = acct.open.reduce((s, p) => s + (p.legs.reduce((a, g) => a + g.pnlUsd, 0) + p.dir * (lastPrice - p.entry) * p.unitsLeft - p.costUsd) / er, 0);
+    return { balance: acct.balance, equity: acct.balance + (na(unreal) ? 0 : unreal), unrealized: unreal, pnl: acct.balance - acct.cfg.startBalance,
+      pnlPct: (acct.balance / acct.cfg.startBalance - 1) * 100, trades: c.length, wins: w.length, losses: l.length, be: c.length - w.length - l.length,
+      winRate: (w.length + l.length) ? w.length / (w.length + l.length) * 100 : NaN, profitFactor: gl > 0 ? gw / gl : (gw > 0 ? Infinity : NaN),
+      avgWin: w.length ? gw / w.length : NaN, avgLoss: l.length ? -gl / l.length : NaN, maxDrawdownPct: maxDd, skipped: acct.skipped };
+  }
+
   // ───────────────────────────── Synthetische Daten (Demo/Tests, keine Marktdaten) ────────
   function mulberry32(seed) {
     return function () { seed |= 0; seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -399,6 +525,7 @@
     return out;
   }
 
-  return { NA, na, DEFAULTS, profileFor, run, project, scenarioWeights, htfDirection, evalTrade, demoBars,
+  return { NA, na, DEFAULTS, profileFor, goldOpen, run, project, scenarioWeights, htfDirection, evalTrade, demoBars,
+           PAPER_DEFAULTS, paperNew, paperUpdate, paperSummary,
            _internals: { sma, ema, rma, rsi, atr, linreg, pivot, vwapDaily, crossover, crossunder } };
 });

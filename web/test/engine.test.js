@@ -72,3 +72,16 @@ for (const tf of ["1m", "5m"]) {
     console.log(`  ${tf}: ${bars.length} Bars, Signale ${out.signals.length}, Volumen gültig ${last.volValid}, Zonen R${out.zones.res.length}/S${out.zones.sup.length}, letzter Zustand: ${last.why}`);
   });
 }
+
+test("Gold-Handelszeiten: Wochenende und Tagespause geschlossen", () => {
+  const T = (iso) => Date.parse(iso) / 1000;
+  assert.equal(TOI.goldOpen(T("2026-11-27T20:59:00Z")), true);   // Freitag
+  assert.equal(TOI.goldOpen(T("2026-11-27T21:00:00Z")), false);  // Freitag Schluss
+  assert.equal(TOI.goldOpen(T("2026-11-28T12:00:00Z")), false);  // Samstag
+  assert.equal(TOI.goldOpen(T("2026-11-29T22:59:00Z")), false);  // Sonntag vor Öffnung
+  assert.equal(TOI.goldOpen(T("2026-11-29T23:00:00Z")), true);   // Sonntag Öffnung
+  assert.equal(TOI.goldOpen(T("2026-11-24T21:30:00Z")), false);  // Dienstag Tagespause
+  const bars = TOI.demoBars(6000, 60, 4, T("2026-11-20T00:00:00Z"));
+  const out = TOI.run(bars, TOI.profileFor(60, { goldHours: true }));
+  assert.ok(out.signals.length > 0 && out.signals.every((s) => TOI.goldOpen(s.time)));
+});

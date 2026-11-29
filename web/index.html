@@ -59,6 +59,23 @@
   .lv button { background: none; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; padding: 0 4px; font-size: 11px; color: var(--muted); }
   .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
   .warnbox { font-size: 12px; color: var(--warn); border: 1px solid rgba(255,167,38,.35); background: rgba(255,167,38,.08); border-radius: 6px; padding: 6px 8px; margin-top: 8px; }
+  #memory { grid-column: 1 / -1; border-top: 1px solid var(--line); padding: 14px 16px 18px; background: var(--panel); }
+  #memory .head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
+  #memory .head h2 { margin: 0; font-size: 13px; font-weight: 650; letter-spacing: .3px; text-transform: none; color: var(--text); }
+  .chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .chip.on { color: var(--buy); border-color: rgba(34,176,125,.5); } .chip.off { color: var(--warn); border-color: rgba(255,167,38,.5); }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+  .tile { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .tile .k { font-size: 11px; color: var(--muted); } .tile .v { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .memgrid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; margin-top: 12px; }
+  #equity { height: 200px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; position: relative; }
+  #equityEmpty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; pointer-events: none; }
+  .box { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
+  .box h3 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 600; }
+  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .cfgline { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  #journalWrap { margin-top: 12px; max-height: 360px; overflow: auto; }
+  @media (max-width: 900px) { .memgrid { grid-template-columns: minmax(0, 1fr); } }
   #history { grid-column: 1 / -1; border-top: 1px solid var(--line); padding: 12px 16px 24px; background: var(--bg); }
   #history h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0 0 8px; }
   .tablewrap { overflow-x: auto; }
@@ -161,6 +178,33 @@
     </section>
   </aside>
 
+  <section id="memory">
+    <div class="head">
+      <h2>🧠 Gedächtnis-Zentrum · Demo-Konto</h2>
+      <span class="chip" id="memChip">kein Konto</span>
+      <span class="hint" style="margin:0">Virtuelles Geld. Das Konto handelt jedes App-Signal automatisch nach festen Regeln und merkt sich jeden Trade.</span>
+    </div>
+    <div class="tiles" id="memTiles"></div>
+    <div class="memgrid">
+      <div><div id="equity"><div id="equityEmpty">Noch keine abgeschlossenen Trades</div></div></div>
+      <div class="box" id="memOpen"><h3>Offene Position</h3><div class="na">keine</div></div>
+    </div>
+    <div id="memGaps"></div>
+    <div class="actions">
+      <button class="btn" id="memNew" type="button">Neues Konto ab jetzt (100 €)</button>
+      <button class="btn" id="memBacktest" type="button">Konto rückwirkend ab Historie</button>
+      <button class="btn" id="memCfgBtn" type="button">Konto-Regeln</button>
+      <button class="btn" id="memCsv" type="button">Journal als CSV</button>
+      <button class="btn" id="memBackup" type="button">Backup speichern</button>
+      <label class="btn" style="cursor:pointer">Backup laden<input type="file" id="memRestore" accept="application/json,.json" hidden></label>
+    </div>
+    <div class="cfgline" id="memCfg"></div>
+    <div class="tablewrap" id="journalWrap"><table>
+      <thead><tr><th>#</th><th>Einstieg</th><th>Seite</th><th>Score</th><th>Entry</th><th>SL</th><th>TP1</th><th>TP2</th><th>Ausstieg</th><th>Kurs</th><th>Grund</th><th>Kosten €</th><th>G/V €</th><th>Konto €</th></tr></thead>
+      <tbody id="journalBody"></tbody>
+    </table></div>
+  </section>
+
   <section id="history">
     <h2>Signal-Historie (Auswertung TP1 vs. SL, ohne Spread/Gebühren)</h2>
     <div class="kv" id="statsLine" style="grid-template-columns:repeat(auto-fit,minmax(120px,auto));justify-content:start;margin-bottom:8px"></div>
@@ -190,6 +234,7 @@
     </div>
     <label class="chk"><input type="checkbox" name="useHtf"> HTF-Trendfilter (1m → 15m, 5m → 60m)</label>
     <label class="chk"><input type="checkbox" name="useVola"> Volatilitätsfilter</label>
+    <label class="chk"><input type="checkbox" name="goldHours"> Nur Gold-Handelszeiten (kein Wochenende, keine Tagespause)</label>
     <label class="chk"><input type="checkbox" name="showZones"> S/R-Zonen anzeigen</label>
     <label class="chk"><input type="checkbox" name="showProj"> Szenario-Projektion anzeigen</label>
     <label class="chk"><input type="checkbox" name="showSwings"> Swings / BOS anzeigen</label>
@@ -200,6 +245,25 @@
       <button class="btn" value="reset" type="submit">Standard</button>
       <button class="btn" value="cancel" type="submit">Abbrechen</button>
       <button class="btn" value="ok" type="submit" style="border-color:var(--accent)">Speichern</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="memDlg">
+  <form method="dialog" id="memForm">
+    <h3>Regeln für das nächste Demo-Konto</h3>
+    <div class="grid2">
+      <label>Startkapital €<input type="number" name="startBalance" min="10" step="10"></label>
+      <label>Risiko je Trade (% vom Konto)<input type="number" name="riskPct" min="0.1" max="20" step="0.1"></label>
+      <label>Ausstieg<select name="exitMode"><option value="split">½ bei TP1, Rest TP2 (Stop auf Einstand)</option><option value="tp1">alles bei TP1</option><option value="tp2">alles bei TP2</option></select></label>
+      <label>Spread je Unze (USD)<input type="number" name="spread" min="0" step="0.05"></label>
+      <label>Max. Hebel<input type="number" name="leverage" min="1" max="100" step="1"></label>
+      <label>Max. gleichzeitige Positionen<input type="number" name="maxOpen" min="1" max="5" step="1"></label>
+    </div>
+    <div class="hint">Gilt ab dem nächsten neuen Konto. eToro-Gold: Spread typischerweise um 0,4–0,5 USD, Hebel für Privatkunden max. 1:20. Übernachtgebühren werden nicht berechnet.</div>
+    <div class="row-end">
+      <button class="btn" value="cancel" type="submit">Abbrechen</button>
+      <button class="btn" value="ok" type="submit" style="border-color:var(--accent)">Übernehmen</button>
     </div>
   </form>
 </dialog>
@@ -217,7 +281,7 @@
 
   // ───────────── Einstellungen (localStorage nur als Komfort, Fehler werden ignoriert) ─────────────
   const UI_DEFAULTS = { source: "binance", tf: 60, threshold: 60, minEdge: 20, tp1R: 1, tp2R: 2, projBars: 30, volValidPct: 90,
-    useHtf: true, useVola: true, showZones: true, showProj: true, showSwings: true, twelveKey: "", notify: false, etoroOffset: null, etoroOffsetAt: null };
+    useHtf: true, useVola: true, goldHours: true, showZones: true, showProj: true, showSwings: true, twelveKey: "", notify: false, etoroOffset: null, etoroOffsetAt: null };
   const store = {
     load() { try { return Object.assign({}, UI_DEFAULTS, JSON.parse(localStorage.getItem("toi.settings") || "{}")); } catch (e) { return Object.assign({}, UI_DEFAULTS); } },
     save(s) { try { localStorage.setItem("toi.settings", JSON.stringify(s)); } catch (e) { /* privat/gesperrt */ } },
@@ -369,7 +433,7 @@
 
   function params() {
     return TOI.profileFor(S.tf, { threshold: +S.threshold, minEdge: +S.minEdge, tp1R: +S.tp1R, tp2R: +S.tp2R, projBars: +S.projBars,
-      volValidPct: +S.volValidPct, useHtf: !!S.useHtf, useVola: !!S.useVola });
+      volValidPct: +S.volValidPct, useHtf: !!S.useHtf, useVola: !!S.useVola, goldHours: S.goldHours !== false });
   }
   const isClosed = (b) => b.time + S.tf <= Math.floor(Date.now() / 1000);
 
@@ -420,6 +484,7 @@
     provisional = forming ? TOI.run(closed.concat([forming]), p).rows.at(-1) : null;
     render(closed, forming, p);
     checkNewSignal();
+    paperStep(closed, p);
   }
 
   function checkNewSignal() {
@@ -616,7 +681,131 @@
   });
   document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = "TOI Gold-Analyse"; });
 
-  window.__TOI_APP__ = { get bars() { return bars; }, get lastRun() { return lastRun; }, reload: load };
+
+  // ───────────── Gedächtnis-Zentrum: virtuelles Demo-Konto ─────────────
+  let EURUSD = 1.09;
+  async function loadEurUsd() {
+    try { const r = await fetch("https://data-api.binance.vision/api/v3/ticker/price?symbol=EURUSDT", { cache: "no-store" }); const d = await r.json(); if (+d.price > 0.5 && +d.price < 2) EURUSD = +d.price; } catch (e) { /* Fallback 1,09 */ }
+  }
+  const paperStore = {
+    load() { try { const a = JSON.parse(localStorage.getItem("toi.paper") || "null"); return a && a.version === 1 ? a : null; } catch (e) { return null; } },
+    save(a) { try { localStorage.setItem("toi.paper", JSON.stringify(a)); } catch (e) { toast("Speichern im Browser nicht möglich – bitte Backup nutzen."); } },
+  };
+  let acct = paperStore.load();
+  let paperCfg = (() => { try { return Object.assign({}, TOI.PAPER_DEFAULTS, JSON.parse(localStorage.getItem("toi.paperCfg") || "{}")); } catch (e) { return Object.assign({}, TOI.PAPER_DEFAULTS); } })();
+  let eqChart = null, eqSeries = null;
+  const eur = (v, sign) => na(v) ? "—" : (sign && v > 0 ? "+" : "") + v.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+  const srcName = (k) => ({ binance: "PAXG Binance", twelve: "XAU/USD Twelve", demo: "Demo-Daten" })[k] || k;
+
+  function paperStep(closed, p) {
+    if (!acct) { renderPaper(); return; }
+    if (acct.source !== S.source || acct.tf !== S.tf) { renderPaper(); return; }
+    const before = acct.closed.length, openBefore = acct.open.map((x) => x.id).join();
+    TOI.paperUpdate(acct, closed, lastRun.signals, { tfSec: S.tf, evalBars: p.evalBars, eurusd: EURUSD });
+    paperStore.save(acct);
+    const newClosed = acct.closed.slice(before);
+    if (!firstPaperRender) {
+      for (const t of newClosed) toast(`Demo-Konto: ${t.dir === 1 ? "BUY" : "SELL"} geschlossen (${t.reason}) ${eur(t.pnlEur, true)} · Konto ${eur(t.balanceAfter)}`);
+      const opened = acct.open.filter((x) => !openBefore.split(",").includes(String(x.id)));
+      for (const o of opened) toast(`Demo-Konto: ${o.dir === 1 ? "BUY" : "SELL"} eröffnet @ ${px(o.entry)} · ${o.units.toFixed(4)} Unzen`);
+    }
+    firstPaperRender = false;
+    renderPaper();
+  }
+  let firstPaperRender = true;
+
+  function renderPaper() {
+    const chip = $("memChip");
+    $("memCfg").textContent = acct
+      ? `Regeln dieses Kontos: Risiko ${acct.cfg.riskPct} % je Trade · Ausstieg ${({ split: "½ TP1 + Rest TP2", tp1: "alles TP1", tp2: "alles TP2" })[acct.cfg.exitMode]} · Spread ${acct.cfg.spread} USD · Hebel max. 1:${acct.cfg.leverage} · max. ${acct.cfg.maxOpen} Position(en) · EUR/USD ${EURUSD.toFixed(4)}`
+      : "Noch kein Demo-Konto. Starte eines mit „Neues Konto ab jetzt“ (sammelt ab sofort) oder „rückwirkend ab Historie“ (handelt sofort die geladenen letzten Tage nach).";
+    if (!acct) { chip.className = "chip"; chip.textContent = "kein Konto"; $("memTiles").innerHTML = ""; $("journalBody").innerHTML = ""; $("memOpen").innerHTML = '<h3>Offene Position</h3><div class="na">keine</div>'; drawEquity(); return; }
+    const match = acct.source === S.source && acct.tf === S.tf;
+    chip.className = "chip " + (match ? "on" : "off");
+    chip.textContent = match ? `aktiv · ${srcName(acct.source)} ${acct.tf === 60 ? "1m" : "5m"} · seit ${fmtTime(acct.startTime ?? acct.createdAt)}`
+      : `pausiert – Konto läuft auf ${srcName(acct.source)} ${acct.tf === 60 ? "1m" : "5m"}, bitte dorthin wechseln`;
+    const last = bars.length ? bars.at(-1).close : NaN;
+    const sm = TOI.paperSummary(acct, last, EURUSD);
+    const col = (v) => v > 0 ? "ok" : v < 0 ? "no" : "";
+    const tiles = [
+      ["Kontostand", eur(sm.balance), ""], ["Equity (inkl. offen)", eur(sm.equity), col(sm.equity - sm.balance)],
+      ["Gewinn/Verlust", `${eur(sm.pnl, true)} <small>(${sm.pnlPct >= 0 ? "+" : ""}${sm.pnlPct.toFixed(1)} %)</small>`, col(sm.pnl)],
+      ["Trades", String(sm.trades), ""], ["W / L / BE", `<span class="ok">${sm.wins}</span> / <span class="no">${sm.losses}</span> / ${sm.be}`, ""],
+      ["Trefferquote", na(sm.winRate) ? "—" : sm.winRate.toFixed(0) + " %", ""],
+      ["Profit-Faktor", na(sm.profitFactor) ? "—" : sm.profitFactor === Infinity ? "∞" : sm.profitFactor.toFixed(2), sm.profitFactor >= 1 ? "ok" : sm.profitFactor < 1 ? "no" : ""],
+      ["Ø Gewinn / Ø Verlust", `${na(sm.avgWin) ? "—" : eur(sm.avgWin)} / ${na(sm.avgLoss) ? "—" : eur(sm.avgLoss)}`, ""],
+      ["Max. Drawdown", sm.maxDrawdownPct.toFixed(1) + " %", sm.maxDrawdownPct > 20 ? "no" : ""],
+      ["Übersprungen", String(sm.skipped), ""],
+    ];
+    $("memTiles").innerHTML = tiles.map(([k, v, c]) => `<div class="tile"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`).join("");
+    $("memOpen").innerHTML = "<h3>Offene Position</h3>" + (acct.open.length ? acct.open.map((o) => {
+      const u = (o.legs.reduce((a, g) => a + g.pnlUsd, 0) + o.dir * (last - o.entry) * o.unitsLeft - o.costUsd) / EURUSD;
+      return `<dl class="kv"><dt>Seite</dt><dd class="${o.dir === 1 ? "ok" : "no"}">${o.dir === 1 ? "BUY" : "SELL"} · Score ${Math.round(o.score)}</dd><dt>Seit</dt><dd>${fmtTime(o.time)}</dd>
+        <dt>Entry</dt><dd>${px(o.entry)}</dd><dt>Stop aktuell</dt><dd>${px(o.slCur)}${o.tp1Done ? " (Einstand)" : ""}</dd><dt>TP1 / TP2</dt><dd>${px(o.tp1)} / ${px(o.tp2)}</dd>
+        <dt>Größe</dt><dd>${o.unitsLeft.toFixed(4)} Unzen</dd><dt>Risiko</dt><dd>${eur(o.riskEur)}</dd><dt>Offen G/V</dt><dd class="${col(u)}">${eur(u, true)}</dd></dl>`;
+    }).join("<hr style='border-color:var(--line)'>") : '<div class="na">keine – wartet auf nächstes Signal</div>');
+    $("memGaps").innerHTML = acct.gaps.length ? `<div class="warnbox">Lücken: Die App war ${acct.gaps.length}× länger geschlossen, als Historie nachgeladen werden kann (zuletzt ${fmtTime(acct.gaps.at(-1).from)} – ${fmtTime(acct.gaps.at(-1).to)}). Signale in diesen Zeiträumen fehlen im Konto.</div>` : "";
+    const rows = acct.closed.slice().reverse();
+    $("journalBody").innerHTML = rows.length ? rows.map((t) => `<tr><td>${t.id}</td><td>${fmtTime(t.time)}</td><td class="${t.dir === 1 ? "ok" : "no"}">${t.dir === 1 ? "BUY" : "SELL"}</td><td>${Math.round(t.score)}</td><td>${px(t.entry)}</td><td>${px(t.sl)}</td><td>${px(t.tp1)}</td><td>${px(t.tp2)}</td><td>${fmtTime(t.exitTime)}</td><td>${px(t.exitPrice)}</td><td>${t.reason}</td><td>${eur(t.costEur)}</td><td class="${col(t.pnlEur)}">${eur(t.pnlEur, true)}</td><td>${eur(t.balanceAfter)}</td></tr>`).join("")
+      : '<tr><td colspan="14" style="text-align:left;color:var(--muted)">Noch keine abgeschlossenen Trades.</td></tr>';
+    drawEquity();
+  }
+
+  function drawEquity() {
+    if (!eqChart) {
+      eqChart = LWC.createChart($("equity"), { autoSize: true, layout: { background: { type: "solid", color: "#0f1218" }, textColor: "#8b93a3", fontSize: 11 },
+        grid: { vertLines: { visible: false }, horzLines: { color: "#1b2029" } }, rightPriceScale: { borderColor: "#2a303c" },
+        timeScale: { borderColor: "#2a303c", timeVisible: true }, localization: { locale: "de-DE", priceFormatter: (v) => v.toFixed(2) + " €" }, handleScroll: false, handleScale: false });
+      eqSeries = eqChart.addBaselineSeries({ baseValue: { type: "price", price: 100 }, topLineColor: "#22b07d", bottomLineColor: "#ef5350",
+        topFillColor1: "rgba(34,176,125,.25)", topFillColor2: "rgba(34,176,125,.02)", bottomFillColor1: "rgba(239,83,80,.02)", bottomFillColor2: "rgba(239,83,80,.25)", lineWidth: 2 });
+    }
+    if (!acct || !acct.closed.length) { eqSeries.setData([]); $("equityEmpty").style.display = "flex"; return; }
+    $("equityEmpty").style.display = "none";
+    eqSeries.applyOptions({ baseValue: { type: "price", price: acct.cfg.startBalance } });
+    const pts = []; let t0 = (acct.startTime ?? acct.createdAt);
+    const firstT = Math.min(t0, acct.closed[0].time);
+    pts.push({ time: chartTime(firstT), value: acct.cfg.startBalance });
+    for (const t of acct.closed) { const tt = chartTime(t.exitTime); if (tt <= pts.at(-1).time) pts.at(-1).value = t.balanceAfter; else pts.push({ time: tt, value: t.balanceAfter }); }
+    eqSeries.setData(pts); eqChart.timeScale().fitContent();
+  }
+
+  function newAccount(backtest) {
+    if (acct && acct.closed.length && !confirm("Das bestehende Demo-Konto mit " + acct.closed.length + " Trades wird ersetzt. Vorher ein Backup speichern?\n\nOK = trotzdem ersetzen, Abbrechen = behalten")) return;
+    const closed = bars.filter(isClosed);
+    if (!closed.length) { toast("Noch keine Kursdaten geladen."); return; }
+    acct = TOI.paperNew({ source: S.source, tf: S.tf, cfg: paperCfg, createdAt: closed.at(-1).time + 1, startTime: backtest ? closed[0].time : null });
+    firstPaperRender = true;
+    paperStep(closed, params());
+    toast(backtest ? `Konto rückwirkend gestartet: ${acct.closed.length} Trades aus der geladenen Historie.` : "Neues Demo-Konto mit " + eur(acct.cfg.startBalance) + " gestartet – handelt ab dem nächsten Signal.");
+  }
+  $("memNew").addEventListener("click", () => newAccount(false));
+  $("memBacktest").addEventListener("click", () => newAccount(true));
+  const download = (name, text, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
+  $("memCsv").addEventListener("click", () => {
+    if (!acct) { toast("Kein Konto vorhanden."); return; }
+    const head = "Nr;Einstieg;Seite;Score;Entry;SL;TP1;TP2;Ausstieg;Ausstiegskurs;Grund;Unzen;Kosten EUR;G/V EUR;Kontostand EUR";
+    const n = (v) => na(v) ? "" : String(v.toFixed(4)).replace(".", ",");
+    const lines = acct.closed.map((t) => [t.id, new Date(t.time * 1000).toISOString(), t.dir === 1 ? "BUY" : "SELL", Math.round(t.score), n(t.entry), n(t.sl), n(t.tp1), n(t.tp2), new Date(t.exitTime * 1000).toISOString(), n(t.exitPrice), t.reason, n(t.units), n(t.costEur), n(t.pnlEur), n(t.balanceAfter)].join(";"));
+    download("toi-demo-journal.csv", "﻿" + [head].concat(lines).join("\n"), "text/csv");
+  });
+  $("memBackup").addEventListener("click", () => { if (!acct) { toast("Kein Konto vorhanden."); return; } download("toi-demo-konto-backup.json", JSON.stringify(acct), "application/json"); });
+  $("memRestore").addEventListener("change", async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { const a = JSON.parse(await f.text()); if (!a || a.version !== 1 || !Array.isArray(a.closed)) throw new Error("ungültige Datei");
+      acct = a; paperStore.save(acct); firstPaperRender = true; renderPaper(); toast("Backup geladen: " + a.closed.length + " Trades."); if (bars.length) recompute();
+    } catch (err) { toast("Backup konnte nicht geladen werden: " + err.message); }
+    e.target.value = "";
+  });
+  const memForm = $("memForm");
+  $("memCfgBtn").addEventListener("click", () => { for (const el of memForm.elements) if (el.name) el.value = paperCfg[el.name]; $("memDlg").showModal(); });
+  $("memDlg").addEventListener("close", () => {
+    if ($("memDlg").returnValue !== "ok") return;
+    for (const el of memForm.elements) if (el.name) paperCfg[el.name] = el.tagName === "SELECT" ? el.value : +el.value;
+    try { localStorage.setItem("toi.paperCfg", JSON.stringify(paperCfg)); } catch (e) { /* ignorieren */ }
+    toast("Regeln gespeichert – gelten für das nächste neue Konto.");
+  });
+  loadEurUsd().then(() => renderPaper());
+  window.__TOI_APP__ = { get acct() { return acct; }, get bars() { return bars; }, get lastRun() { return lastRun; }, reload: load };
   load();
 })();
 </script>

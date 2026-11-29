@@ -58,3 +58,42 @@ Nach Änderungen an `web/`: `python3 web/build.py` ausführen.
 * Binance kann in manchen Ländern oder Netzen gesperrt sein (in den USA HTTP 451). In Deutschland ist der Marktdaten-Endpunkt normalerweise erreichbar.
 * Browser-Benachrichtigungen erlauben manche Browser für lokal geöffnete Dateien (`file://`) nicht. Der Ton funktioniert trotzdem.
 * Keine Aussage über die Qualität der Signale auf echten Märkten (siehe `docs/TESTING.md`).
+
+## Gedächtnis-Zentrum · Demo-Konto (virtuell)
+Ein virtuelles Konto handelt **jedes Signal der App automatisch** und merkt sich jeden Trade. Es wird kein echtes Geld bewegt und keine Order gesendet.
+
+**Starten**
+* **Neues Konto ab jetzt:** startet mit 100 € und handelt ab dem nächsten Signal.
+* **Konto rückwirkend ab Historie:** handelt sofort alle Signale der geladenen Historie nach (1m ≈ 3 Tage, 5m ≈ 11 Tage) und läuft danach live weiter.
+
+**Regeln** (unter „Konto-Regeln“ einstellbar, gelten ab dem nächsten neuen Konto)
+| Regel | Standard |
+|---|---|
+| Startkapital | 100 € |
+| Risiko je Trade | 2 % des aktuellen Kontostands (Verlust bis SL) |
+| Positionsgröße | Risiko ÷ Stop-Abstand, begrenzt durch Hebel 1:20 |
+| Einstieg | Schlusskurs der Signalkerze |
+| Ausstieg | ½ bei TP1, dann Stop auf Einstand, Rest bei TP2 (alternativ: alles TP1 / alles TP2) |
+| Timeout | nach 60 Kerzen zum Schlusskurs |
+| Kosten | Spread 0,45 USD je Unze, sofort abgezogen; keine Übernachtgebühren |
+| Gleichzeitige Positionen | 1. Signale während einer offenen Position werden übersprungen und gezählt |
+| Gleiche Kerze trifft SL und Ziel | zählt als SL (konservativ) |
+| Währung | Gewinne in USD, umgerechnet mit dem aktuellen EUR/USD-Kurs (Binance EURUSDT, Ersatzwert 1,09) |
+
+**Kennzahlen:** Kontostand, Equity inkl. offener Position, Gewinn/Verlust, W/L/BE, Trefferquote, Profit-Faktor, Ø Gewinn/Verlust, maximaler Drawdown, übersprungene Signale, Equity-Kurve, Journal aller Trades (als CSV exportierbar).
+
+**Gedächtnis / Speicherung**
+* Das Konto liegt im Speicher **dieses Browsers auf diesem Gerät** (localStorage). Neuladen der Seite ändert nichts, kein Trade wird doppelt gezählt.
+* Ist die App geschlossen, läuft das Konto nicht. Beim nächsten Öffnen werden die verpassten Kerzen aus der Historie nachgeholt, soweit sie noch geladen werden können (1m ≈ 3 Tage, 5m ≈ 11 Tage). Längere Pausen erscheinen als **Lücke**.
+* Safari-Tab und Home-Bildschirm-App haben **getrennte Speicher**. Nutze immer denselben Weg. „Backup speichern“ / „Backup laden“ sichert das Konto als Datei.
+* Das Konto gehört zu Datenquelle und Timeframe, mit denen es gestartet wurde. Bei anderer Auswahl pausiert es.
+
+**Gold-Handelszeiten:** Standardmäßig entstehen keine Signale, wenn Gold (und damit Gold auf eToro) geschlossen ist: Freitag 21:00 bis Sonntag 23:00 UTC sowie täglich 21:00–23:00 UTC (Einstellungen → „Nur Gold-Handelszeiten“). PAXG läuft in dieser Zeit weiter, aber mit winzigen Kerzen, in denen der Spread jeden Trade zunichtemacht.
+
+**Ehrliche Einordnung der ersten Ergebnisse** (echte PAXG-Kurse, Stand 29.11.2026, Standardregeln inkl. Spread, mit Gold-Handelszeiten):
+| Timeframe | Zeitraum | Trades | Trefferquote | Profit-Faktor | Konto |
+|---|---|---|---|---|---|
+| 5m | 17 Tage | 95 | 55 % | 1,11 | 109,96 € |
+| 1m | 3,5 Tage (davon ~2,5 Handelstage) | 49 | 35 % | 0,48 | 73,74 € |
+
+Ohne Spread: 5m 119 €, 1m 81 €. Auf **1m frisst der Spread einen großen Teil der Bewegung**, und auch ohne Kosten ist das Ergebnis negativ. Die Stichproben sind **viel zu klein** für eine belastbare Aussage. Das Demo-Konto ist genau dafür da, über Wochen echte Daten zu sammeln.
