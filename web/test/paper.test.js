@@ -92,3 +92,11 @@ test("Konto ab jetzt ignoriert ältere Signale; Lücke wird erkannt", () => {
   TOI.paperUpdate(a, [bar(bars.at(-1).time + 3600, 1, 1, 1, 1)], [], opts);
   assert.equal(a.gaps.length, 1);
 });
+
+test("Risk-Hook: abgelehnte Einstiege werden nicht eröffnet und protokolliert", () => {
+  const bars = TOI.demoBars(3000, 60, 21, 1_700_000_040);
+  const out = TOI.run(bars, TOI.profileFor(60));
+  const a = TOI.paperNew({ startTime: 0 });
+  TOI.paperUpdate(a, bars, out.signals, Object.assign({}, opts, { riskCheck: () => ({ ok: false, reasons: ["Test-Sperre"] }) }));
+  assert.equal(a.closed.length + a.open.length, 0); assert.ok(a.riskBlocked > 0); assert.equal(a.riskLog[0].reasons[0], "Test-Sperre");
+});

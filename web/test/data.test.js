@@ -125,3 +125,23 @@ test("StreamClient.update ohne offene Verbindung verbindet regulär", () => {
   const h = harness();
   assert.equal(h.c.update(["x@kline_1m"]), "connect"); assert.equal(h.sockets.length, 1);
 });
+
+test("dataStatus: alle sechs Zustände und Priorität", () => {
+  const now = 1_000_000_000, ok = { invalid: 0, duplicates: 0, outOfOrder: 0, missing: 0, count: 1000 };
+  const S = (o) => D.dataStatus(Object.assign({ now, validation: ok, streamState: "open", marketOpen: true }, o)).status;
+  assert.equal(S({ lastTickMs: now - 3000 }), "LIVE");
+  assert.equal(S({ lastTickMs: now - 45000 }), "DELAYED");
+  assert.equal(S({ lastTickMs: now - 200000 }), "STALE");
+  assert.equal(S({ lastTickMs: now - 3000, streamState: "reconnecting" }), "RECOVERING");
+  assert.equal(S({ lastTickMs: now - 3000, validation: Object.assign({}, ok, { duplicates: 1 }) }), "INVALID");
+  assert.equal(S({ lastTickMs: now - 3000, validation: Object.assign({}, ok, { missing: 30 }) }), "INVALID");
+  assert.equal(S({ lastTickMs: now - 3000, online: false }), "OFFLINE");
+  assert.equal(S({ lastError: "HTTP 503" }), "OFFLINE");
+});
+test("signalsAllowed: nur LIVE, DELAYED erst ab 5m, nie bei geschlossenem Markt", () => {
+  assert.equal(D.signalsAllowed({ status: "LIVE", reasons: [] }, 60).ok, true);
+  assert.equal(D.signalsAllowed({ status: "DELAYED", reasons: [] }, 60).ok, false);
+  assert.equal(D.signalsAllowed({ status: "DELAYED", reasons: [] }, 300).ok, true);
+  for (const s of ["STALE", "OFFLINE", "INVALID", "RECOVERING"]) assert.equal(D.signalsAllowed({ status: s, reasons: [] }, 3600).ok, false);
+  assert.equal(D.signalsAllowed({ status: "LIVE", reasons: [], marketClosed: true }, 3600).ok, false);
+});

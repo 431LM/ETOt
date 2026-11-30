@@ -49,3 +49,19 @@ test("rankEntries: Signale vor Setups vor Bias vor Wait; innerhalb nach Score", 
   assert.equal(R.filterEntries(list, "signale").length, 2);
   assert.equal(R.filterEntries(list, "wait").length, 1);
 });
+
+test("Governance: nicht validierte Strategie → BLOCKED, validierte → handelbar; KEIN TRADE ohne Kandidat", () => {
+  const e = { status: "NEU", marketName: "Gold", tfLabel: "4h", score: 70 };
+  const blocked = R.govern(e, { strategyId: "toi-core", strategyStatus: "REJECTED", data: { ok: true } });
+  assert.equal(blocked.gov, "BLOCKED"); assert.equal(blocked.tradable, false); assert.equal(blocked.observedStatus, "TRIGGERED");
+  const ok = R.govern(e, { strategyId: "toi-core", strategyStatus: "PAPER_TEST", data: { ok: true } });
+  assert.equal(ok.gov, "TRIGGERED"); assert.equal(ok.tradable, true);
+  assert.equal(R.govern(e, { strategyId: "x", strategyStatus: "PAPER_TEST", data: { ok: false, reason: "Datenstatus STALE" } }).gov, "BLOCKED");
+  assert.equal(R.govern(e, { strategyId: "x", strategyStatus: "PAPER_TEST", data: { ok: true }, risk: { ok: false, reasons: ["Tagesverlust"] } }).gov, "BLOCKED");
+  assert.equal(R.govern({ status: "WAIT", marketName: "G", tfLabel: "1h" }, { strategyStatus: "PAPER_TEST", lastSignal: { stopped: true } }).gov, "INVALIDATED");
+  assert.equal(R.govern({ status: "WAIT", marketName: "G", tfLabel: "1h" }, { strategyStatus: "PAPER_TEST", lastSignal: { stopped: false } }).gov, "EXPIRED");
+  const d0 = R.decision([blocked]); assert.equal(d0.trade, false); assert.ok(d0.reasons.length > 0);
+  assert.equal(R.decision([blocked, ok]).best, ok);
+  const running = R.govern(Object.assign({}, e, { status: "AKTIV" }), { strategyId: "toi-core", strategyStatus: "PAPER_TEST", data: { ok: true } });
+  const d1 = R.decision([running]); assert.equal(d1.trade, false, "laufende Position ist kein neuer Einstieg"); assert.equal(d1.running.length, 1);
+});

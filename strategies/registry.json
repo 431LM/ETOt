@@ -1,0 +1,2557 @@
+{
+ "version": 1,
+ "gate": {
+  "minOosTrades": 30,
+  "minWfTrades": 30,
+  "oosExpRMin": 0,
+  "costStressExpRMin": 0,
+  "wfPositiveFoldsMin": 0.6,
+  "bootstrapPMax": 0.1,
+  "pboMax": 0.5,
+  "dsrMin": 0.8
+ },
+ "strategies": [
+  {
+   "id": "toi-core",
+   "name": "TOI-Core (EMA-Stack, Marktstruktur, Score, Trigger)",
+   "version": "1.5",
+   "source": "Dieses Projekt (src/TOI.pine, web/toi-engine.js)",
+   "evidence": "D",
+   "status": "REJECTED",
+   "history": [
+    {
+     "from": "RESEARCH",
+     "to": "RECONSTRUCTED",
+     "reason": "Regeln messbar definiert (web/js/lab.js)",
+     "at": "2026-11-30T09:30:06.030Z"
+    },
+    {
+     "from": "RECONSTRUCTED",
+     "to": "REJECTED",
+     "reason": "Alle Einsätze abgelehnt",
+     "at": "2026-11-30T09:30:06.030Z"
+    }
+   ],
+   "deployments": {
+    "GOLD|900": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 451 Trades, Daten Binance-Marktdaten PAXG/USDT 15m (2026-11-30T09:30:14.531Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 148
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 359
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.15012260289028792
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.19595973994977212
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.014717713768379869
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "2/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.9545
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0.2714285714285714
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.19147421943107507
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 148,
+      "oosExpR": -0.15012260289028792,
+      "wfExpR": -0.014717713768379869,
+      "pf": 0.7408764650050841,
+      "dsr": 0.19147421943107507,
+      "pbo": 0.2714285714285714
+     }
+    },
+    "GOLD|3600": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 428 Trades, Daten Binance-Marktdaten PAXG/USDT 1h (2026-11-30T09:30:23.099Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Bootstrap P(E ≤ 0) < 10 %; PBO < 50 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 130
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 328
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.04809122242174656
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.06478420733128443
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.07357234139137502
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": true,
+        "value": "3/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.6755
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": false,
+        "value": 0.5428571428571428
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.7786511912814229
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 130,
+      "oosExpR": -0.04809122242174656,
+      "wfExpR": 0.07357234139137502,
+      "pf": 0.9100950656894973,
+      "dsr": 0.7786511912814229,
+      "pbo": 0.5428571428571428
+     }
+    },
+    "GOLD|14400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 405 Trades, Daten Binance-Marktdaten PAXG/USDT 4h (2026-11-30T09:30:29.552Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: PBO < 50 %",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 121
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 336
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.20465701300858277
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": true,
+        "value": 0.19365477088184901
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.11378686279125746
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": true,
+        "value": "4/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": true,
+        "value": 0.0155
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": false,
+        "value": 0.5428571428571428
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": true,
+        "value": 0.9875996154316504
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 121,
+      "oosExpR": 0.20465701300858277,
+      "wfExpR": 0.11378686279125746,
+      "pf": 1.5581561591269428,
+      "dsr": 0.9875996154316504,
+      "pbo": 0.5428571428571428
+     }
+    },
+    "GOLD|86400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 76 Trades, Daten Binance-Marktdaten PAXG/USDT 1d (2026-11-30T09:30:32.871Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Trades ≥ 30; PBO < 50 %",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": false,
+        "value": 25
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 68
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.27706275175224715
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": true,
+        "value": 0.2724358896194351
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.23534223399350562
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": true,
+        "value": "5/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": true,
+        "value": 0.094
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": false,
+        "value": 0.8571428571428571
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": true,
+        "value": 0.8575094535621663
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 25,
+      "oosExpR": 0.27706275175224715,
+      "wfExpR": 0.23534223399350562,
+      "pf": 1.7570189043913105,
+      "dsr": 0.8575094535621663,
+      "pbo": 0.8571428571428571
+     }
+    },
+    "BTC|3600": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 611 Trades, Daten Binance-Marktdaten BTC/USDT 1h (2026-11-30T09:30:37.892Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 182
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 459
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -1.6232170454511694
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -3.253679001282011
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -1.412191606450452
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "0/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 1
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 1.418056909033578e-122
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 182,
+      "oosExpR": -1.6232170454511694,
+      "wfExpR": -1.412191606450452,
+      "pf": 0.026498370399413124,
+      "dsr": 1.418056909033578e-122,
+      "pbo": 0
+     }
+    },
+    "BTC|14400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 612 Trades, Daten Binance-Marktdaten BTC/USDT 4h (2026-11-30T09:30:46.438Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 192
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 454
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.8369622514536483
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -1.6509487089929717
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.7095249427331761
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "0/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 1
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 3.6647003397120723e-53
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 192,
+      "oosExpR": -0.8369622514536483,
+      "wfExpR": -0.7095249427331761,
+      "pf": 0.13839120765848525,
+      "dsr": 3.6647003397120723e-53,
+      "pbo": 0
+     }
+    },
+    "BTC|86400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 154 Trades, Daten Binance-Marktdaten BTC/USDT 1d (2026-11-30T09:30:50.727Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 51
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 120
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.3598045396692656
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.6919325990135374
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.2495945701898293
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "1/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.995
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0.22857142857142856
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.001466138559486177
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 51,
+      "oosExpR": -0.3598045396692656,
+      "wfExpR": -0.2495945701898293,
+      "pf": 0.45437681513045,
+      "dsr": 0.001466138559486177,
+      "pbo": 0.22857142857142856
+     }
+    }
+   }
+  },
+  {
+   "id": "turtle-donchian",
+   "name": "Turtle Trading / Donchian-Breakout",
+   "version": "1.0",
+   "source": "Curtis Faith, „Way of the Turtle“ (McGraw-Hill, 2007); Turtle-Regeln von Richard Dennis und William Eckhardt (1983)",
+   "evidence": "B",
+   "status": "PAPER_TEST",
+   "history": [
+    {
+     "from": "RESEARCH",
+     "to": "RECONSTRUCTED",
+     "reason": "Regeln messbar definiert (web/js/lab.js)",
+     "at": "2026-11-30T09:30:06.030Z"
+    },
+    {
+     "from": "RECONSTRUCTED",
+     "to": "BACKTESTED",
+     "reason": "Status eines Einsatzes",
+     "at": "2026-11-30T09:30:06.030Z"
+    },
+    {
+     "from": "BACKTESTED",
+     "to": "ROBUSTNESS_TEST",
+     "reason": "Status eines Einsatzes",
+     "at": "2026-11-30T09:30:06.030Z"
+    },
+    {
+     "from": "ROBUSTNESS_TEST",
+     "to": "PAPER_TEST",
+     "reason": "Status eines Einsatzes",
+     "at": "2026-11-30T09:30:06.030Z"
+    }
+   ],
+   "deployments": {
+    "GOLD|900": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 498 Trades, Daten Binance-Marktdaten PAXG/USDT 15m (2026-11-30T09:30:14.531Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 167
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 270
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.20403611784147033
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.25845570021208875
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.010188867765667518
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "2/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.9365
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0.32857142857142857
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.01192984414815819
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 167,
+      "oosExpR": -0.20403611784147033,
+      "wfExpR": 0.010188867765667518,
+      "pf": 0.705794416809681,
+      "dsr": 0.01192984414815819,
+      "pbo": 0.32857142857142857
+     }
+    },
+    "GOLD|3600": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 370 Trades, Daten Binance-Marktdaten PAXG/USDT 1h (2026-11-30T09:30:23.099Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS bei doppelten Kosten > 0 R; Bootstrap P(E ≤ 0) < 10 %; PBO < 50 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 127
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 178
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.019320248822890383
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.0009262168566170029
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.2022418742674196
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": true,
+        "value": "4/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.476
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": false,
+        "value": 0.5857142857142857
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.7035926754655084
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 127,
+      "oosExpR": 0.019320248822890383,
+      "wfExpR": 0.2022418742674196,
+      "pf": 1.0334972994581957,
+      "dsr": 0.7035926754655084,
+      "pbo": 0.5857142857142857
+     }
+    },
+    "GOLD|14400": {
+     "status": "PAPER_TEST",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 240 Trades, Daten Binance-Marktdaten PAXG/USDT 4h (2026-11-30T09:30:29.552Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "PAPER_TEST",
+       "reason": "Gate bestanden – nur Paper, keine Echtgeldfreigabe",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": true,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 81
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 141
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.42999639487506447
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": true,
+        "value": 0.4173142189824965
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.23569667515275217
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": true,
+        "value": "5/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": true,
+        "value": 0.025
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0.14285714285714285
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": true,
+        "value": 0.8519121047837691
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 81,
+      "oosExpR": 0.42999639487506447,
+      "wfExpR": 0.23569667515275217,
+      "pf": 2.0564398720149026,
+      "dsr": 0.8519121047837691,
+      "pbo": 0.14285714285714285
+     }
+    },
+    "GOLD|86400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 40 Trades, Daten Binance-Marktdaten PAXG/USDT 1d (2026-11-30T09:30:32.871Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Trades ≥ 30; Walk-Forward-Trades ≥ 30; PBO < 50 %",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": false,
+        "value": 10
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": false,
+        "value": 26
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 1.3473785891567618
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": true,
+        "value": 1.3418740823026867
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.7028597242905612
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": true,
+        "value": "4/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": true,
+        "value": 0.034
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": false,
+        "value": 0.7428571428571429
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": true,
+        "value": 0.8011837890533128
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 10,
+      "oosExpR": 1.3473785891567618,
+      "wfExpR": 0.7028597242905612,
+      "pf": 4.350402316643552,
+      "dsr": 0.8011837890533128,
+      "pbo": 0.7428571428571429
+     }
+    },
+    "BTC|3600": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 654 Trades, Daten Binance-Marktdaten BTC/USDT 1h (2026-11-30T09:30:37.892Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 189
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 336
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -2.198535048708468
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -4.45641541742477
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -1.3974829949472474
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "0/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 1
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 2.095428341735443e-14
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 189,
+      "oosExpR": -2.198535048708468,
+      "wfExpR": -1.3974829949472474,
+      "pf": 0.1300846117929931,
+      "dsr": 2.095428341735443e-14,
+      "pbo": 0
+     }
+    },
+    "BTC|14400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 398 Trades, Daten Binance-Marktdaten BTC/USDT 4h (2026-11-30T09:30:46.438Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 132
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 205
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.8357124166645342
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -1.7242063060120039
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.34136162223805144
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "1/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 1
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0.02857142857142857
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.0005535372313335423
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 132,
+      "oosExpR": -0.8357124166645342,
+      "wfExpR": -0.34136162223805144,
+      "pf": 0.347105440175252,
+      "dsr": 0.0005535372313335423,
+      "pbo": 0.02857142857142857
+     }
+    },
+    "BTC|86400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 82 Trades, Daten Binance-Marktdaten BTC/USDT 1d (2026-11-30T09:30:50.727Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Trades ≥ 30; OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": false,
+        "value": 28
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 61
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.183431418713596
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.5171671967882271
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.8740534118707363
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "1/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.717
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0.2857142857142857
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": true,
+        "value": 0.9165251213577752
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 28,
+      "oosExpR": -0.183431418713596,
+      "wfExpR": 0.8740534118707363,
+      "pf": 0.760911303796135,
+      "dsr": 0.9165251213577752,
+      "pbo": 0.2857142857142857
+     }
+    }
+   }
+  },
+  {
+   "id": "rsi2-connors",
+   "name": "RSI(2) Mean Reversion",
+   "version": "1.0",
+   "source": "Larry Connors & Cesar Alvarez, „Short Term Trading Strategies That Work“ (2008)",
+   "evidence": "D",
+   "status": "REJECTED",
+   "history": [
+    {
+     "from": "RESEARCH",
+     "to": "RECONSTRUCTED",
+     "reason": "Regeln messbar definiert (web/js/lab.js)",
+     "at": "2026-11-30T09:30:06.030Z"
+    },
+    {
+     "from": "RECONSTRUCTED",
+     "to": "REJECTED",
+     "reason": "Alle Einsätze abgelehnt",
+     "at": "2026-11-30T09:30:06.030Z"
+    }
+   ],
+   "deployments": {
+    "GOLD|900": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 579 Trades, Daten Binance-Marktdaten PAXG/USDT 15m (2026-11-30T09:30:14.531Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS bei doppelten Kosten > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; PBO < 50 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 168
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 324
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.029873229256695475
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.00401778785182148
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.006015235937028602
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "2/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.2145
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": false,
+        "value": 0.5
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.14224800152674164
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 168,
+      "oosExpR": 0.029873229256695475,
+      "wfExpR": 0.006015235937028602,
+      "pf": 1.1984804295428046,
+      "dsr": 0.14224800152674164,
+      "pbo": 0.5
+     }
+    },
+    "GOLD|3600": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 572 Trades, Daten Binance-Marktdaten PAXG/USDT 1h (2026-11-30T09:30:23.099Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Bootstrap P(E ≤ 0) < 10 %; PBO < 50 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 181
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 388
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.03146292740311825
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.0680627179755801
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.016454157836930963
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": true,
+        "value": "3/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.75
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": false,
+        "value": 0.6857142857142857
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.06050849546522501
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 181,
+      "oosExpR": -0.03146292740311825,
+      "wfExpR": 0.016454157836930963,
+      "pf": 0.8415103904152198,
+      "dsr": 0.06050849546522501,
+      "pbo": 0.6857142857142857
+     }
+    },
+    "GOLD|14400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 429 Trades, Daten Binance-Marktdaten PAXG/USDT 4h (2026-11-30T09:30:29.552Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; PBO < 50 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 124
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 248
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.027125386466346036
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": true,
+        "value": 0.019509143549312907
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.0005312207719291176
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "2/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.226
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": false,
+        "value": 0.7857142857142857
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.20230189898217335
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 124,
+      "oosExpR": 0.027125386466346036,
+      "wfExpR": -0.0005312207719291176,
+      "pf": 1.2046081527494163,
+      "dsr": 0.20230189898217335,
+      "pbo": 0.7857142857142857
+     }
+    },
+    "GOLD|86400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 59 Trades, Daten Binance-Marktdaten PAXG/USDT 1d (2026-11-30T09:30:32.871Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Trades ≥ 30; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; PBO < 50 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": false,
+        "value": 17
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 58
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.03821502727821505
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": true,
+        "value": 0.035347750998552974
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.04083998927749183
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "2/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.3675
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": false,
+        "value": 0.6857142857142857
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.00991854563992933
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 17,
+      "oosExpR": 0.03821502727821505,
+      "wfExpR": 0.04083998927749183,
+      "pf": 1.2512285935534284,
+      "dsr": 0.00991854563992933,
+      "pbo": 0.6857142857142857
+     }
+    },
+    "BTC|3600": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 886 Trades, Daten Binance-Marktdaten BTC/USDT 1h (2026-11-30T09:30:37.892Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 277
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 753
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -1.4614634356150518
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -2.952803087600615
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -1.3716097483140068
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "0/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 1
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 1.1745396931131805e-118
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 277,
+      "oosExpR": -1.4614634356150518,
+      "wfExpR": -1.3716097483140068,
+      "pf": 0.0011611895065043332,
+      "dsr": 1.1745396931131805e-118,
+      "pbo": 0
+     }
+    },
+    "BTC|14400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 599 Trades, Daten Binance-Marktdaten BTC/USDT 4h (2026-11-30T09:30:46.438Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 182
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 454
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.5946309349085109
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -1.1925703506188259
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.5066055467274441
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "0/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 1
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 1.0949734652854489e-185
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 182,
+      "oosExpR": -0.5946309349085109,
+      "wfExpR": -0.5066055467274441,
+      "pf": 0.022075735469763942,
+      "dsr": 1.0949734652854489e-185,
+      "pbo": 0
+     }
+    },
+    "BTC|86400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 129 Trades, Daten Binance-Marktdaten BTC/USDT 1d (2026-11-30T09:30:50.727Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 38
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 112
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.218259309844375
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.4367997156431074
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.14663305857159054
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "0/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.9995
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 1.4310854959918803e-9
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 38,
+      "oosExpR": -0.218259309844375,
+      "wfExpR": -0.14663305857159054,
+      "pf": 0.14074039545805922,
+      "dsr": 1.4310854959918803e-9,
+      "pbo": 0
+     }
+    }
+   }
+  },
+  {
+   "id": "orb-session",
+   "name": "Opening Range Breakout",
+   "version": "1.0",
+   "source": "Toby Crabel, „Day Trading with Short Term Price Patterns and Opening Range Breakout“ (1990)",
+   "evidence": "D",
+   "status": "REJECTED",
+   "history": [
+    {
+     "from": "RESEARCH",
+     "to": "RECONSTRUCTED",
+     "reason": "Regeln messbar definiert (web/js/lab.js)",
+     "at": "2026-11-30T09:30:06.030Z"
+    },
+    {
+     "from": "RECONSTRUCTED",
+     "to": "REJECTED",
+     "reason": "Alle Einsätze abgelehnt",
+     "at": "2026-11-30T09:30:06.030Z"
+    }
+   ],
+   "deployments": {
+    "GOLD|900": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 141 Trades, Daten Binance-Marktdaten PAXG/USDT 15m (2026-11-30T09:30:14.531Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Bootstrap P(E ≤ 0) < 10 %; PBO < 50 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 41
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 103
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.13034182331422883
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.17977694971225813
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.012503259669794403
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": true,
+        "value": "3/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.767
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": false,
+        "value": 0.5714285714285714
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.23648982055420764
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 41,
+      "oosExpR": -0.13034182331422883,
+      "wfExpR": 0.012503259669794403,
+      "pf": 0.7750141197176971,
+      "dsr": 0.23648982055420764,
+      "pbo": 0.5714285714285714
+     }
+    }
+   }
+  },
+  {
+   "id": "turtle-soup",
+   "name": "Turtle Soup (Liquidity Sweep / Fehlausbruch)",
+   "version": "1.0",
+   "source": "Linda Bradford Raschke & Laurence A. Connors, „Street Smarts“ (1995)",
+   "evidence": "E",
+   "status": "REJECTED",
+   "history": [
+    {
+     "from": "RESEARCH",
+     "to": "RECONSTRUCTED",
+     "reason": "Regeln messbar definiert (web/js/lab.js)",
+     "at": "2026-11-30T09:30:06.030Z"
+    },
+    {
+     "from": "RECONSTRUCTED",
+     "to": "REJECTED",
+     "reason": "Alle Einsätze abgelehnt",
+     "at": "2026-11-30T09:30:06.030Z"
+    }
+   ],
+   "deployments": {
+    "GOLD|900": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 369 Trades, Daten Binance-Marktdaten PAXG/USDT 15m (2026-11-30T09:30:14.531Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 122
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 229
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.25810229754546704
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.4516519287963717
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.1486644714126447
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "1/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.9915
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0.2857142857142857
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.0008956578239829302
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 122,
+      "oosExpR": -0.25810229754546704,
+      "wfExpR": -0.1486644714126447,
+      "pf": 0.6504151966368166,
+      "dsr": 0.0008956578239829302,
+      "pbo": 0.2857142857142857
+     }
+    },
+    "GOLD|3600": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 442 Trades, Daten Binance-Marktdaten PAXG/USDT 1h (2026-11-30T09:30:23.099Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 135
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 278
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.13113058038653932
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.20106982288598246
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.24128102817879868
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "1/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.8785
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0.07142857142857142
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.0000013832433405016115
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 135,
+      "oosExpR": -0.13113058038653932,
+      "wfExpR": -0.24128102817879868,
+      "pf": 0.7901823454957102,
+      "dsr": 0.0000013832433405016115,
+      "pbo": 0.07142857142857142
+     }
+    },
+    "GOLD|14400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 358 Trades, Daten Binance-Marktdaten PAXG/USDT 4h (2026-11-30T09:30:29.552Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; PBO < 50 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 94
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 238
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.11988342998735783
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -0.16057992483778802
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -0.2367671617411964
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "2/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.8355
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": false,
+        "value": 0.5714285714285714
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.0003809905162896166
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 94,
+      "oosExpR": -0.11988342998735783,
+      "wfExpR": -0.2367671617411964,
+      "pf": 0.7977575701559216,
+      "dsr": 0.0003809905162896166,
+      "pbo": 0.5714285714285714
+     }
+    },
+    "GOLD|86400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 44 Trades, Daten Binance-Marktdaten PAXG/USDT 1d (2026-11-30T09:30:32.871Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Trades ≥ 30; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; PBO < 50 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": false,
+        "value": 13
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 36
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.0345310224886202
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": true,
+        "value": 0.012496546607266708
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": true,
+        "value": 0.09121852649812325
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "2/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 0.4405
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": false,
+        "value": 0.5
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 0.17925120021757382
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 13,
+      "oosExpR": 0.0345310224886202,
+      "wfExpR": 0.09121852649812325,
+      "pf": 1.0550633924004997,
+      "dsr": 0.17925120021757382,
+      "pbo": 0.5
+     }
+    },
+    "BTC|3600": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 653 Trades, Daten Binance-Marktdaten BTC/USDT 1h (2026-11-30T09:30:37.892Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 215
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 325
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -5.899509816601676
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -11.70276994813899
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -4.59530152290288
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "0/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 1
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 1.9298590149377244e-92
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 215,
+      "oosExpR": -5.899509816601676,
+      "wfExpR": -4.59530152290288,
+      "pf": 0,
+      "dsr": 1.9298590149377244e-92,
+      "pbo": 0
+     }
+    },
+    "BTC|14400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 482 Trades, Daten Binance-Marktdaten BTC/USDT 4h (2026-11-30T09:30:46.438Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 147
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 233
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -2.5608258104222443
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -5.094461510937893
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -1.9112738587786988
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "0/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 1
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 3.387796979816798e-117
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 147,
+      "oosExpR": -2.5608258104222443,
+      "wfExpR": -1.9112738587786988,
+      "pf": 0.012831168094900675,
+      "dsr": 3.387796979816798e-117,
+      "pbo": 0
+     }
+    },
+    "BTC|86400": {
+     "status": "REJECTED",
+     "history": [
+      {
+       "from": "RECONSTRUCTED",
+       "to": "BACKTESTED",
+       "reason": "Backtest 97 Trades, Daten Binance-Marktdaten BTC/USDT 1d (2026-11-30T09:30:50.727Z)",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "BACKTESTED",
+       "to": "ROBUSTNESS_TEST",
+       "reason": "OOS, Walk-Forward, Monte-Carlo, Kosten, PBO, DSR",
+       "at": "2026-11-30T09:30:06.030Z"
+      },
+      {
+       "from": "ROBUSTNESS_TEST",
+       "to": "REJECTED",
+       "reason": "Gate nicht bestanden: OOS-Erwartungswert > 0 R; OOS bei doppelten Kosten > 0 R; Walk-Forward-Erwartungswert > 0 R; ≥ 60 % positive WF-Folds; Bootstrap P(E ≤ 0) < 10 %; Deflated Sharpe ≥ 0.8",
+       "at": "2026-11-30T09:30:06.030Z"
+      }
+     ],
+     "lastRun": "2026-11-30T09-30-06-029Z",
+     "gate": {
+      "passed": false,
+      "checks": [
+       {
+        "name": "OOS-Trades ≥ 30",
+        "ok": true,
+        "value": 32
+       },
+       {
+        "name": "Walk-Forward-Trades ≥ 30",
+        "ok": true,
+        "value": 76
+       },
+       {
+        "name": "OOS-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -1.1700711015408167
+       },
+       {
+        "name": "OOS bei doppelten Kosten > 0 R",
+        "ok": false,
+        "value": -2.1467192091940674
+       },
+       {
+        "name": "Walk-Forward-Erwartungswert > 0 R",
+        "ok": false,
+        "value": -1.1456939289602714
+       },
+       {
+        "name": "≥ 60 % positive WF-Folds",
+        "ok": false,
+        "value": "0/5"
+       },
+       {
+        "name": "Bootstrap P(E ≤ 0) < 10 %",
+        "ok": false,
+        "value": 1
+       },
+       {
+        "name": "PBO < 50 %",
+        "ok": true,
+        "value": 0
+       },
+       {
+        "name": "Deflated Sharpe ≥ 0.8",
+        "ok": false,
+        "value": 9.557077922905883e-15
+       }
+      ]
+     },
+     "summary": {
+      "oosTrades": 32,
+      "oosExpR": -1.1700711015408167,
+      "wfExpR": -1.1456939289602714,
+      "pf": 0.17553913470143348,
+      "dsr": 9.557077922905883e-15,
+      "pbo": 0
+     }
+    }
+   }
+  },
+  {
+   "id": "ict-fvg-mss",
+   "name": "ICT / Smart Money Concepts (Fair Value Gap, Market Structure Shift, Order Block)",
+   "version": "—",
+   "source": "Michael J. Huddleston („Inner Circle Trader“), öffentliche Videos/Mentorship",
+   "evidence": "E",
+   "status": "RESEARCH",
+   "history": [],
+   "deployments": {}
+  },
+  {
+   "id": "ts-momentum",
+   "name": "Time-Series Momentum",
+   "version": "—",
+   "source": "Moskowitz, Ooi & Pedersen, „Time series momentum“, Journal of Financial Economics 104(2), 2012",
+   "evidence": "D",
+   "status": "RESEARCH",
+   "history": [],
+   "deployments": {}
+  },
+  {
+   "id": "intraday-momentum",
+   "name": "Market Intraday Momentum",
+   "version": "—",
+   "source": "Gao, Han, Li & Zhou, „Market intraday momentum“, Journal of Financial Economics 129(2), 2018",
+   "evidence": "D",
+   "status": "RESEARCH",
+   "history": [],
+   "deployments": {}
+  }
+ ],
+ "updated": "2026-11-30T09:30:06.030Z",
+ "lastRun": "2026-11-30T09-30-06-029Z"
+}

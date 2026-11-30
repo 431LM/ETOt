@@ -22,8 +22,21 @@ def main() -> None:
         return f"<script{sid}>/* {src} */\n{code}\n</script>"
 
     html, n = re.subn(r'<script src="((?:vendor|js)/[^"]+\.js|toi-engine\.js)"></script>', inline, html)
-    if n < 5:
-        raise SystemExit(f"Erwartet ≥ 5 Skripte, gefunden {n}")
+    if n < 7:
+        raise SystemExit(f"Erwartet ≥ 7 Skripte, gefunden {n}")
+    # Forschungsdaten einbetten (Registry, kompakte Lab-Ergebnisse, Katalog) – reproduzierbare Datenbasis
+    import json
+    root = WEB.parent
+    res = json.loads((root / "research" / "results.json").read_text(encoding="utf-8"))
+    keep = ["strategy", "version", "market", "tf", "from", "to", "cut", "bars", "full", "is", "oos", "exposure", "costSensitivity", "monteCarlo", "dsr", "pbo",
+            "paramStability", "regime", "sessions", "trials", "gate", "dataSource", "fetchedAt", "validation", "costNote"]
+    compact = [{k: r[k] for k in keep if k in r} | {"walkForward": {"metrics": r["walkForward"]["metrics"], "positiveFolds": r["walkForward"]["positiveFolds"],
+               "folds": [{"test": f["test"], "testTrades": f["testTrades"], "testExpR": f["testExpR"], "params": f["params"]} for f in r["walkForward"]["folds"]]}} for r in res["results"]]
+    payload = {"registry": json.loads((root / "strategies" / "registry.json").read_text(encoding="utf-8")),
+               "results": {"run": res["run"], "generated": res["generated"], "gate": res["gate"], "results": compact},
+               "catalog": json.loads((root / "research" / "catalog.json").read_text(encoding="utf-8"))}
+    blob = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    html = html.replace("</head>", f'<script id="toi-research" type="application/json">{blob}</script>\n</head>', 1)  # vor den App-Skripten, damit beim Start lesbar
     for p in (OUT, PAGES):
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(html, encoding="utf-8")

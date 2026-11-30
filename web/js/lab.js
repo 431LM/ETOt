@@ -1,0 +1,492 @@
+/*
+ * lab.js – Strategy Lab: Backtester, rekonstruierte Strategien, Validierung, Regime-Engine.
+ * Browser: window.TOILab · Node: module.exports. Benötigt toi-engine.js (TOI) für die Strategie "toi-core".
+ *
+ * AUSFÜHRUNGSREGELN (konservativ, unverhandelbar):
+ *  · Entscheidung nur mit Daten bis einschließlich Kerze i (Schlusskurs).
+ *  · Ausführung frühestens zur ERÖFFNUNG von Kerze i+1 (kein Fill zum Signal-Schlusskurs).
+ *  · Stop und Ziel in derselben Kerze → Stop zählt zuerst. Gap über den Stop → Ausführung zur Eröffnung (schlechter Kurs).
+ *  · Kosten je Seite: halber Spread + Slippage (+ Kommission); Stop-Ausstiege zusätzlich Slippage.
+ *  · Ergebnisse in R (Vielfache des Anfangsrisikos inkl. Kosten) – unabhängig von Kontogröße und Hebel.
+ */
+(function (root, factory) {
+  const api = factory(root.TOI || (typeof require === "function" ? require("../toi-engine.js") : null));
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.TOILab = api;
+})(typeof self !== "undefined" ? self : this, function (TOI) {
+  "use strict";
+  const NA = NaN, na = (x) => x === null || x === undefined || Number.isNaN(x);
+
+  // ───────────── Indikator-Hilfen (kausal) ─────────────
+  const I = TOI._internals;
+  function rollMax(a, n) { const o = new Array(a.length).fill(NA); for (let i = n - 1; i < a.length; i++) { let m = -Infinity; for (let j = i - n + 1; j <= i; j++) m = Math.max(m, a[j]); o[i] = m; } return o; }
+  function rollMin(a, n) { const o = new Array(a.length).fill(NA); for (let i = n - 1; i < a.length; i++) { let m = Infinity; for (let j = i - n + 1; j <= i; j++) m = Math.min(m, a[j]); o[i] = m; } return o; }
+  function argMinBack(a, i, n) { let m = Infinity, k = -1; for (let j = i - n + 1; j <= i; j++) if (a[j] < m) { m = a[j]; k = j; } return k; }
+  function argMaxBack(a, i, n) { let m = -Infinity, k = -1; for (let j = i - n + 1; j <= i; j++) if (a[j] > m) { m = a[j]; k = j; } return k; }
+  const utcH = (t) => { const d = new Date(t * 1000); return d.getUTCHours() + d.getUTCMinutes() / 60; };
+  const dayKey = (t) => Math.floor(t / 86400);
+
+  // ───────────── Regime-Engine ─────────────
+  /**
+   * Messbare Regime je Kerze (gleichzeitig möglich):
+   *  TRENDING   Effizienz-Ratio (Kaufman, 20) ≥ 0,35
+   *  RANGE      Effizienz-Ratio ≤ 0,20
+   *  TRANSITION dazwischen oder Strukturwechsel in den letzten 5 Kerzen
+   *  HIGH_VOL   ATR-Perzentil (200 Kerzen) ≥ 80 %
+   *  LOW_VOL    ATR-Perzentil ≤ 20 %
+   *  UNKNOWN    zu wenig Historie
+   *  EVENT_RISK wird NICHT gemeldet: kein Eventkalender angebunden (ehrlich: unbekannt)
+   * confidence = Abstand zur nächsten Schwelle (0–1), KEINE Gewinnwahrscheinlichkeit.
+   */
+  function regimes(bars, atrArr, structArr) {
+    const n = bars.length, c = bars.map((b) => b.close), out = new Array(n);
+    const atr = atrArr || I.atr(bars, 14);
+    for (let i = 0; i < n; i++) {
+      if (i < 200 || na(atr[i])) { out[i] = { labels: ["UNKNOWN"], er: NA, volPct: NA, confidence: 0 }; continue; }
+      let path = 0; for (let k = i - 19; k <= i; k++) path += Math.abs(c[k] - c[k - 1]);
+      const er = path > 0 ? Math.abs(c[i] - c[i - 20]) / path : 0;
+      let below = 0; for (let k = i - 199; k <= i; k++) if (atr[k] < atr[i]) below++;
+      const volPct = below / 200;
+      const labels = [];
+      if (er >= 0.35) labels.push("TRENDING"); else if (er <= 0.2) labels.push("RANGE"); else labels.push("TRANSITION");
+      if (structArr && i >= 5 && structArr[i] !== structArr[i - 5] && !labels.includes("TRANSITION")) labels.push("TRANSITION");
+      if (volPct >= 0.8) labels.push("HIGH_VOL"); else if (volPct <= 0.2) labels.push("LOW_VOL");
+      const dEr = Math.min(Math.abs(er - 0.35), Math.abs(er - 0.2)), dV = Math.min(Math.abs(volPct - 0.8), Math.abs(volPct - 0.2));
+      out[i] = { labels, er, volPct, dir: c[i] > c[i - 20] ? 1 : -1, confidence: Math.min(1, Math.min(dEr / 0.15, dV / 0.2)) };
+    }
+    return out;
+  }
+
+  // ───────────── Strategien (rekonstruiert) ─────────────
+  /*
+   * Schnittstelle: { id, version, name, defaults, grid, tfs, prepare(bars, p, ctx) → state, decide(st, i, pos) → Order | null }
+   * Order Einstieg: { side: "entry", dir, stop, targets: [{ r, frac }], maxBars, tag }  (Ausführung zur Eröffnung i+1)
+   * Order Ausstieg: { side: "exit", reason }                                             (Ausführung zur Eröffnung i+1)
+   */
+  const STRATEGIES = {};
+
+  // 1) TOI-Core – die eigene Engine (Signale wie in App/Pine), Ausstieg ½ @1R, Rest @2R, Stop → Einstand
+  STRATEGIES["toi-core"] = {
+    id: "toi-core", version: "1.5", name: "TOI-Core (EMA-Stack · Struktur · Score · Trigger)",
+    defaults: { threshold: 60, minEdge: 20 }, grid: { threshold: [55, 60, 65, 70], minEdge: [10, 20, 30] },
+    prepare(bars, p, ctx) {
+      const prof = TOI.profileFor(ctx.tf, { goldHours: !!ctx.goldHours, threshold: p.threshold, minEdge: p.minEdge });
+      const out = TOI.run(bars, prof), sig = new Map();
+      for (const s of out.signals) sig.set(s.time, s);
+      return { bars, sig, evalBars: prof.evalBars };
+    },
+    decide(st, i, pos) {
+      if (pos) return null;
+      const s = st.sig.get(st.bars[i].time); if (!s) return null;
+      return { side: "entry", dir: s.dir, stop: s.sl, targets: [{ r: 1, frac: 0.5, be: true }, { r: 2, frac: 0.5 }], maxBars: st.evalBars, tag: s.setup || "" };
+    },
+  };
+
+  // 2) Donchian-Breakout nach den Turtle-Regeln (Curtis Faith, „Way of the Turtle“, 2007)
+  STRATEGIES["turtle-donchian"] = {
+    id: "turtle-donchian", version: "1.0", name: "Turtle / Donchian-Breakout",
+    defaults: { entryN: 20, exitN: 10, stopN: 2 }, grid: { entryN: [20, 55], exitN: [10, 20], stopN: [2, 3] },
+    prepare(bars, p) {
+      const h = bars.map((b) => b.high), l = bars.map((b) => b.low);
+      return { bars, hiE: rollMax(h, p.entryN), loE: rollMin(l, p.entryN), hiX: rollMax(h, p.exitN), loX: rollMin(l, p.exitN), atr: I.atr(bars, 20), p };
+    },
+    decide(st, i, pos) {
+      if (i < 1) return null;
+      const b = st.bars[i];
+      if (pos) {
+        if (pos.dir === 1 && b.close < st.loX[i - 1]) return { side: "exit", reason: `${st.p.exitN}-Tief-Ausbruch` };
+        if (pos.dir === -1 && b.close > st.hiX[i - 1]) return { side: "exit", reason: `${st.p.exitN}-Hoch-Ausbruch` };
+        return null;
+      }
+      const N = st.atr[i]; if (na(N) || na(st.hiE[i - 1])) return null;
+      if (b.close > st.hiE[i - 1]) return { side: "entry", dir: 1, stop: b.close - st.p.stopN * N, targets: [], maxBars: 0, tag: "Breakout" };
+      if (b.close < st.loE[i - 1]) return { side: "entry", dir: -1, stop: b.close + st.p.stopN * N, targets: [], maxBars: 0, tag: "Breakout" };
+      return null;
+    },
+  };
+
+  // 3) RSI(2) Mean Reversion (Larry Connors & Cesar Alvarez, „Short Term Trading Strategies That Work“, 2008)
+  STRATEGIES["rsi2-connors"] = {
+    id: "rsi2-connors", version: "1.0", name: "RSI(2) Mean Reversion (Connors)",
+    defaults: { rsiLo: 10, exitSma: 5, stopAtr: 3 }, grid: { rsiLo: [5, 10, 15], exitSma: [5, 10], stopAtr: [3] },
+    prepare(bars, p) {
+      const c = bars.map((b) => b.close);
+      return { bars, rsi: I.rsi(c, 2), s200: I.sma(c, 200), sx: I.sma(c, p.exitSma), atr: I.atr(bars, 14), p };
+    },
+    decide(st, i, pos) {
+      const c = st.bars[i].close;
+      if (pos) {
+        if (pos.dir === 1 && c > st.sx[i]) return { side: "exit", reason: `Schluss über SMA${st.p.exitSma}` };
+        if (pos.dir === -1 && c < st.sx[i]) return { side: "exit", reason: `Schluss unter SMA${st.p.exitSma}` };
+        return null;
+      }
+      if ([st.rsi[i], st.s200[i], st.sx[i], st.atr[i]].some(na)) return null;
+      // Abweichung vom Original: Katastrophen-Stop (Original ohne Stop) – Pflicht der Risk-Engine
+      if (c > st.s200[i] && st.rsi[i] < st.p.rsiLo) return { side: "entry", dir: 1, stop: c - st.p.stopAtr * st.atr[i], targets: [], maxBars: 10, tag: "Mean Reversion" };
+      if (c < st.s200[i] && st.rsi[i] > 100 - st.p.rsiLo) return { side: "entry", dir: -1, stop: c + st.p.stopAtr * st.atr[i], targets: [], maxBars: 10, tag: "Mean Reversion" };
+      return null;
+    },
+  };
+
+  // 4) Opening Range Breakout (Konzept: Toby Crabel 1990; generische Rekonstruktion für Gold-Sessions)
+  STRATEGIES["orb-session"] = {
+    id: "orb-session", version: "1.0", name: "Opening Range Breakout (London/New York)",
+    tfs: [300, 900, 1800], defaults: { open: 7, orMin: 60, targetR: 2 }, grid: { open: [7, 13.5], orMin: [30, 60], targetR: [1.5, 2, 3] },
+    prepare(bars, p, ctx) { return { bars, p, tf: ctx.tf, day: null, hi: NA, lo: NA, traded: false, atr: I.atr(bars, 14) }; },
+    decide(st, i, pos) {
+      const b = st.bars[i], h = utcH(b.time), d = dayKey(b.time), p = st.p, end = p.open + p.orMin / 60;
+      if (d !== st.day) { st.day = d; st.hi = NA; st.lo = NA; st.traded = false; }
+      if (pos) return h >= Math.min(p.open + 7, 20.5) ? { side: "exit", reason: "Session-Ende" } : null;
+      if (h >= p.open && h + st.tf / 3600 <= end + 1e-9) { st.hi = na(st.hi) ? b.high : Math.max(st.hi, b.high); st.lo = na(st.lo) ? b.low : Math.min(st.lo, b.low); return null; }
+      if (st.traded || na(st.hi) || h < end || h >= p.open + 4) return null;
+      const range = st.hi - st.lo; if (!(range > 0) || na(st.atr[i]) || range < 0.3 * st.atr[i]) return null;
+      if (b.close > st.hi) { st.traded = true; return { side: "entry", dir: 1, stop: st.lo, targets: [{ r: p.targetR, frac: 1 }], maxBars: 0, tag: "ORB" }; }
+      if (b.close < st.lo) { st.traded = true; return { side: "entry", dir: -1, stop: st.hi, targets: [{ r: p.targetR, frac: 1 }], maxBars: 0, tag: "ORB" }; }
+      return null;
+    },
+  };
+
+  // 5) Turtle Soup / Liquidity Sweep (Linda Raschke & Larry Connors, „Street Smarts“, 1995)
+  STRATEGIES["turtle-soup"] = {
+    id: "turtle-soup", version: "1.0", name: "Turtle Soup / Liquidity Sweep",
+    defaults: { n: 20, minAge: 4, targetR: 2, maxBars: 6 }, grid: { n: [20, 55], minAge: [4], targetR: [1.5, 2, 3], maxBars: [6, 12] },
+    prepare(bars, p) { return { bars, l: bars.map((b) => b.low), h: bars.map((b) => b.high), atr: I.atr(bars, 14), p }; },
+    decide(st, i, pos) {
+      const p = st.p; if (pos || i < p.n + 1 || na(st.atr[i])) return null;
+      const b = st.bars[i];
+      // Algorithmische Definition „Sweep“: neues n-Tief unter dem vorherigen n-Tief (mind. minAge Kerzen alt) und Schluss wieder darüber
+      const kL = argMinBack(st.l, i - 1, p.n), prevLow = st.l[kL];
+      if (b.low < prevLow && i - kL >= p.minAge && b.close > prevLow) return { side: "entry", dir: 1, stop: b.low - 0.1 * st.atr[i], targets: [{ r: p.targetR, frac: 1 }], maxBars: p.maxBars, tag: "Liquidity Sweep" };
+      const kH = argMaxBack(st.h, i - 1, p.n), prevHigh = st.h[kH];
+      if (b.high > prevHigh && i - kH >= p.minAge && b.close < prevHigh) return { side: "entry", dir: -1, stop: b.high + 0.1 * st.atr[i], targets: [{ r: p.targetR, frac: 1 }], maxBars: p.maxBars, tag: "Liquidity Sweep" };
+      return null;
+    },
+  };
+
+  // ───────────── Backtester ─────────────
+  /**
+   * @param cost { spread, slippage, commissionPct } in Preiseinheiten je Einheit; Kosten werden in R umgerechnet
+   */
+  function backtest(strategy, bars, params, ctx, cost) {
+    const p = Object.assign({}, strategy.defaults, params || {});
+    cost = Object.assign({ spread: 0, slippage: 0, commissionPct: 0, slipPct: 0, mult: 1 }, cost || {});
+    const st = strategy.prepare(bars, p, ctx || {});
+    const trades = []; let pos = null, pending = null, inPos = 0;
+    const sideCost = (price) => cost.mult * (cost.spread / 2 + cost.slippage + (cost.commissionPct + cost.slipPct) / 100 * price);
+    for (let i = 0; i < bars.length; i++) {
+      const b = bars[i];
+      // 1) ausstehende Order zur Eröffnung ausführen
+      if (pending) {
+        if (pending.side === "entry" && !pos) {
+          const entry = b.open, risk = Math.abs(entry - pending.stop);
+          if (risk > 0 && (pending.dir === 1 ? pending.stop < entry : pending.stop > entry)) {
+            pos = { dir: pending.dir, entry, stop: pending.stop, risk, sl: pending.stop, entryTime: b.time, entryIdx: i, signalTime: pending.signalTime, left: 1, realized: 0, costR: sideCost(entry) / risk, targets: pending.targets.map((t) => Object.assign({}, t, { price: entry + pending.dir * t.r * risk, done: false })), maxBars: pending.maxBars, tag: pending.tag, exits: [] };
+          }
+        } else if (pending.side === "exit" && pos) closePos(pos, i, b.open, pending.reason);
+        pending = null;
+      }
+      // 2) Position gegen die Kerze prüfen (Stop zuerst)
+      if (pos && pos.entryIdx <= i) {
+        inPos++;
+        const d = pos.dir;
+        const gapStop = d === 1 ? b.open <= pos.sl : b.open >= pos.sl;
+        const hitStop = d === 1 ? b.low <= pos.sl : b.high >= pos.sl;
+        if (gapStop) closePos(pos, i, b.open, "Stop (Gap)", true);
+        else if (hitStop) closePos(pos, i, pos.sl, pos.sl === pos.stop ? "Stop" : "Stop nachgezogen", true);
+        else {
+          for (const t of pos.targets) {
+            if (t.done || !(d === 1 ? b.high >= t.price : b.low <= t.price)) continue;
+            const frac = Math.min(t.frac, pos.left);
+            pos.realized += frac * d * (t.price - pos.entry) / pos.risk; pos.costR += frac * sideCost(t.price) / pos.risk; pos.left -= frac; t.done = true;
+            pos.exits.push(`TP ${t.r}R`);
+            if (t.be) pos.sl = pos.entry;
+            if (pos.left <= 1e-9) { finish(pos, i, "Ziel"); break; }
+          }
+          if (pos && !pos.closed && pos.maxBars && i - pos.entryIdx + 1 >= pos.maxBars) closePos(pos, i, b.close, "Zeit-Stop");
+        }
+        if (pos && pos.closed) pos = null;
+      }
+      // 3) Entscheidung zum Schluss der Kerze (nur Daten ≤ i)
+      if (i < bars.length - 1) {
+        const o = strategy.decide(st, i, pos && !pos.closed ? pos : null);
+        if (o && ((o.side === "entry" && !pos) || (o.side === "exit" && pos))) pending = Object.assign({ signalTime: b.time }, o);
+      }
+    }
+    function closePos(ps, i, price, reason, isStop) {
+      const frac = ps.left;
+      ps.realized += frac * ps.dir * (price - ps.entry) / ps.risk;
+      ps.costR += frac * (sideCost(price) + (isStop ? cost.mult * (cost.slippage + cost.slipPct / 100 * price) : 0)) / ps.risk;
+      ps.left = 0; ps.exits.push(reason); finish(ps, i, reason);
+    }
+    function finish(ps, i, reason) {
+      ps.closed = true;
+      trades.push({ dir: ps.dir, entryTime: ps.entryTime, exitTime: bars[i].time, signalTime: ps.signalTime, entry: ps.entry, stop: ps.stop, grossR: ps.realized, costR: ps.costR, r: ps.realized - ps.costR, bars: i - ps.entryIdx + 1, reason: ps.exits.join(" + "), tag: ps.tag, entryIdx: ps.entryIdx });
+    }
+    // Zustand am Ende (für das Radar): offene Position bzw. Order der letzten Kerze (würde zur nächsten Eröffnung ausgeführt)
+    let lastOrder = null;
+    if (bars.length) { const o2 = strategy.decide(st, bars.length - 1, pos && !pos.closed ? pos : null); if (o2) lastOrder = o2; }
+    const openPos = pos && !pos.closed ? { dir: pos.dir, entry: pos.entry, stop: pos.stop, sl: pos.sl, entryTime: pos.entryTime, targets: pos.targets.map((t) => t.price), tag: pos.tag, risk: pos.risk } : null;
+    return { trades, exposure: bars.length ? inPos / bars.length : 0, params: p, bars: bars.length, from: bars.length ? bars[0].time : null, to: bars.length ? bars[bars.length - 1].time : null, openPos, lastOrder };
+  }
+
+  // ───────────── Kennzahlen ─────────────
+  function metrics(trades, opts) {
+    const r = trades.map((t) => t.r), n = r.length;
+    const sum = r.reduce((a, b) => a + b, 0), wins = r.filter((x) => x > 0), losses = r.filter((x) => x < 0);
+    const gw = wins.reduce((a, b) => a + b, 0), gl = -losses.reduce((a, b) => a + b, 0);
+    let eq = 0, peak = 0, mdd = 0, ddStart = null, ddLong = 0, cw = 0, cl = 0, mw = 0, ml = 0;
+    for (const t of trades) {
+      eq += t.r; if (eq > peak) { peak = eq; if (ddStart !== null) ddLong = Math.max(ddLong, t.exitTime - ddStart); ddStart = null; } else if (ddStart === null) ddStart = t.exitTime;
+      mdd = Math.max(mdd, peak - eq);
+      if (t.r > 0) { cw++; cl = 0; } else if (t.r < 0) { cl++; cw = 0; } mw = Math.max(mw, cw); ml = Math.max(ml, cl);
+    }
+    if (ddStart !== null && trades.length) ddLong = Math.max(ddLong, trades[trades.length - 1].exitTime - ddStart);
+    const mean = n ? sum / n : NA, sd = n > 1 ? Math.sqrt(r.reduce((a, x) => a + (x - mean) ** 2, 0) / (n - 1)) : NA;
+    // Tages-R-Reihe (Handelstage zwischen erstem und letztem Trade) für Sharpe/Sortino
+    let sharpe = NA, sortino = NA;
+    if (n >= 10) {
+      const byDay = new Map(); for (const t of trades) byDay.set(dayKey(t.exitTime), (byDay.get(dayKey(t.exitTime)) || 0) + t.r);
+      const d0 = dayKey(trades[0].entryTime), d1 = dayKey(trades[n - 1].exitTime), days = [];
+      for (let d = d0; d <= d1; d++) { const wd = new Date(d * 86400000).getUTCDay(); if (opts && opts.goldHours && (wd === 0 || wd === 6)) continue; days.push(byDay.get(d) || 0); }
+      const m = days.reduce((a, b) => a + b, 0) / days.length, s = Math.sqrt(days.reduce((a, x) => a + (x - m) ** 2, 0) / Math.max(1, days.length - 1));
+      const ds = Math.sqrt(days.reduce((a, x) => a + Math.min(0, x) ** 2, 0) / Math.max(1, days.length - 1));
+      sharpe = s > 0 ? m / s * Math.sqrt(252) : NA; sortino = ds > 0 ? m / ds * Math.sqrt(252) : NA;
+    }
+    return {
+      trades: n, netR: sum, expR: mean, sdR: sd, winRate: wins.length + losses.length ? wins.length / (wins.length + losses.length) : NA,
+      profitFactor: gl > 0 ? gw / gl : gw > 0 ? Infinity : NA, avgWinR: wins.length ? gw / wins.length : NA, avgLossR: losses.length ? -gl / losses.length : NA,
+      maxDDR: mdd, maxDDDays: ddLong / 86400, maxWinStreak: mw, maxLossStreak: ml, costR: trades.reduce((a, t) => a + t.costR, 0),
+      sharpeDaily: sharpe, sortinoDaily: sortino, longs: trades.filter((t) => t.dir === 1).length, shorts: trades.filter((t) => t.dir === -1).length,
+      expRLong: avg(trades.filter((t) => t.dir === 1).map((t) => t.r)), expRShort: avg(trades.filter((t) => t.dir === -1).map((t) => t.r)),
+    };
+  }
+  const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : NA);
+
+  // ───────────── Statistik: Normalverteilung, Bootstrap, DSR, PBO ─────────────
+  function normCdf(x) { const t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2); const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }
+  function normInv(p) { // Acklam
+    const a = [-39.69683028665376, 220.9460984245205, -275.9285104469687, 138.357751867269, -30.66479806614716, 2.506628277459239];
+    const b = [-54.47609879822406, 161.5858368580409, -155.6989798598866, 66.80131188771972, -13.28068155288572];
+    const c = [-0.007784894002430293, -0.3223964580411365, -2.400758277161838, -2.549732539343734, 4.374664141464968, 2.938163982698783];
+    const d = [0.007784695709041462, 0.3224671290700398, 2.445134137142996, 3.754408661907416];
+    const pl = 0.02425, ph = 1 - pl; let q, r;
+    if (p < pl) { q = Math.sqrt(-2 * Math.log(p)); return (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
+    if (p <= ph) { q = p - 0.5; r = q * q; return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1); }
+    q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1);
+  }
+  function rng(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+  /** Bootstrap der Trade-Ergebnisse: Unsicherheit des Erwartungswerts und Drawdown-Verteilung. */
+  function monteCarlo(rs, iters, seed) {
+    if (rs.length < 5) return null;
+    const R = rng(seed || 1), means = [], dds = [], totals = [];
+    for (let k = 0; k < (iters || 2000); k++) {
+      let s = 0, eq = 0, pk = 0, dd = 0;
+      for (let j = 0; j < rs.length; j++) { const x = rs[Math.floor(R() * rs.length)]; s += x; eq += x; pk = Math.max(pk, eq); dd = Math.max(dd, pk - eq); }
+      means.push(s / rs.length); totals.push(s); dds.push(dd);
+    }
+    const q = (a, p) => { const b = a.slice().sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(p * b.length))]; };
+    return { expR_p05: q(means, 0.05), expR_p50: q(means, 0.5), expR_p95: q(means, 0.95), pMeanLE0: means.filter((m) => m <= 0).length / means.length, maxDD_p50: q(dds, 0.5), maxDD_p95: q(dds, 0.95), total_p05: q(totals, 0.05) };
+  }
+  /** Deflated Sharpe Ratio (Bailey & López de Prado, 2014) auf Trade-Basis; srTrials = Sharpe aller getesteten Varianten. */
+  function deflatedSharpe(rs, srTrials) {
+    const n = rs.length; if (n < 10 || !srTrials || srTrials.length < 2) return NA;
+    const m = avg(rs), sd = Math.sqrt(rs.reduce((a, x) => a + (x - m) ** 2, 0) / (n - 1)); if (!(sd > 0)) return NA;
+    const sr = m / sd, g3 = rs.reduce((a, x) => a + ((x - m) / sd) ** 3, 0) / n, g4 = rs.reduce((a, x) => a + ((x - m) / sd) ** 4, 0) / n;
+    const tm = avg(srTrials), varSR = srTrials.reduce((a, x) => a + (x - tm) ** 2, 0) / (srTrials.length - 1), N = srTrials.length, eg = 0.5772156649;
+    const sr0 = Math.sqrt(Math.max(varSR, 1e-12)) * ((1 - eg) * normInv(1 - 1 / N) + eg * normInv(1 - 1 / (N * Math.E)));
+    const den = Math.sqrt(Math.max(1e-12, 1 - g3 * sr + (g4 - 1) / 4 * sr * sr));
+    return normCdf((sr - sr0) * Math.sqrt(n - 1) / den);
+  }
+  /**
+   * Probability of Backtest Overfitting via CSCV (Bailey, Borwein, López de Prado, Zhu 2015).
+   * blockPerf[v][s] = Summe R der Variante v im Zeitblock s (S gerade). Ergebnis: Anteil der Aufteilungen,
+   * in denen die IS-beste Variante OOS unter dem Median liegt.
+   */
+  function pbo(blockPerf) {
+    const V = blockPerf.length; if (V < 2) return NA; const S = blockPerf[0].length; if (S < 4 || S % 2) return NA;
+    const idx = [...Array(S).keys()], combos = [];
+    (function rec(start, cur) { if (cur.length === S / 2) { combos.push(cur.slice()); return; } for (let k = start; k < S; k++) { cur.push(k); rec(k + 1, cur); cur.pop(); } })(0, []);
+    let below = 0, total = 0;
+    for (const isSet of combos) {
+      const oos = idx.filter((k) => !isSet.includes(k));
+      const isPerf = blockPerf.map((v) => isSet.reduce((a, k) => a + v[k], 0)), oosPerf = blockPerf.map((v) => oos.reduce((a, k) => a + v[k], 0));
+      const best = isPerf.indexOf(Math.max(...isPerf));
+      const rank = oosPerf.filter((x) => x < oosPerf[best]).length + 0.5 * (oosPerf.filter((x) => x === oosPerf[best]).length - 1);
+      const w = (rank + 0.5) / V; const lambda = Math.log(w / (1 - w));
+      if (lambda <= 0) below++; total++;
+    }
+    return below / total;
+  }
+
+  // ───────────── Validierung ─────────────
+  function* gridVariants(grid) {
+    const keys = Object.keys(grid || {}); if (!keys.length) { yield {}; return; }
+    const rec = function* (k, acc) { if (k === keys.length) { yield Object.assign({}, acc); return; } for (const v of grid[keys[k]]) { acc[keys[k]] = v; yield* rec(k + 1, acc); } };
+    yield* rec(0, {});
+  }
+  const sliceT = (bars, a, b) => bars.filter((x) => x.time >= a && x.time < b);
+  /**
+   * Vollständige Validierung einer Strategie auf einem Markt/TF. Nichts wird auf dem Testteil optimiert.
+   * Ablauf: (1) Basisregeln (Original-Defaults) auf IS (70 %) und OOS (30 %), (2) Kostensensitivität ×0/×1/×2 auf OOS,
+   * (3) Walk-Forward (5 Folds: Parameterwahl NUR auf dem jeweils vorherigen Abschnitt), (4) Monte-Carlo auf OOS,
+   * (5) Parameterstabilität + PBO über das Gitter, (6) DSR der Basisregeln unter Berücksichtigung ALLER Varianten.
+   */
+  function validate(strategy, bars, ctx, cost, opts) {
+    opts = Object.assign({ isFrac: 0.7, folds: 5, warm: 300, minTrainTrades: 10 }, opts || {});
+    const t0 = bars[0].time, t1 = bars[bars.length - 1].time + 1, tCut = bars[Math.floor(bars.length * opts.isFrac)].time;
+    const runP = (params, a, b, c2) => {
+      // Aufwärmphase: Indikatoren brauchen Vorlauf; gezählt werden nur Trades mit Einstieg ab a
+      const pre = bars.filter((x) => x.time < a).slice(-opts.warm);
+      const r = backtest(strategy, pre.concat(sliceT(bars, a, b)), params, ctx, c2 || cost);
+      r.trades = r.trades.filter((t) => t.entryTime >= a); return r;
+    };
+    const log = [];
+    const full = runP({}, t0, t1), is = runP({}, t0, tCut), oos = runP({}, tCut, t1);
+    const costs = [0, 1, 2].map((m) => ({ mult: m, m: metrics(runP({}, tCut, t1, Object.assign({}, cost, { mult: m })).trades, ctx) }));
+    // Gitter: alle Varianten auf IS (für Stabilität, PBO-Blöcke über die gesamte Historie)
+    const variants = [...gridVariants(strategy.grid)];
+    const S = 8, edges = Array.from({ length: S + 1 }, (_, k) => bars[Math.min(bars.length - 1, Math.floor(k * bars.length / S))].time); edges[S] = t1;
+    const varRes = variants.map((v) => {
+      const all = runP(v, t0, t1).trades, isT = all.filter((t) => t.entryTime < tCut);
+      const mIS = metrics(isT, ctx);
+      log.push({ params: v, period: "IS", trades: mIS.trades, expR: mIS.expR });
+      const blocks = edges.slice(0, S).map((a, k) => all.filter((t) => t.entryTime >= a && t.entryTime < edges[k + 1]).reduce((x, t) => x + t.r, 0));
+      const rs = all.map((t) => t.r), m = avg(rs), sd = rs.length > 1 ? Math.sqrt(rs.reduce((a2, x) => a2 + (x - m) ** 2, 0) / (rs.length - 1)) : NA;
+      return { params: v, mIS, blocks, sr: sd > 0 ? m / sd : 0 };
+    });
+    const posShare = varRes.filter((x) => x.mIS.trades >= opts.minTrainTrades && x.mIS.expR > 0).length / varRes.length;
+    // Walk-Forward
+    const fEdges = Array.from({ length: opts.folds + 2 }, (_, k) => bars[Math.min(bars.length - 1, Math.floor(k * bars.length / (opts.folds + 1)))].time); fEdges[opts.folds + 1] = t1;
+    const wf = []; let wfTrades = [];
+    for (let k = 1; k <= opts.folds; k++) {
+      const trainA = fEdges[k - 1], trainB = fEdges[k], testB = fEdges[k + 1];
+      let best = null;
+      for (const v of variants) { const m = metrics(runP(v, trainA, trainB).trades, ctx); if (m.trades >= opts.minTrainTrades && (!best || m.expR > best.m.expR)) best = { v, m }; }
+      const chosen = best ? best.v : {};
+      const tt = runP(chosen, trainB, testB).trades; wfTrades = wfTrades.concat(tt);
+      const mt = metrics(tt, ctx);
+      wf.push({ fold: k, train: [trainA, trainB], test: [trainB, testB], params: chosen, trainExpR: best ? best.m.expR : NA, testTrades: mt.trades, testExpR: mt.expR });
+      log.push({ params: chosen, period: `WF${k}-OOS`, trades: mt.trades, expR: mt.expR });
+    }
+    const oosR = oos.trades.map((t) => t.r);
+    // Regime-Aufteilung der OOS-Trades (Regime beim Einstieg)
+    const reg = regimes(bars), regAt = new Map(bars.map((b, i) => [b.time, reg[i]]));
+    const byReg = {};
+    for (const t of oos.trades) { const rg = regAt.get(t.entryTime); for (const lab of rg ? rg.labels : ["UNKNOWN"]) { (byReg[lab] = byReg[lab] || []).push(t.r); } }
+    const regime = Object.fromEntries(Object.entries(byReg).map(([k, a]) => [k, { trades: a.length, expR: avg(a) }]));
+    // Session-Aufteilung (Einstieg, UTC)
+    const sess = {}; for (const t of oos.trades) { const h = utcH(t.entryTime), k = h < 7 ? "Asien" : h < 13 ? "London" : h < 21 ? "New York" : "Spät"; (sess[k] = sess[k] || []).push(t.r); }
+    return {
+      strategy: strategy.id, version: strategy.version, market: ctx.market, tf: ctx.tf, from: t0, to: t1 - 1, cut: tCut, bars: bars.length, cost,
+      full: metrics(full.trades, ctx), is: metrics(is.trades, ctx), oos: metrics(oos.trades, ctx), exposure: full.exposure,
+      costSensitivity: costs.map((c) => ({ mult: c.mult, expR: c.m.expR, trades: c.m.trades })),
+      walkForward: { folds: wf, metrics: metrics(wfTrades, ctx), positiveFolds: wf.filter((f) => f.testTrades > 0 && f.testExpR > 0).length },
+      monteCarlo: monteCarlo(oosR, 2000, 7), dsr: deflatedSharpe(full.trades.map((t) => t.r), varRes.map((v) => v.sr)),
+      pbo: pbo(varRes.map((v) => v.blocks)), paramStability: { variants: variants.length, positiveShareIS: posShare },
+      regime, sessions: Object.fromEntries(Object.entries(sess).map(([k, a]) => [k, { trades: a.length, expR: avg(a) }])),
+      trials: log.length, trialLog: log,
+    };
+  }
+
+  // ───────────── Freigabe-Kriterien (vor den Tests festgelegt, siehe docs/GOVERNANCE.md) ─────────────
+  const GATE = {
+    minOosTrades: 30,          // darunter ist der Mittelwert statistisch kaum belastbar
+    minWfTrades: 30,
+    oosExpRMin: 0,             // Erwartungswert nach Basiskosten > 0
+    costStressExpRMin: 0,      // auch bei doppelten Kosten > 0 (Gold-Spread schwankt)
+    wfPositiveFoldsMin: 0.6,   // ≥ 60 % der Walk-Forward-Folds positiv
+    bootstrapPMax: 0.1,        // Bootstrap: P(Erwartungswert ≤ 0) < 10 %
+    pboMax: 0.5,               // PBO < 50 %
+    dsrMin: 0.8,               // Deflated Sharpe ≥ 0,8 (nach Mehrfachtests)
+  };
+  function gate(v) {
+    const checks = [
+      ["OOS-Trades ≥ " + GATE.minOosTrades, v.oos.trades >= GATE.minOosTrades, v.oos.trades],
+      ["Walk-Forward-Trades ≥ " + GATE.minWfTrades, v.walkForward.metrics.trades >= GATE.minWfTrades, v.walkForward.metrics.trades],
+      ["OOS-Erwartungswert > 0 R", v.oos.expR > GATE.oosExpRMin, v.oos.expR],
+      ["OOS bei doppelten Kosten > 0 R", (v.costSensitivity.find((c) => c.mult === 2) || {}).expR > GATE.costStressExpRMin, (v.costSensitivity.find((c) => c.mult === 2) || {}).expR],
+      ["Walk-Forward-Erwartungswert > 0 R", v.walkForward.metrics.expR > 0, v.walkForward.metrics.expR],
+      [`≥ ${GATE.wfPositiveFoldsMin * 100} % positive WF-Folds`, v.walkForward.positiveFolds / v.walkForward.folds.length >= GATE.wfPositiveFoldsMin, `${v.walkForward.positiveFolds}/${v.walkForward.folds.length}`],
+      [`Bootstrap P(E ≤ 0) < ${GATE.bootstrapPMax * 100} %`, v.monteCarlo !== null && v.monteCarlo.pMeanLE0 < GATE.bootstrapPMax, v.monteCarlo ? v.monteCarlo.pMeanLE0 : "zu wenige Trades"],
+      [`PBO < ${GATE.pboMax * 100} %`, na(v.pbo) || v.pbo < GATE.pboMax, v.pbo],
+      [`Deflated Sharpe ≥ ${GATE.dsrMin}`, !na(v.dsr) && v.dsr >= GATE.dsrMin, v.dsr],
+    ];
+    return { passed: checks.every((c) => c[1]), checks: checks.map(([name, ok, value]) => ({ name, ok, value })) };
+  }
+
+  // ───────────── Lebenszyklus (keine Sprünge) ─────────────
+  const LIFECYCLE = ["RESEARCH", "RECONSTRUCTED", "BACKTESTED", "ROBUSTNESS_TEST", "PAPER_TEST", "PROVISIONAL"];
+  const TERMINAL = ["REJECTED", "SUSPENDED"];
+  function transition(entry, to, reason, at) {
+    const from = entry.status;
+    const iFrom = LIFECYCLE.indexOf(from), iTo = LIFECYCLE.indexOf(to);
+    const ok = (iTo >= 0 && iFrom >= 0 && iTo === iFrom + 1) || (TERMINAL.includes(to) && from !== to) || (from === "SUSPENDED" && to === "ROBUSTNESS_TEST") || (from === "REJECTED" && to === "RECONSTRUCTED");
+    if (!ok) throw new Error(`Unzulässiger Statuswechsel ${from} → ${to}`);
+    entry.status = to; (entry.history = entry.history || []).push({ from, to, reason, at });
+    return entry;
+  }
+
+  // ───────────── Vorwärts-Paper (PAPER_TEST): dieselben Regeln, Ausführung zum Kurs bei Erkennung ─────────────
+  /**
+   * Ein Schritt des Vorwärts-Paper-Tests. acct = { balance, peak, pos, closed, lastBar, log, cfg:{riskPct} } (wird verändert)
+   * bars = geschlossene Kerzen; fill = { now, price } (zuletzt verfügbarer Kurs); risk(p, acct) → { ok, reasons, sizing } (Risk-Engine)
+   * Regeln: Stop/Ziele werden ab der Kerze NACH dem Einstieg geprüft (Stop zuerst, Gap → Eröffnung);
+   * Strategie-Ausstiege und Einstiege nur, wenn die Entscheidungskerze frisch ist (≤ max(TF, 15 min) alt).
+   */
+  function forwardStep(acct, strategy, params, bars, ctx, fill, cost, risk) {
+    const p = Object.assign({}, strategy.defaults, params || {}), tf = ctx.tf, fx = ctx.eurusd > 0 ? ctx.eurusd : 1;
+    cost = Object.assign({ spread: 0, slippage: 0, commissionPct: 0, slipPct: 0 }, cost || {});
+    const side = (px) => cost.spread / 2 + cost.slippage + (cost.commissionPct + cost.slipPct) / 100 * px;
+    acct.closed = acct.closed || []; acct.log = acct.log || [];
+    const closePos = (time, price, reason, stop) => {
+      const ps = acct.pos, c = side(price) + (stop ? cost.slippage + cost.slipPct / 100 * price : 0);
+      ps.realized += ps.left * ps.dir * (price - ps.entry) / ps.risk; ps.costR += ps.left * c / ps.risk; ps.left = 0;
+      const r = ps.realized - ps.costR, pnlEur = r * ps.riskEur;
+      acct.balance += pnlEur; acct.peak = Math.max(acct.peak || acct.balance, acct.balance);
+      acct.closed.push({ dir: ps.dir, signalTime: ps.signalTime, signalPrice: ps.signalPrice, entryTime: ps.fillTime, entry: ps.entry, stop: ps.stop, exitTime: time, exitPrice: price, r, pnlEur, reason, units: ps.units, costEur: ps.costR * ps.riskEur, balanceAfter: acct.balance, tag: ps.tag });
+      acct.pos = null;
+    };
+    // 1) offene Position gegen neue geschlossene Kerzen prüfen
+    for (const b of bars) {
+      if (!acct.pos || b.time <= (acct.pos.checkedTo ?? acct.pos.fillBar)) continue;
+      const ps = acct.pos, d = ps.dir;
+      if (d === 1 ? b.open <= ps.sl : b.open >= ps.sl) closePos(b.time, b.open, "Stop (Gap)", true);
+      else if (d === 1 ? b.low <= ps.sl : b.high >= ps.sl) closePos(b.time, ps.sl, ps.sl === ps.stop ? "Stop" : "Stop nachgezogen", true);
+      else {
+        for (const t of ps.targets) {
+          if (t.done || !(d === 1 ? b.high >= t.price : b.low <= t.price)) continue;
+          const fr = Math.min(t.frac, ps.left); ps.realized += fr * d * (t.price - ps.entry) / ps.risk; ps.costR += fr * side(t.price) / ps.risk; ps.left -= fr; t.done = true;
+          if (t.be) ps.sl = ps.entry;
+          if (ps.left <= 1e-9) { ps.left = 0; const r = ps.realized - ps.costR; acct.balance += r * ps.riskEur; acct.peak = Math.max(acct.peak, acct.balance); acct.closed.push({ dir: d, signalTime: ps.signalTime, entryTime: ps.fillTime, entry: ps.entry, stop: ps.stop, exitTime: b.time, exitPrice: t.price, r, pnlEur: r * ps.riskEur, reason: "Ziel", units: ps.units, costEur: ps.costR * ps.riskEur, balanceAfter: acct.balance, tag: ps.tag }); acct.pos = null; break; }
+        }
+        if (acct.pos) { acct.pos.barsHeld = (acct.pos.barsHeld || 0) + 1; if (acct.pos.maxBars && acct.pos.barsHeld >= acct.pos.maxBars) closePos(b.time, b.close, "Zeit-Stop", false); }
+      }
+      if (acct.pos) acct.pos.checkedTo = b.time;
+    }
+    // 2) Entscheidung der Strategie auf der letzten geschlossenen Kerze (Zustand über alle Kerzen aufbauen)
+    const n = bars.length; if (!n) return { action: "none" };
+    const st = strategy.prepare(bars, p, ctx);
+    let o = null; for (let i = 0; i < n; i++) o = strategy.decide(st, i, i === n - 1 ? acct.pos : null);
+    const last = bars[n - 1];
+    if (last.time <= (acct.lastBar || 0)) return { action: "none" };
+    acct.lastBar = last.time;
+    const fresh = fill.now - (last.time + tf) <= Math.max(tf, 900);
+    if (!o) return { action: "none" };
+    if (!fresh) { acct.log.push({ t: fill.now, bar: last.time, status: "EXPIRED", reason: "Entscheidung zu spät erkannt" }); return { action: "expired" }; }
+    if (o.side === "exit" && acct.pos) { closePos(fill.now, fill.price, o.reason, false); acct.log.push({ t: fill.now, bar: last.time, status: "EXIT", reason: o.reason }); return { action: "exit" }; }
+    if (o.side !== "entry" || acct.pos) return { action: "none" };
+    const prop = { dir: o.dir, entry: fill.price, sl: o.stop, targets: o.targets.length ? o.targets.map((t) => fill.price + o.dir * t.r * Math.abs(fill.price - o.stop)) : [fill.price + o.dir * 3 * Math.abs(fill.price - o.stop), fill.price + o.dir * 3 * Math.abs(fill.price - o.stop)], spread: cost.spread, slippage: cost.slippage + cost.slipPct / 100 * fill.price, commissionPct: cost.commissionPct, time: fill.now, dataStatus: fill.dataStatus || "LIVE" };
+    if (o.dir === 1 ? fill.price <= o.stop : fill.price >= o.stop) { acct.log.push({ t: fill.now, bar: last.time, status: "INVALIDATED", reason: "Kurs bereits jenseits des Stops" }); return { action: "invalidated" }; }
+    const rc = risk ? risk(prop, acct) : { ok: true, sizing: { units: acct.balance * 0.01 * fx / Math.abs(fill.price - o.stop), riskEur: acct.balance * 0.01 } };
+    if (!rc.ok) { acct.log.push({ t: fill.now, bar: last.time, status: "BLOCKED", reason: rc.reasons.join("; ") }); return { action: "blocked", reasons: rc.reasons }; }
+    const riskDist = Math.abs(fill.price - o.stop);
+    acct.pos = { dir: o.dir, entry: fill.price, stop: o.stop, sl: o.stop, risk: riskDist, units: rc.sizing.units, riskEur: rc.sizing.units * riskDist / fx, left: 1, realized: 0, costR: side(fill.price) / riskDist,
+      targets: o.targets.map((t) => Object.assign({}, t, { price: fill.price + o.dir * t.r * riskDist, done: false })), maxBars: o.maxBars, tag: o.tag,
+      signalTime: last.time, signalPrice: last.close, fillTime: fill.now, fillBar: last.time, checkedTo: last.time };
+    acct.log.push({ t: fill.now, bar: last.time, status: "OPENED", reason: `${o.dir === 1 ? "Long" : "Short"} @ ${fill.price}` });
+    if (acct.log.length > 300) acct.log = acct.log.slice(-300);
+    return { action: "opened" };
+  }
+
+  return { STRATEGIES, forwardStep, backtest, metrics, validate, gate, GATE, regimes, monteCarlo, deflatedSharpe, pbo, normCdf, normInv, transition, LIFECYCLE, TERMINAL, gridVariants };
+});

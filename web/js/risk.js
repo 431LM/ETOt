@@ -1,0 +1,103 @@
+/*
+ * risk.js – Risk Engine (unabhängig von Signal- und Strategie-Engine). Browser: window.TOIRisk · Node: module.exports
+ *
+ * evaluate() prüft JEDEN Trade-Vorschlag gegen feste Grenzen und lehnt ab, sobald eine Regel verletzt ist.
+ * Reihenfolge = Priorität: Kill-Switch → Drawdown-Limit → Tagesverlust → Daten → Stop → Kosten → R/R → Limits.
+ * Keine Martingale, kein Nachkaufen, keine Risikoerhöhung nach Verlusten: Risiko ist ein fester Anteil
+ * des AKTUELLEN Kontostands; nach Verlustserien gibt es Pausen statt größerer Positionen.
+ */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === "object" && module.exports) module.exports = api;
+  else root.TOIRisk = api;
+})(typeof self !== "undefined" ? self : this, function () {
+  "use strict";
+  const LIMITS = Object.freeze({
+    riskPct: 1,               // Risiko je Trade in % des Kontostands (inkl. Kosten bis Stop)
+    maxRiskPct: 2,            // harte Obergrenze, auch wenn ein Konto mehr einstellt
+    dailyLossPct: 3,          // Tagesverlust (realisiert) → keine neuen Trades bis UTC-Tageswechsel
+    maxDrawdownPct: 15,       // Abstand zum Höchststand → Kill-Switch (manuelle Freigabe nötig)
+    maxExposurePct: 500,      // Summe Nominalwerte offener Positionen in % des Kontostands
+    maxLeverage: 20,          // Nominal / Kontostand
+    maxPositions: 2,
+    maxTradesPerDay: 6,
+    minRR: 1.5,               // Haupt-Ziel (TP2, sonst letztes Ziel) mindestens 1,5 R
+    maxSpreadPct: 0.05,       // Spread in % des Kurses
+    maxCostR: 0.25,           // Kosten (Spread + 2× Slippage + Kommission) höchstens 0,25 R
+    cooldownMin: 30,          // Pause nach einem Verlust-Trade
+    maxConsecLosses: 3,       // danach Pause bis zum nächsten UTC-Tag
+    minDataStatus: ["LIVE", "DELAYED"],
+  });
+
+  const dayOf = (t) => Math.floor(t / 86400);
+
+  /**
+   * @param p  Vorschlag { dir, entry, sl, targets:[tp1..], spread, slippage, commissionPct, time (Sek.), market, tf, dataStatus }
+   * @param a  Konto { balance, peak, open:[{units, entry, riskEur}], closed:[{exitTime, pnlEur}], killSwitch, eurusd }
+   * @param L  Grenzen (LIMITS überschreibbar)
+   * @returns { ok, reasons:[...], warnings:[...], sizing }
+   */
+  function evaluate(p, a, L) {
+    L = Object.assign({}, LIMITS, L || {});
+    const reasons = [], warnings = [], fx = a.eurusd > 0 ? a.eurusd : 1;
+    const bal = a.balance, peak = Math.max(a.peak || bal, bal), today = dayOf(p.time);
+    const closed = a.closed || [], open = a.open || [];
+    // 1) Kill-Switch / Drawdown
+    if (a.killSwitch) reasons.push("Kill-Switch aktiv – manuelle Freigabe nötig");
+    const dd = peak > 0 ? (peak - bal) / peak * 100 : 0;
+    if (dd >= L.maxDrawdownPct) reasons.push(`Drawdown ${dd.toFixed(1)} % ≥ Limit ${L.maxDrawdownPct} % – Kill-Switch`);
+    // 2) Tagesverlust, Verlustserie, Cooldown
+    const todays = closed.filter((t) => dayOf(t.exitTime) === today);
+    const dayPnl = todays.reduce((x, t) => x + t.pnlEur, 0);
+    if (-dayPnl >= L.dailyLossPct / 100 * (bal - dayPnl)) reasons.push(`Tagesverlust ${(-dayPnl).toFixed(2)} € ≥ ${L.dailyLossPct} % – Pause bis morgen (UTC)`);
+    let streak = 0; for (let k = closed.length - 1; k >= 0 && closed[k].pnlEur < 0; k--) streak++;
+    if (streak >= L.maxConsecLosses && dayOf(closed[closed.length - 1].exitTime) === today) reasons.push(`${streak} Verluste in Folge – Pause bis morgen (kein Revenge-Trading)`);
+    const lastLoss = [...closed].reverse().find((t) => t.pnlEur < 0);
+    if (lastLoss && p.time - lastLoss.exitTime < L.cooldownMin * 60) reasons.push(`Cooldown nach Verlust: noch ${Math.ceil((L.cooldownMin * 60 - (p.time - lastLoss.exitTime)) / 60)} min`);
+    // 3) Daten
+    if (!L.minDataStatus.includes(p.dataStatus)) reasons.push(`Datenstatus ${p.dataStatus || "unbekannt"} – keine Signale bei unzureichender Datenqualität`);
+    // 4) Stop & Geometrie
+    const dist = Math.abs(p.entry - p.sl);
+    if (!Number.isFinite(p.sl) || !(dist > 0)) reasons.push("Kein gültiger Stop – kein Trade ohne Stop");
+    else if (p.dir === 1 ? p.sl >= p.entry : p.sl <= p.entry) reasons.push("Stop auf der falschen Seite");
+    // 5) Kosten
+    const spread = p.spread || 0, slip = p.slippage || 0, comm = (p.commissionPct || 0) / 100 * p.entry * 2;
+    const costPerUnit = spread + 2 * slip + comm, costR = dist > 0 ? costPerUnit / dist : Infinity;
+    if (spread / p.entry * 100 > L.maxSpreadPct) reasons.push(`Spread ${(spread / p.entry * 100).toFixed(3)} % > ${L.maxSpreadPct} %`);
+    if (costR > L.maxCostR) reasons.push(`Kosten ${costR.toFixed(2)} R > ${L.maxCostR} R – Stop zu eng für die Kosten`);
+    // 6) Chance/Risiko (nach Kosten)
+    const tgts = (p.targets || []).filter(Number.isFinite), main = tgts.length >= 2 ? tgts[1] : tgts[tgts.length - 1];
+    const rr = Number.isFinite(main) && dist > 0 ? (p.dir * (main - p.entry) - costPerUnit) / (dist + costPerUnit) : NaN;
+    if (!(rr >= L.minRR)) reasons.push(`Chance/Risiko nach Kosten ${Number.isFinite(rr) ? rr.toFixed(2) : "—"} < ${L.minRR}`);
+    // 7) Anzahl Positionen / Trades
+    if (open.length >= L.maxPositions) reasons.push(`${open.length} offene Positionen ≥ Limit ${L.maxPositions}`);
+    const tradesToday = closed.filter((t) => dayOf(t.entryTime ?? t.time) === today).length + open.filter((o) => dayOf(o.fillTime ?? o.time) === today).length;
+    if (tradesToday >= L.maxTradesPerDay) reasons.push(`${tradesToday} Trades heute ≥ Limit ${L.maxTradesPerDay}`);
+    // 8) Positionsgröße (Risiko inkl. Kosten bis Stop) + Exposure/Hebel
+    const riskPct = Math.min(L.riskPct, L.maxRiskPct);
+    let units = dist > 0 ? bal * riskPct / 100 * fx / (dist + costPerUnit) : 0;
+    const openNotional = open.reduce((x, o) => x + (o.unitsLeft ?? o.units) * o.entry / fx, 0);
+    const room = Math.max(0, Math.min(L.maxExposurePct / 100 * bal, L.maxLeverage * bal) - openNotional);
+    const maxUnits = room * fx / p.entry, capped = units > maxUnits;
+    if (capped) { units = maxUnits; warnings.push("Größe durch Exposure-/Hebellimit reduziert (Risiko sinkt, steigt nie)"); }
+    if (!(units > 0)) reasons.push("Kein Spielraum für weiteres Exposure");
+    const notional = units * p.entry / fx;
+    const sizing = {
+      units, riskPct, riskEur: units * (dist + costPerUnit) / fx, riskWithSlippageEur: units * (dist + spread / 2 + 2 * slip) / fx,
+      costEur: units * costPerUnit / fx, notionalEur: notional, marginEur: notional / L.maxLeverage, leverage: bal > 0 ? (openNotional + notional) / bal : Infinity,
+      exposurePct: bal > 0 ? (openNotional + notional) / bal * 100 : Infinity, rr, costR, drawdownPct: dd, dayPnlEur: dayPnl,
+    };
+    return { ok: reasons.length === 0, reasons, warnings, sizing };
+  }
+
+  /** Portfolio-Sicht über mehrere Konten/Positionen (gleiche Basiswerte zählen zusammen). */
+  function portfolio(accounts, fx) {
+    let notional = 0, risk = 0; const byMarket = {};
+    for (const a of accounts) for (const o of a.open || []) {
+      const n = (o.unitsLeft ?? o.units) * o.entry / (fx || 1); notional += n; risk += o.riskEur || 0;
+      const k = a.market || "GOLD"; byMarket[k] = (byMarket[k] || 0) + n;
+    }
+    return { notionalEur: notional, openRiskEur: risk, byMarket };
+  }
+  return { LIMITS, evaluate, portfolio };
+});

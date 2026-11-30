@@ -1,6 +1,8 @@
 # Trading Overlay Intelligence (TOI)
 
-> **Version 2.0:** eigenständige Trading-Intelligence-Plattform im Browser – https://431lm.github.io/ETOt/app/ · Beschreibung: [`docs/WEB-APP.md`](docs/WEB-APP.md) · Audit: [`docs/AUDIT-2.0.md`](docs/AUDIT-2.0.md)
+> **Version 3.0:** Trading-Intelligence-Plattform im Browser – https://431lm.github.io/ETOt/app/ · Beschreibung: [`docs/WEB-APP.md`](docs/WEB-APP.md) · Audit: [`docs/AUDIT-3.md`](docs/AUDIT-3.md) · Strategie-Governance: [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md)
+>
+> **Stand der Evidenz (Lab-Lauf 2026-11-30, nach Kosten):** Von 26 getesteten Strategie×Markt×TF-Kombinationen hat nur **Turtle/Donchian auf Gold 4h** das vorab festgelegte Gate bestanden (→ Paper-Test, keine Echtgeldfreigabe; deutlich regimeabhängig). Die eigene TOI-Core-Logik ist überall **abgelehnt** und wird im Radar als BLOCKED angezeigt. Ohne validierten, frischen Kandidaten zeigt die App „KEIN TRADE“.
 
 Ein Pine-Script-v6-Overlay für **TradingView**, das auf dem Hauptchart Trading-Setups erkennt, sie als **BUY / SELL / WAIT** mit nachvollziehbarer Begründung bewertet, Entry/Stop/Ziel-Level vorschlägt und mögliche Kursverläufe als Szenario-Kegel einzeichnet.
 

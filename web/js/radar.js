@@ -100,5 +100,45 @@
     };
     return list.slice().sort(by[sortKey] || by.beste);
   }
-  return { buildEntry, trackSignal, filterEntries, rankEntries, CATEGORIES, STATUS_RANK };
+  /**
+   * Governance-Status nach Vorgabe (Strategy Selector):
+   *  BLOCKED      Strategie für diesen Markt/TF nicht validiert, oder Datenstatus unzureichend, oder Risk-Engine lehnt ab
+   *  TRIGGERED    bestätigtes Signal auf der letzten geschlossenen Kerze (validierte Strategie)
+   *  ACTIVE       laufendes Signal, weder Stop noch TP4
+   *  INVALIDATED  letztes Signal per Stop beendet
+   *  EXPIRED      letztes Signal älter als das Aktivitätsfenster
+   *  SETUP        Kriterien erfüllt, aber Cooldown
+   *  WATCH        Ausrichtung über Schwelle, noch kein Trigger
+   *  WAIT         nichts davon
+   */
+  const GOV_RANK = { TRIGGERED: 0, ACTIVE: 1, SETUP: 2, WATCH: 3, WAIT: 4, INVALIDATED: 5, EXPIRED: 6, BLOCKED: 7 };
+  const TRADABLE = ["PAPER_TEST", "PROVISIONAL"];
+  function govern(e, g) {
+    const base = { NEU: "TRIGGERED", AKTIV: "ACTIVE", SETUP: "SETUP", BIAS: "WATCH", WAIT: "WAIT" }[e.status] || "WAIT";
+    let status = base;
+    if (base === "WAIT" && g.lastSignal) status = g.lastSignal.stopped ? "INVALIDATED" : "EXPIRED";
+    const blocks = [];
+    if (!TRADABLE.includes(g.strategyStatus)) blocks.push(`Strategie ${g.strategyId} auf ${e.marketName} ${e.tfLabel}: ${g.strategyStatus || "nicht getestet"} – nicht validiert`);
+    if (g.data && !g.data.ok) blocks.push(g.data.reason);
+    if (g.risk && !g.risk.ok && ["TRIGGERED", "ACTIVE", "SETUP"].includes(base)) blocks.push(...g.risk.reasons.map((x) => "Risk-Engine: " + x));
+    const actionable = ["TRIGGERED", "ACTIVE", "SETUP"].includes(base);
+    if (blocks.length && (actionable || base === "WATCH")) status = "BLOCKED";
+    return Object.assign({}, e, { gov: status, govRank: GOV_RANK[status], blocks, observedStatus: base, strategyId: g.strategyId, strategyVersion: g.strategyVersion, strategyStatus: g.strategyStatus || "RESEARCH", tradable: !blocks.length && actionable });
+  }
+  /**
+   * Gibt es einen NEUEN Einstiegskandidaten (TRIGGERED, nicht blockiert)? Sonst: KEIN TRADE (mit Gründen).
+   * Laufende Positionen (ACTIVE) sind kein neuer Einstieg – ein späterer Einstieg hätte ein anderes Chance/Risiko –
+   * und werden separat als „running“ gemeldet.
+   */
+  function decision(entries) {
+    const ok = entries.filter((e) => e.tradable && e.gov === "TRIGGERED").sort((a, b) => b.score - a.score);
+    const running = entries.filter((e) => e.tradable && e.gov === "ACTIVE");
+    if (ok.length) return { trade: true, best: ok[0], candidates: ok, running };
+    const reasons = new Set();
+    if (running.length) reasons.add("Validierte Strategie hat eine laufende Position – kein neuer Einstieg (späterer Einstieg hätte ein anderes Chance/Risiko)");
+    for (const e of entries) for (const b of e.blocks || []) reasons.add(b.replace(/ auf .*?:/, ":"));
+    if (!reasons.size) reasons.add("Kein frisches Signal einer validierten Strategie");
+    return { trade: false, reasons: [...reasons].slice(0, 6), running };
+  }
+  return { buildEntry, trackSignal, filterEntries, rankEntries, govern, decision, CATEGORIES, STATUS_RANK, GOV_RANK, TRADABLE };
 });

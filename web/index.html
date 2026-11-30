@@ -180,7 +180,15 @@
     .disc { display: block !important; }
     .memgrid { grid-template-columns: minmax(0, 1fr) !important; }
   }
-  @media (min-width: 1001px) { #nav .ico { display: none; } }
+  @media (min-width: 1001px) { #nav .ico { display: none; } #nav .sh { display: none; } }
+  @media (max-width: 1000px) { #nav .lg { display: none; } }
+  .gate { display: grid; grid-template-columns: 18px 1fr auto; gap: 2px 8px; font-size: 12px; }
+  .st-BLOCKED { color: var(--sell); border-color: rgba(240,88,92,.45); } .st-TRIGGERED { color: #fff; background: var(--accent); } .st-ACTIVE { color: var(--accent); border-color: rgba(61,139,253,.5); }
+  .st-WATCH { color: var(--info); border-color: rgba(138,180,255,.35); } .st-INVALIDATED, .st-EXPIRED { color: var(--dim); border-color: var(--line2); text-decoration: line-through; }
+  .lc { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 650; border: 1px solid var(--line2); }
+  .lc-PAPER_TEST, .lc-PROVISIONAL { color: var(--buy); border-color: rgba(31,191,143,.5); } .lc-REJECTED, .lc-SUSPENDED { color: var(--sell); border-color: rgba(240,88,92,.4); }
+  .lc-RESEARCH, .lc-RECONSTRUCTED, .lc-BACKTESTED, .lc-ROBUSTNESS_TEST { color: var(--muted); }
+  .notrade { font-size: 22px; font-weight: 800; letter-spacing: .6px; color: var(--muted); }
   @media (max-width: 600px) {
     #mbar { gap: 8px 14px; padding: 8px 12px; } .stats { gap: 12px; } #qPx { font-size: 21px; } .mright .lbl { display: none; }
     table.radar .opt { display: none; } .scroll { padding: 12px; }
@@ -209,8 +217,10 @@
   <button data-view="dash" aria-current="page"><span class="ico">◧</span>Übersicht</button>
   <button data-view="radar"><span class="ico">◎</span>Radar<span class="badge" id="radarBadge" hidden>0</span></button>
   <button data-view="chart"><span class="ico">▤</span>Chart</button>
+  <button data-view="strat"><span class="ico">⚗</span><span class="lg">Strategien</span><span class="sh">Strat.</span></button>
   <button data-view="konto"><span class="ico">€</span>Konto</button>
-  <button data-view="stats"><span class="ico">∑</span>Statistik</button>
+  <button data-view="stats"><span class="ico">∑</span><span class="lg">Statistik</span><span class="sh">Stats</span></button>
+  <button data-view="risk"><span class="ico">⛨</span>Risiko</button>
   <button data-view="data"><span class="ico">⇄</span>Daten</button>
 </nav>
 
@@ -234,10 +244,10 @@
     </div>
     <div class="rprog"><i id="rProg"></i></div>
     <div class="card" style="padding:0"><div class="tw"><table class="radar">
-      <thead><tr><th class="l">Markt</th><th class="l">TF</th><th class="l">Status</th><th class="l">Signal</th><th>Score</th><th>Kurs</th><th>Entry-Zone</th><th>Stop</th><th class="opt">TP1 · TP2<br>TP3 · TP4</th><th>Risiko</th><th class="opt">Raum</th><th class="l opt">Trend</th><th class="l opt">Setup / Trigger</th><th class="opt">Stand</th></tr></thead>
+      <thead><tr><th class="l">Markt</th><th class="l">TF</th><th class="l">Status</th><th class="l">Strategie</th><th class="l">Signal</th><th>Score</th><th>Kurs</th><th>Entry-Zone</th><th>Stop</th><th class="opt">TP1 · TP2<br>TP3 · TP4</th><th>Risiko</th><th class="opt">Raum</th><th class="l opt">Trend</th><th class="l opt">Setup / Trigger</th><th class="opt">Stand</th></tr></thead>
       <tbody id="rBody"></tbody>
     </table></div></div>
-    <p class="hint">Score = Anteil erfüllter Kriterien (0–100), <b>keine</b> Trefferwahrscheinlichkeit. „Raum“ = Abstand bis zur nächsten Gegenzone in Vielfachen des Risikos (R). Level bei BIAS/WAIT sind hypothetisch. Antippen öffnet Chart und Detailanalyse.</p>
+    <p class="hint">Status: TRIGGERED (neues Signal) · ACTIVE · SETUP · WATCH · WAIT · <b>BLOCKED</b> (Strategie nicht validiert, Datenlage unzureichend oder Risk-Engine) · INVALIDATED · EXPIRED. Nur nicht blockierte Einträge sind Paper-Kandidaten. Score = Anteil erfüllter Kriterien (0–100), <b>keine</b> Trefferwahrscheinlichkeit. „Raum“ = Abstand bis zur nächsten Gegenzone in Vielfachen des Risikos (R). Level bei BIAS/WAIT sind hypothetisch. Antippen öffnet Chart und Detailanalyse.</p>
   </div></section>
 
   <section class="view" id="v-chart">
@@ -275,6 +285,24 @@
       </aside>
     </div>
   </section>
+
+  <section class="view" id="v-strat"><div class="scroll"><div class="grid">
+    <div class="card"><h3><span>Strategy Registry · Lebenszyklus</span><span class="mu" id="regInfo"></span></h3><div class="tw"><table><thead><tr><th class="l">Strategie</th><th class="l">Version</th><th class="l">Evidenz</th><th class="l">Status</th><th class="l">Einsätze (Markt · TF → Status)</th></tr></thead><tbody id="regBody"></tbody></table></div>
+      <p class="hint">Lebenszyklus: RESEARCH → RECONSTRUCTED → BACKTESTED → ROBUSTNESS_TEST → PAPER_TEST → PROVISIONAL (keine Echtgeldfreigabe) · REJECTED · SUSPENDED. Keine Stufe wird übersprungen; jeder Wechsel ist protokolliert. Freigabekriterien wurden vor den Tests festgelegt (docs/GOVERNANCE.md).</p></div>
+    <div class="card"><h3><span>Strategy Lab · Ergebnisse (nach Kosten, in R)</span><span class="mu" id="labInfo"></span></h3><div class="tw" style="max-height:520px"><table><thead><tr><th class="l">Strategie</th><th class="l">Markt</th><th class="l">TF</th><th>OOS Trades</th><th>OOS E[R]</th><th>PF</th><th>WF E[R]</th><th>WF +Folds</th><th>×2 Kosten</th><th>P(E≤0)</th><th>PBO</th><th>DSR</th><th class="l">Ergebnis</th></tr></thead><tbody id="labBody"></tbody></table></div>
+      <p class="hint">OOS = letzte 30 % der Daten (nie zur Parameterwahl verwendet). WF = Walk-Forward, 5 Folds, Parameter nur auf dem vorherigen Abschnitt gewählt. P(E≤0) = Bootstrap-Unsicherheit des Erwartungswerts (keine Gewinnwahrscheinlichkeit). PBO = Probability of Backtest Overfitting (CSCV). DSR = Deflated Sharpe Ratio unter Berücksichtigung aller getesteten Varianten. Antippen zeigt Details.</p></div>
+    <div class="card" id="labDetail"><h3>Details</h3><div class="hint">Eine Zeile im Lab antippen.</div></div>
+    <div class="card"><h3>Vorwärts-Paper-Tests (24/7-Server)</h3><div id="stratPaper" class="hint">Lade …</div></div>
+    <div class="card"><h3>Research-Katalog</h3><div id="catalog"></div></div>
+  </div></div></section>
+
+  <section class="view" id="v-risk"><div class="scroll"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+    <div class="card"><h3><span>Kill-Switch</span><span id="ksState"></span></h3><div class="hint">Stoppt sofort alle neuen Paper-Einstiege im Browser (Server-Konten haben eigene Grenzen). Wird auch automatisch ausgelöst, wenn das Drawdown-Limit erreicht ist.</div><div class="btnrow"><button class="btn" id="ksBtn" type="button">Kill-Switch umschalten</button></div></div>
+    <div class="card"><h3>Grenzen der Risk-Engine</h3><dl class="kv" id="riskLimits"></dl></div>
+    <div class="card"><h3>Zustand Browser-Konto (aktueller Markt/TF)</h3><dl class="kv" id="riskState"></dl></div>
+    <div class="card"><h3>Portfolio-Exposure (alle Browser-Konten + 24/7)</h3><dl class="kv" id="riskPort"></dl></div>
+    <div class="card" style="grid-column:1/-1"><h3>Letzte Ablehnungen</h3><div class="tw" style="max-height:260px"><table><thead><tr><th class="l">Zeit</th><th class="l">Konto</th><th class="l">Gründe</th></tr></thead><tbody id="riskLog"></tbody></table></div></div>
+  </div></div></section>
 
   <section class="view" id="v-konto"><div class="scroll"><div class="grid">
     <div class="card">
@@ -382,6 +410,8 @@
 <script src="toi-engine.js"></script>
 <script src="js/data.js"></script>
 <script src="js/radar.js"></script>
+<script src="js/lab.js"></script>
+<script src="js/risk.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

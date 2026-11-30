@@ -93,3 +93,15 @@ node web/test/e2e/ui.e2e.js                      # Browser-E2E mit LIVE-Daten (P
 * Die Berechnung läuft im Web Worker.
 
 **Nicht getestet:** Twelve Data (kein Schlüssel), echtes iPad-Gerät, Browser-Benachrichtigungen auf iOS, Langzeitbetrieb über Tage.
+
+## 3.0 – Governance (2026-11-30, tatsächlich ausgeführt)
+
+| Suite | Ergebnis |
+|---|---|
+| `node --test web/test/*.test.js` (engine, paper, patterns, runner, intel, data, radar, lab, risk) | 87 bestanden, 0 fehlgeschlagen |
+| Python `tests/` (Modell + Parität) | 32 bestanden |
+| E2E `web/test/e2e/ui.e2e.js` (Chromium, Live-Daten; Desktop, iPad hoch, iPhone) | 24 Prüfungen bestanden |
+
+Neu geprüft: Datenstatus-Übergänge, Signalsperre bei schlechten Daten, Ablauf/Invalidierung verspäteter Signale (kein rückwirkender Fill), Risk-Engine-Regeln inkl. Tagesgrenze, Lebenszyklus ohne Überspringen, Backtest ohne Lookahead (Einstieg nächste Kerze), PBO/DSR-Plausibilität, Governance-Status und „KEIN TRADE“, Kill-Switch in der UI.
+
+Nicht geprüft: Vorwärts-Paper-Ergebnisse (zu früh), PROVISIONAL-Übergang, Drift.

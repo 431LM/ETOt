@@ -1,0 +1,76 @@
+{
+  "version": 1,
+  "updated": "2026-11-30",
+  "note": "Research-Katalog. Evidenzklassen: A unabhängig verifizierte Live-Performance · B dokumentierte Live-Performance, nicht unabhängig verifiziert · C Forward-/Paper-Test · D Backtest · E Theorie/ungetestet. Fehlende Angaben = 'DATEN FEHLEN'. Keine Performancezahlen aus Quellen übernommen, die hier nicht geprüft werden konnten.",
+  "candidates": [
+    {
+      "id": "toi-core", "name": "TOI-Core (EMA-Stack, Marktstruktur, Score, Trigger)", "source": "Dieses Projekt (src/TOI.pine, web/toi-engine.js)", "author": "TOI-Projekt", "published": "2026-11-29",
+      "original": "Score aus 9 Faktoren (EMA-Stack, EMA200, Struktur, HTF, RSI-Regime, MACD, VWAP, Volumen, Raum bis Gegenzone) + Trigger (Pullback-Reclaim EMA20, BOS, MACD-Kreuzung); Stop hinter Swing; TP 1R/2R.",
+      "markets": "Gold (PAXG als Proxy), übertragbar", "timeframes": "1m–1W", "sessions": "Gold-Handelszeiten", "capital": "DATEN FEHLEN", "leverage": "DATEN FEHLEN",
+      "evidence": "D", "evidenceNote": "Eigene Backtests (Strategy Lab) + laufender Paper-Test seit 29.11.2026 (zu wenige Trades für eine Aussage).",
+      "drawdown": "siehe Strategy Lab", "costs": "eToro-ähnlich modelliert", "weaknesses": "Viele Faktoren → Überanpassungsrisiko; frühere Ad-hoc-Backtests waren nicht reproduzierbar dokumentiert.",
+      "reproducible": true, "automatable": true, "data": "OHLCV", "fit": "hoch (bereits implementiert)", "implemented": true
+    },
+    {
+      "id": "turtle-donchian", "name": "Turtle Trading / Donchian-Breakout", "source": "Curtis Faith, „Way of the Turtle“ (McGraw-Hill, 2007); Turtle-Regeln von Richard Dennis und William Eckhardt (1983)", "author": "Richard Dennis, William Eckhardt", "published": "1983 (Programm) / 2007 (Buch)",
+      "original": "System 1: Einstieg bei 20-Tage-Ausbruch, Ausstieg bei 10-Tage-Gegenausbruch; System 2: 55/20 Tage; Stop 2N (N = ATR 20); Pyramidisieren bis 4 Einheiten im Abstand ½N; Positionsgröße nach N (Volatilitätseinheiten); Filter: System-1-Signal überspringen, wenn letzter Ausbruch Gewinner war.",
+      "markets": "Futures (diversifiziert, inkl. Gold)", "timeframes": "Tageskerzen", "sessions": "—", "capital": "DATEN FEHLEN", "leverage": "DATEN FEHLEN",
+      "evidence": "B", "evidenceNote": "Live-Ergebnisse des Turtle-Programms wurden in Büchern berichtet, aber nicht unabhängig verifiziert; für Gold-Intraday: DATEN FEHLEN.",
+      "drawdown": "DATEN FEHLEN", "costs": "Futures-Kosten (gering)", "weaknesses": "Trendfolge mit niedriger Trefferquote; lange Seitwärtsphasen; im Original diversifiziertes Portfolio – Einzelmarkt nicht vergleichbar.",
+      "reproducible": true, "automatable": true, "data": "OHLC Tageskerzen", "fit": "mittel (Tages-/4h-Gold)", "implemented": true,
+      "deviations": "Einstieg zur Eröffnung nach dem Ausbruchs-Schlusskurs statt Stop-Order; kein Pyramidisieren; kein Filter 'letzter Ausbruch Gewinner'; N-Perioden auch auf Intraday-Kerzen."
+    },
+    {
+      "id": "rsi2-connors", "name": "RSI(2) Mean Reversion", "source": "Larry Connors & Cesar Alvarez, „Short Term Trading Strategies That Work“ (2008)", "author": "Larry Connors, Cesar Alvarez", "published": "2008",
+      "original": "Long nur über SMA200; Einstieg, wenn RSI(2) sehr niedrig schließt (Schwellen um 5–10); Ausstieg bei Schluss über SMA5; im Original ohne Stop-Loss.",
+      "markets": "US-Aktien/ETFs", "timeframes": "Tageskerzen", "sessions": "—", "capital": "DATEN FEHLEN", "leverage": "DATEN FEHLEN",
+      "evidence": "D", "evidenceNote": "Vom Autor veröffentlichte Backtests auf US-Aktien/ETFs; für Gold: DATEN FEHLEN.",
+      "drawdown": "DATEN FEHLEN", "costs": "Aktien-Kosten", "weaknesses": "Ohne Stop extreme Einzelverluste möglich; Edge auf Aktienindizes dokumentiert, nicht auf Gold.",
+      "reproducible": true, "automatable": true, "data": "OHLC", "fit": "niedrig–mittel", "implemented": true,
+      "deviations": "Katastrophen-Stop 3× ATR (Pflicht der Risk-Engine) und Zeit-Stop 10 Kerzen ergänzt; Short-Spiegelung ergänzt."
+    },
+    {
+      "id": "orb-session", "name": "Opening Range Breakout", "source": "Toby Crabel, „Day Trading with Short Term Price Patterns and Opening Range Breakout“ (1990)", "author": "Toby Crabel", "published": "1990",
+      "original": "Ausbruch aus der Eröffnungsspanne (im Buch mehrere Varianten und statistische Musterstudien; exakte Einzelregeln je Variante).",
+      "markets": "Futures (Anleihen, Indizes u. a.)", "timeframes": "Intraday", "sessions": "Börseneröffnung", "capital": "DATEN FEHLEN", "leverage": "DATEN FEHLEN",
+      "evidence": "D", "evidenceNote": "Statistische Studien im Buch; diese generische Rekonstruktion ist NICHT die Originalregel.",
+      "drawdown": "DATEN FEHLEN", "costs": "—", "weaknesses": "Gold hat keine einheitliche Eröffnung; Sessionwahl (London 07:00 / New York 13:30 UTC) ist eine Annahme.",
+      "reproducible": true, "automatable": true, "data": "Intraday-OHLC", "fit": "mittel (5m–30m Gold)", "implemented": true,
+      "deviations": "Generische Rekonstruktion: Spanne der ersten 30/60 min ab Session-Start, Einstieg nach Schluss außerhalb der Spanne, Stop an der Gegenseite, Ziel in R, Ausstieg spätestens nach 7 h."
+    },
+    {
+      "id": "turtle-soup", "name": "Turtle Soup (Liquidity Sweep / Fehlausbruch)", "source": "Linda Bradford Raschke & Laurence A. Connors, „Street Smarts“ (1995)", "author": "Linda Raschke, Larry Connors", "published": "1995",
+      "original": "Neues 20-Tage-Tief, wobei das vorherige 20-Tage-Tief mindestens 4 Tage zurückliegt; Einstieg per Buy-Stop am vorherigen Tief; Stop unter dem Tagestief; kurzfristige Haltedauer.",
+      "markets": "Futures, Aktien", "timeframes": "Tageskerzen", "sessions": "—", "capital": "DATEN FEHLEN", "leverage": "DATEN FEHLEN",
+      "evidence": "E", "evidenceNote": "Muster mit Beispielen beschrieben; keine verifizierte Performance bekannt. Entspricht algorithmisch dem 'Liquidity Sweep' aus Smart-Money-Konzepten.",
+      "drawdown": "DATEN FEHLEN", "costs": "—", "weaknesses": "Gegen den Trend; enge Stops → hohe Kostenquote auf kurzen Timeframes.",
+      "reproducible": true, "automatable": true, "data": "OHLC", "fit": "mittel", "implemented": true,
+      "deviations": "Einstieg zur Eröffnung nach Schluss zurück über dem alten Tief (statt Stop-Order); Ziel in R und Zeit-Stop."
+    },
+    {
+      "id": "ict-fvg-mss", "name": "ICT / Smart Money Concepts (Fair Value Gap, Market Structure Shift, Order Block)", "source": "Michael J. Huddleston („Inner Circle Trader“), öffentliche Videos/Mentorship", "author": "Michael J. Huddleston", "published": "DATEN FEHLEN (fortlaufend)",
+      "original": "Diskretionäre Konzepte; keine einheitlich veröffentlichten, vollständigen Regeln.",
+      "markets": "Forex, Indizes, Gold", "timeframes": "Intraday", "sessions": "'Killzones' (London/NY)", "capital": "DATEN FEHLEN", "leverage": "DATEN FEHLEN",
+      "evidence": "E", "evidenceNote": "Keine unabhängig verifizierte Performance bekannt.",
+      "drawdown": "DATEN FEHLEN", "costs": "—", "weaknesses": "Stark subjektiv; viele widersprüchliche Auslegungen.",
+      "reproducible": false, "automatable": "teilweise", "data": "OHLC", "fit": "erst nach messbarer Definition", "implemented": false,
+      "reconstructionDraft": "FVG = Lücke zwischen Hoch(i−2) und Tief(i) bei Aufwärtsbewegung (bzw. umgekehrt) ≥ 0,3 ATR; MSS = BOS gegen die vorherige Struktur (in TOI: 'Trendwechsel'); Liquidity Sweep = Turtle Soup (implementiert); Order Block = letzte Gegenkerze vor einem BOS-Impuls."
+    },
+    {
+      "id": "ts-momentum", "name": "Time-Series Momentum", "source": "Moskowitz, Ooi & Pedersen, „Time series momentum“, Journal of Financial Economics 104(2), 2012", "author": "T. Moskowitz, Y. H. Ooi, L. H. Pedersen", "published": "2012",
+      "original": "Long/Short je Markt nach Vorzeichen der eigenen Vergangenheitsrendite (z. B. 12 Monate), volatilitätsskaliert, über viele Futures.",
+      "markets": "Futures (inkl. Gold)", "timeframes": "Monat", "sessions": "—", "capital": "DATEN FEHLEN", "leverage": "volatilitätsskaliert",
+      "evidence": "D", "evidenceNote": "Akademische Backtests über Jahrzehnte und viele Märkte.",
+      "drawdown": "siehe Paper", "costs": "Futures", "weaknesses": "Monatliche Horizonte – passt nicht zu Intraday-Handel; Einzelmarkt schwächer als Portfolio.",
+      "reproducible": true, "automatable": true, "data": "lange Tageshistorie", "fit": "niedrig für TOI-Intraday; Tages-Donchian ist verwandt", "implemented": false
+    },
+    {
+      "id": "intraday-momentum", "name": "Market Intraday Momentum", "source": "Gao, Han, Li & Zhou, „Market intraday momentum“, Journal of Financial Economics 129(2), 2018", "author": "L. Gao, Y. Han, S. Z. Li, G. Zhou", "published": "2018",
+      "original": "Rendite der ersten halben Stunde sagt die Rendite der letzten halben Stunde des S&P-500-ETF voraus.",
+      "markets": "US-Aktienindex-ETF", "timeframes": "30 min", "sessions": "US-Börsenzeiten", "capital": "DATEN FEHLEN", "leverage": "DATEN FEHLEN",
+      "evidence": "D", "evidenceNote": "Akademischer Backtest.",
+      "drawdown": "DATEN FEHLEN", "costs": "—", "weaknesses": "Für Gold nicht belegt.",
+      "reproducible": true, "automatable": true, "data": "Intraday-Indexdaten", "fit": "BLOCKIERT DURCH DATEN (kein Index-Feed ohne Schlüssel)", "implemented": false
+    }
+  ]
+}

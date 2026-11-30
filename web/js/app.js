@@ -4,7 +4,21 @@
  */
 (function () {
   "use strict";
-  const LWC = window.LightweightCharts, D = window.TOIData, RD = window.TOIRadar;
+  const LWC = window.LightweightCharts, D = window.TOIData, RD = window.TOIRadar, Lab = window.TOILab, Risk = window.TOIRisk;
+  // Forschungsdaten (Registry, Lab-Ergebnisse, Katalog): eingebettet beim Build, sonst aus dem Repository
+  let RESEARCH = null;
+  try { const el = document.getElementById("toi-research"); if (el) RESEARCH = JSON.parse(el.textContent); } catch (e) { RESEARCH = null; }
+  const REPO_RAW = "https://raw.githubusercontent.com/431LM/ETOt/claude/toi-pine-script-indicator-my1f1t/";
+  async function loadResearch() {
+    if (RESEARCH) return;
+    try {
+      const [registry, results, catalog] = await Promise.all(["strategies/registry.json", "research/results.json", "research/catalog.json"].map((f) => fetch(REPO_RAW + f, { cache: "no-store" }).then((r) => r.json())));
+      RESEARCH = { registry, results, catalog };
+    } catch (e) { RESEARCH = { registry: { strategies: [] }, results: { results: [] }, catalog: { candidates: [] } }; }
+  }
+  const depOf = (id, market, tf) => { const st = RESEARCH && RESEARCH.registry.strategies.find((x) => x.id === id); return st && st.deployments ? st.deployments[`${market}|${tf}`] || null : null; };
+  const depStatus = (id, market, tf) => { const d = depOf(id, market, tf); return d ? d.status : "RESEARCH"; };
+  const stratName = (id) => { const st = RESEARCH && RESEARCH.registry.strategies.find((x) => x.id === id); return st ? st.name : id; };
   const $ = (id) => document.getElementById(id);
   const na = TOI.na;
   const MARKETS = D.MARKETS, TF_LABEL = D.TF_LABEL;
@@ -16,7 +30,7 @@
     threshold: 60, minEdge: 20, strongScore: 80, strongMinRoomR: 1.5, strongNeedHtf: true,
     tp1R: 1, tp2R: 2, tp3R: 3, tp4R: 4, projBars: 30, volValidPct: 90,
     useHtf: true, useVola: true, goldHours: true, usePatterns: false, trigRetest: false, projLive: true, patternNames: false,
-    twelveKey: "", notify: false, refs: {}, memMode: "server", sub: "rsi", panel: true,
+    twelveKey: "", notify: false, refs: {}, memMode: "server", sub: "rsi", panel: true, killSwitch: false, limits: {},
     ind: { ema9: true, ema20: true, ema50: true, ema200: true, vwap: true, vol: true, struct: true, zones: true, patterns: true, proj: true, levels: true, signals: true, trend: true },
     watch: ["GOLD", "XAUT", "BTC", "ETH"], radarTfs: [900, 3600, 14400, 86400], rCat: "alle", rSort: "beste", rMkt: "", rTf: "",
   };
@@ -306,7 +320,7 @@
   function formingBar() { const b = bars[bars.length - 1]; return b && !isClosed(b) && inView(b) ? b : null; }
 
   async function loadChart() {
-    const token = ++loadToken; clearInterval(pollTimer);
+    const token = ++loadToken; clearInterval(pollTimer); livePending = null;
     const src = srcFor(S.market);
     acct = paperStore.load(); firstPaperRender = true; loadServer(false);
     renderNote();
@@ -347,11 +361,13 @@
       histCache.set(cacheKey(), bars); conn.lastRestMs = Date.now(); conn.lastError = null;
       const lc = lastClosedView();
       if (!lastRun || (lc !== null && lc !== lastRun.rows[lastRun.rows.length - 1].time)) recompute();
-      else { const f = formingBar(); if (f) { candles.update(cbar(f)); liveProvisional(); } }
+      else { const f = formingBar(); if (f) { safeUpd(candles, cbar(f)); liveProvisional(); } }
       renderPill();
     } catch (e) { conn.lastError = String(e.message || e); logErr("Abfrage " + M().symbol, e); renderPill(); }
   }
   const cbar = (b) => ({ time: chartTime(b.time), open: b.open, high: b.high, low: b.low, close: b.close });
+  // Nach einem Markt-/TF-Wechsel kann ein Tick des alten Streams noch ausstehen → älter als die neue Serie: verwerfen statt Fehler
+  const safeUpd = (series, d) => { try { series.update(d); } catch (e) { if (!/oldest data/.test(e.message)) throw e; } };
 
   // Live-Tick: sofort zeichnen (gebündelt pro Frame), Bewertung im Hintergrund ~1×/s
   let livePending = null, liveRaf = 0, lastPaint = 0, lastLiveRun = 0;
@@ -367,8 +383,8 @@
       liveRaf = 0; const x = livePending; livePending = null; if (!x) return;
       if (performance.now() - lastPaint < 120) { livePending = livePending || x; liveRaf = requestAnimationFrame(run); return; }
       lastPaint = performance.now();
-      candles.update(cbar(x));
-      if (S.ind.vol) vol.update({ time: chartTime(x.time), value: x.volume, color: x.close >= x.open ? "rgba(31,191,143,.35)" : "rgba(240,88,92,.35)" });
+      safeUpd(candles, cbar(x));
+      if (S.ind.vol) safeUpd(vol, { time: chartTime(x.time), value: x.volume, color: x.close >= x.open ? "rgba(31,191,143,.35)" : "rgba(240,88,92,.35)" });
       if (projCache && formingBar() && projCache.t0 === formingBar().time) { projCache.delta = x.close - projCache.p0; overlay.proj = projCache; overlay.update(); }
       flash($("sPx"), x.close);
     };
@@ -632,6 +648,9 @@
     // Einstieg zum aktuellen Kurs; Stop/Ziele bleiben die analysierten Level
     const s = { dir: d, entry: price, sl: lv.sl, tp1: lv.tp1, tp2: lv.tp2, tp3: lv.tp3, tp4: lv.tp4, score: d === 1 ? lastRun.rows[lastRun.rows.length - 1].scoreL : lastRun.rows[lastRun.rows.length - 1].scoreS, setup: "Manuell", grade: "MANUELL" };
     const t = formingBar() ? formingBar().time : nowS();
+    const c = costFor(S.market), ds = dsChart();
+    const rc = Risk.evaluate({ dir: d, entry: price, sl: lv.sl, targets: [lv.tp1, lv.tp2, lv.tp3, lv.tp4], spread: c.spread, slippage: c.slippage, commissionPct: c.commissionPct, time: nowS(), dataStatus: ds.status }, riskAcct(a), S.limits);
+    if (!rc.ok) { riskLog.unshift({ t: nowS(), acct: `${S.market} ${TF_LABEL[S.tf]} (manuell)`, reasons: rc.reasons }); toast("Risk-Engine lehnt ab: " + rc.reasons[0]); return; }
     const res = TOI.paperOpenManual(a, s, t, EURUSD);
     if (!res.ok) { toast("Paper-Trade nicht möglich: " + res.reason); return; }
     paperStore.save(a); S.memMode = "local"; save(); renderPaper();
@@ -672,11 +691,20 @@
     if (src.id === "sim") return { status: "none", label: "Simulation", ageS: null };
     return D.freshness({ now: Date.now(), lastTickMs: conn.lastTickMs, lastRestMs: conn.lastRestMs, marketOpen: !m.goldHours || TOI.goldOpen(nowS()) });
   }
+  /** Verbindlicher Datenstatus LIVE/DELAYED/STALE/OFFLINE/INVALID/RECOVERING des Charts. Simulation ist immer INVALID. */
+  function dsChart() {
+    const m = M(), src = srcFor(S.market);
+    if (src.id === "sim") return { status: "INVALID", reasons: ["Simulation – keine Marktdaten"], ageS: null, marketClosed: false };
+    return D.dataStatus({ now: Date.now(), lastTickMs: conn.lastTickMs, lastRestMs: conn.lastRestMs, validation: valid, streamState: src.id === "binance" ? conn.state : "open",
+      online: navigator.onLine, lastError: conn.lastError, marketOpen: !m.goldHours || TOI.goldOpen(nowS()) });
+  }
+  const DS_DOT = { LIVE: "live", DELAYED: "delayed", STALE: "stale", OFFLINE: "err", INVALID: "err", RECOVERING: "delayed" };
   function renderPill(override) {
-    const f = fresh(), src = srcFor(S.market);
-    $("dataDot").className = "dot " + (src.id === "sim" ? "err" : f.status);
-    const st = src.id === "binance" ? (conn.state === "open" ? "Stream" : conn.state === "reconnecting" || conn.state === "connecting" ? "verbinde …" : "REST") : src.id === "twelve" ? "REST 2 min" : "SIM";
-    $("dataTxt").textContent = override || `${f.label}${f.ageS !== null && f.status !== "live" ? " · " + ago(f.ageS) : ""} · ${st}`;
+    const ds = dsChart(), src = srcFor(S.market);
+    $("dataDot").className = "dot " + (ds.marketClosed ? "closed" : DS_DOT[ds.status]);
+    const st = src.id === "binance" ? (conn.state === "open" ? "Stream" : conn.state === "reconnecting" || conn.state === "connecting" ? "verbinde" : "REST") : src.id === "twelve" ? "REST 2 min" : "SIM";
+    $("dataTxt").textContent = override || `${ds.status}${ds.marketClosed ? " · Markt zu" : ""}${ds.ageS !== null && ds.status !== "LIVE" ? " · " + ago(ds.ageS) : ""} · ${st}`;
+    $("dataPill").title = ds.reasons.join(" · ") || "Daten aktuell";
   }
 
   // ═══════════════ Countdown ═══════════════
@@ -705,8 +733,8 @@
         try {
           const src = D.binance(m);
           let changed = false;
-          if (!it || !it.bars) { it = { bars: await src.history(tf) }; radar.items.set(key, it); changed = true; }
-          else if (nowS() >= (it.lastClosed || 0) + 2 * tf - 5) { const f = await src.latest(tf); for (const b of f) { const i = it.bars.length - 1; if (it.bars[i].time === b.time) it.bars[i] = b; else if (b.time > it.bars[i].time) it.bars.push(b); } changed = true; }
+          if (!it || !it.bars) { it = { bars: await src.history(tf), restMs: Date.now() }; radar.items.set(key, it); changed = true; }
+          else if (nowS() >= (it.lastClosed || 0) + 2 * tf - 5) { const f = await src.latest(tf); for (const b of f) { const i = it.bars.length - 1; if (it.bars[i].time === b.time) it.bars[i] = b; else if (b.time > it.bars[i].time) it.bars.push(b); } it.restMs = Date.now(); changed = true; }
           if (changed || it.paramsSig !== JSON.stringify(paramsFor(tf, m))) {
             const closed = it.bars.filter((b) => b.time + tf <= nowS() && (!isGoldView(m) || TOI.sessionBar(b.time, tf)));
             const lc = closed.length ? closed[closed.length - 1].time : 0;
@@ -720,7 +748,31 @@
             const t = tickers[m.binance];
             it.entry = RD.buildEntry({ market: m, tf, tfLabel: TF_LABEL[tf], last: it.last, signals: it.signals, closedBars: it.closed, livePrice: t ? t.last : NaN, now: nowS(), params: paramsFor(tf, m), activeBars: Math.min(paramsFor(tf, m).evalBars, 30) });
             it.entry.updated = it.updated;
-            if (it.entry.status === "NEU" && radar.notified.get(key) !== it.entry.signalTime) {
+            // Datenstatus dieser Kombination (REST-Abruf + Live-Ticker) und Governance
+            if (!it.valid || it.validFor !== it.lastClosed) { it.valid = D.validateBars(it.closed.slice(-1000), tf, isGoldView(m) ? (tt, f) => TOI.sessionBar(tt, f) : null); it.validFor = it.lastClosed; }
+            const dsR = D.dataStatus({ now: Date.now(), lastRestMs: it.restMs, lastTickMs: t ? t.ms : 0, validation: it.valid, streamState: "open", online: navigator.onLine, marketOpen: !m.goldHours || TOI.goldOpen(nowS()) });
+            const gate = D.signalsAllowed(dsR, tf);
+            const lastS = it.signals && it.signals.length ? it.signals[it.signals.length - 1] : null;
+            const trk = lastS ? RD.trackSignal(lastS, it.closed.filter((b) => b.time > lastS.time)) : null;
+            it.entry = RD.govern(it.entry, { strategyId: "toi-core", strategyVersion: "1.5", strategyStatus: depStatus("toi-core", m.id, tf), data: gate, lastSignal: trk });
+            it.entry.dataStatus = dsR.status; it.entry.strategyName = stratName("toi-core");
+            // Weitere Strategien mit gültigem Einsatz (PAPER_TEST/PROVISIONAL) auf diesem Markt/TF
+            it.extra = [];
+            for (const st of (RESEARCH ? RESEARCH.registry.strategies : [])) {
+              if (st.id === "toi-core" || !Lab.STRATEGIES[st.id] || !RD.TRADABLE.includes(depStatus(st.id, m.id, tf))) continue;
+              const COST = m.binance === "BTCUSDT" || m.binance === "ETHUSDT" ? { commissionPct: 1, slipPct: 0.02 } : { spread: 0.45, slippage: 0.1 };
+              const bt = Lab.backtest(Lab.STRATEGIES[st.id], it.closed.slice(-900), {}, { tf, goldHours: m.goldHours }, COST);
+              const px0 = t && t.last ? t.last : it.closed[it.closed.length - 1].close;
+              let e2 = { key: `${m.id}|${tf}|${st.id}`, market: m.id, marketName: m.name, symbol: m.symbol, tf, tfLabel: TF_LABEL[tf], status: "WAIT", dir: 1, grade: "WAIT", score: NaN, scoreOpp: NaN, price: px0, setup: [st.name], trend: { struct: it.last.structState, htf: it.last.htfActive ? it.last.htfDir : null }, why: "kein Signal der Strategie", trigger: "—", updated: it.updated, hypothetical: true };
+              const o = bt.lastOrder, op = bt.openPos;
+              if (o && o.side === "entry") { const R = Math.abs(px0 - o.stop); Object.assign(e2, { status: "NEU", dir: o.dir, grade: o.dir === 1 ? "BUY" : "SELL", entry: px0, entryLo: px0, entryHi: px0, sl: o.stop, tp1: o.targets[0] ? px0 + o.dir * o.targets[0].r * R : NaN, riskAbs: R, riskPct: R / px0 * 100, roomR: NaN, trigger: o.tag, why: o.tag, hypothetical: false }); }
+              else if (op) { Object.assign(e2, { status: "AKTIV", dir: op.dir, grade: op.dir === 1 ? "BUY" : "SELL", entry: op.entry, entryLo: op.entry, entryHi: op.entry, sl: op.sl, tp1: op.targets[0] ?? NaN, riskAbs: op.risk, riskPct: op.risk / op.entry * 100, roomR: NaN, trigger: op.tag + " seit " + fmtT(op.entryTime), why: "Position der Strategie offen (Ausstieg nach Strategieregel)", hypothetical: false, signalTime: op.entryTime }); }
+              else { e2.entry = NaN; e2.sl = NaN; e2.riskPct = NaN; e2.roomR = NaN; }
+              e2 = RD.govern(e2, { strategyId: st.id, strategyVersion: st.version, strategyStatus: depStatus(st.id, m.id, tf), data: gate });
+              e2.dataStatus = dsR.status; e2.strategyName = st.name;
+              it.extra.push(e2);
+            }
+            if (it.entry.gov === "TRIGGERED" && radar.notified.get(key) !== it.entry.signalTime) {
               if (radar.notified.has(key)) notify(`Radar: ${m.name} ${TF_LABEL[tf]} – ${it.entry.grade} · Score ${Math.round(it.entry.score)}`, it.entry.dir === 1 ? 880 : 440);
               radar.notified.set(key, it.entry.signalTime);
             } else if (!radar.notified.has(key)) radar.notified.set(key, it.entry.signalTime);
@@ -733,28 +785,33 @@
     for (const key of [...radar.items.keys()]) if (!combos.some(([m, tf]) => `${m.id}|${tf}` === key)) radar.items.delete(key);
     renderRadar(); renderDash();
   }
-  const radarEntries = () => [...radar.items.values()].map((i) => i.entry).filter(Boolean);
+  const radarEntries = () => [...radar.items.values()].flatMap((i) => [i.entry].concat(i.extra || [])).filter(Boolean);
+  const govSort = (a, b) => (b.tradable - a.tradable) || a.govRank - b.govRank || (b.score || 0) - (a.score || 0);
   const CATS = [["alle", "Alle"], ["signale", "Aktive Signale"], ["long", "Long"], ["short", "Short"], ["momentum", "Momentum"], ["breakout", "Breakout/Retest"], ["pullback", "Pullback"], ["trendwechsel", "Trendwechsel"], ["wait", "WAIT"]];
   function radarRow(e, compact) {
     const tr = (x) => (x === 1 ? '<span class="ok">↑</span>' : x === -1 ? '<span class="no">↓</span>' : "–");
     const age = e.updated ? ago((Date.now() - e.updated) / 1000) : "—";
-    if (compact) return `<tr class="click" data-k="${e.key}"><td class="l"><b>${esc(e.marketName)}</b></td><td class="l">${e.tfLabel}</td><td class="l"><span class="tag st-${e.status}">${e.status}</span></td><td class="l">${gradeTag(e.grade)}</td><td>${Math.round(e.score)}</td><td>${px(e.entry)}</td><td class="opt no">${px(e.sl)}</td><td class="opt">${Number.isFinite(e.roomR) ? e.roomR.toFixed(1) + " R" : "frei"}</td></tr>`;
-    return `<tr class="click" data-k="${e.key}"><td class="l"><b>${esc(e.marketName)}</b> <span class="mu">${esc(e.symbol)}</span></td><td class="l">${e.tfLabel}</td><td class="l"><span class="tag st-${e.status}">${e.status}</span>${e.tpHit ? ` <span class="ok">TP${e.tpHit}</span>` : ""}</td><td class="l">${gradeTag(e.grade)}</td>` +
-      `<td><b>${Math.round(e.score)}</b> <span class="mu">/${Math.round(e.scoreOpp)}</span></td><td>${px(e.price)}</td><td>${px(e.entryLo)}–${px(e.entryHi)}</td><td class="no">${px(e.sl)}</td><td class="opt">${px(e.tp1)} · ${px(e.tp2)}<br><span class="mu">${px(e.tp3)} · ${px(e.tp4)}</span></td>` +
+    const gtag = `<span class="tag st-${e.gov || e.status}" title="${esc((e.blocks || []).join(" · "))}">${e.gov || e.status}</span>`;
+    const sc = Number.isFinite(e.score) ? Math.round(e.score) : "—";
+    if (compact) return `<tr class="click" data-k="${e.key}"><td class="l"><b>${esc(e.marketName)}</b></td><td class="l">${e.tfLabel}</td><td class="l">${gtag}</td><td class="l">${gradeTag(e.grade)}</td><td>${sc}</td><td>${px(e.entry)}</td><td class="opt no">${px(e.sl)}</td><td class="opt">${Number.isFinite(e.roomR) ? e.roomR.toFixed(1) + " R" : "frei"}</td></tr>`;
+    return `<tr class="click" data-k="${e.key}"><td class="l"><b>${esc(e.marketName)}</b> <span class="mu">${esc(e.symbol)}</span></td><td class="l">${e.tfLabel}</td><td class="l">${gtag}${e.tpHit ? ` <span class="ok">TP${e.tpHit}</span>` : ""}${e.blocks && e.blocks.length ? `<br><span class="mu" style="font-size:11px">${esc(/nicht validiert/.test(e.blocks[0]) ? "nicht validiert" : e.blocks[0].slice(0, 28))}</span>` : ""}</td>` +
+      `<td class="l">${esc(e.strategyName || "")}<br><span class="lc lc-${e.strategyStatus}">${e.strategyStatus || ""}</span> <span class="mu">${e.dataStatus || ""}</span></td><td class="l">${gradeTag(e.grade)}</td>` +
+      `<td><b>${sc}</b> <span class="mu">${Number.isFinite(e.scoreOpp) ? "/" + Math.round(e.scoreOpp) : ""}</span></td><td>${px(e.price)}</td><td>${px(e.entryLo)}–${px(e.entryHi)}</td><td class="no">${px(e.sl)}</td><td class="opt">${px(e.tp1)} · ${px(e.tp2)}<br><span class="mu">${px(e.tp3)} · ${px(e.tp4)}</span></td>` +
       `<td>${pct(e.riskPct, 2).replace("+", "")}</td><td class="opt">${Number.isFinite(e.roomR) ? e.roomR.toFixed(1) + " R" : "frei"}</td><td class="l opt">Str ${tr(e.trend.struct)} · HTF ${e.trend.htf === null ? "n. v." : tr(e.trend.htf)}</td>` +
       `<td class="l opt">${esc(e.setup.join(", "))}<br><span class="mu">${esc(e.status === "NEU" || e.status === "AKTIV" || e.status === "SETUP" ? e.trigger : e.why)}</span></td><td class="opt mu">${age}</td></tr>`;
   }
   function renderRadar() {
     const all = radarEntries();
-    const list = RD.rankEntries(RD.filterEntries(all, S.rCat, { market: S.rMkt || null, tf: S.rTf ? +S.rTf : null }), S.rSort);
-    $("rBody").innerHTML = list.length ? list.map((e) => radarRow(e)).join("") : `<tr><td class="l" colspan="14">${radar.busy ? "Radar lädt …" : "Keine Einträge in dieser Kategorie."}</td></tr>`;
-    const active = all.filter((e) => e.status === "NEU" || e.status === "AKTIV").length;
+    const filtered = RD.filterEntries(all, S.rCat === "signale" ? "alle" : S.rCat, { market: S.rMkt || null, tf: S.rTf ? +S.rTf : null }).filter((e) => S.rCat !== "signale" || ["TRIGGERED", "ACTIVE"].includes(e.observedStatus));
+    const list = S.rSort === "beste" ? filtered.slice().sort(govSort) : RD.rankEntries(filtered, S.rSort);
+    $("rBody").innerHTML = list.length ? list.map((e) => radarRow(e)).join("") : `<tr><td class="l" colspan="15">${radar.busy ? "Radar lädt …" : "Keine Einträge in dieser Kategorie."}</td></tr>`;
+    const active = all.filter((e) => e.tradable).length;
     $("radarBadge").hidden = !active; $("radarBadge").textContent = active;
     const errs = [...radar.items.values()].filter((i) => i.error).length;
     $("rInfo").textContent = `${all.length} von ${radarCombos().length} Märkten/Timeframes geladen` + (errs ? ` · ${errs} mit Fehler` : "") + " · Aktualisierung je Kerzenschluss";
   }
   function openEntry(key) {
-    const [mid, tf] = key.split("|");
+    const [mid, tf] = key.split("|"); // Strategie-Einträge haben einen dritten Teil – Chart zeigt Markt + TF
     const changed = S.market !== mid || S.tf !== +tf;
     S.market = mid; S.tf = +tf; save(); renderMarkets(); renderTfSeg(); go("chart");
     if (changed) { setupStream(); loadChart(); }
@@ -765,17 +822,27 @@
   // ═══════════════ Übersicht ═══════════════
   function renderDash() {
     if (curView !== "dash") return;
-    const ranked = RD.rankEntries(radarEntries(), "beste");
-    const top = ranked[0];
+    const all = radarEntries(), ranked = all.slice().sort(govSort), dec = RD.decision(all);
+    const top = dec.trade ? dec.best : null;
+    if (!dec.trade && all.length) {
+      const obs = all.filter((e) => !e.tradable && e.observedStatus && e.observedStatus !== "WAIT").sort((a, b) => a.statusRank - b.statusRank || b.score - a.score)[0];
+      const papers = RESEARCH ? RESEARCH.registry.strategies.flatMap((st) => Object.entries(st.deployments || {}).filter(([, d]) => RD.TRADABLE.includes(d.status)).map(([k, d]) => { const [mk, tf] = k.split("|"); return `${st.name} · ${mk} ${TF_LABEL[tf]} → ${d.status}`; })) : [];
+      $("dHero").innerHTML = `<h3>Entscheidung <a data-go="strat">Strategien →</a></h3><div class="notrade">KEIN TRADE</div>` +
+        `<div class="hint" style="margin:6px 0">Kein Kandidat erfüllt gleichzeitig: validierte Strategie · ausreichende Datenqualität · Risk-Engine. Das ist das gewollte Ergebnis, wenn die Evidenz fehlt.</div>` +
+        `<ul>${dec.reasons.map((x) => `<li class="mu">${esc(x)}</li>`).join("")}</ul>` +
+        (papers.length ? `<div class="hint">Im Paper-Test: ${papers.map(esc).join(" · ")}</div>` : "") +
+        dec.running.map((e) => `<div class="hint" style="margin-top:6px">Laufend: <b>${esc(e.strategyName)}</b> · ${esc(e.marketName)} ${e.tfLabel} · ${e.dir === 1 ? "Long" : "Short"} seit ${e.signalTime ? fmtT(e.signalTime) : "—"} @ ${px(e.entry)} · Stop ${px(e.sl)} · Ausstieg nach Strategieregel</div>`).join("") +
+        (obs ? `<div class="warnbox" style="margin-top:8px">Beobachtet (blockiert, nur Information): ${esc(obs.marketName)} ${obs.tfLabel} · ${esc(obs.grade)} · Score ${Number.isFinite(obs.score) ? Math.round(obs.score) : "—"} – ${esc((obs.blocks || [])[0] || "")}</div>` : "");
+    }
     if (top) {
       const it = radar.items.get(top.key), ex = it && it.last ? TOI.explain(it.last, top.dir, paramsFor(top.tf, MARKETS[top.market])) : null;
       const lvl = (k, v, cls) => `<div class="lv ${cls}"><div class="k">${k}</div><div class="v">${px(v)}</div></div>`;
-      const intro = top.statusRank <= 2 ? "" : '<div class="warnbox" style="margin-bottom:8px">Aktuell kein bestätigtes Signal im Radar – angezeigt wird die stärkste Lage. Level sind hypothetisch.</div>';
-      $("dHero").innerHTML = `<h3>Stärkstes Setup <a data-go="radar">Radar öffnen →</a></h3>${intro}<div class="heroGrade"><span class="big">${esc(top.marketName)} · ${top.tfLabel}</span>${gradeTag(top.grade)}<span class="tag st-${top.status}">${top.status}</span><span class="mu">Score <b>${Math.round(top.score)}</b>/100 · ${esc(top.setup.join(", "))}</span></div>` +
+      const intro = `<div class="hint" style="margin-bottom:6px">Paper-Kandidat · Strategie ${esc(top.strategyName || top.strategyId)} (${top.strategyStatus}) · Daten ${top.dataStatus || "—"} · nur Paper, keine Echtgeldfreigabe</div>`;
+      $("dHero").innerHTML = `<h3>Paper-Kandidat <a data-go="radar">Radar öffnen →</a></h3>${intro}<div class="heroGrade"><span class="big">${esc(top.marketName)} · ${top.tfLabel}</span>${gradeTag(top.grade)}<span class="tag st-${top.status}">${top.status}</span><span class="mu">${Number.isFinite(top.score) ? `Score <b>${Math.round(top.score)}</b>/100 · ` : ""}${esc(top.setup.join(", "))}</span></div>` +
         `<div class="lvls">${lvl("Kurs", top.price, "")}${lvl("Entry", top.entry, "en")}${lvl("Stop", top.sl, "sl")}${lvl("TP1", top.tp1, "tp")}${lvl("TP2", top.tp2, "tp")}${lvl("TP3", top.tp3, "tp")}${lvl("TP4", top.tp4, "tp")}<div class="lv"><div class="k">Risiko</div><div class="v">${pct(top.riskPct).replace("+", "")}</div></div></div>` +
         (ex ? `<div class="reasons"><div><h4>Dafür</h4><ul>${ex.pro.slice(0, 5).map((x) => `<li>${esc(x)}</li>`).join("") || "<li>—</li>"}</ul></div><div><h4>Dagegen / Risiken</h4><ul>${ex.contra.concat(ex.risks).slice(0, 5).map((x) => `<li>${esc(x)}</li>`).join("") || "<li>—</li>"}</ul></div></div><div class="hint" style="margin-top:6px">${esc(ex.invalidation)}</div>` : "") +
         `<div class="btnrow"><button class="btn pri" data-open="${top.key}">Im Chart analysieren</button></div>`;
-    } else $("dHero").innerHTML = `<h3>Stärkstes Setup</h3><div class="hint">${radar.busy ? "Radar lädt …" : "Noch keine Radar-Daten."}</div>`;
+    } else if (!all.length) $("dHero").innerHTML = `<h3>Entscheidung</h3><div class="hint">${radar.busy ? "Radar lädt …" : "Noch keine Radar-Daten."}</div>`;
     $("dTop").innerHTML = ranked.slice(0, 7).map((e) => radarRow(e, true)).join("") || '<tr><td class="l" colspan="8">Lade …</td></tr>';
     const r = lastRun && lastRun.rows[lastRun.rows.length - 1];
     $("dNow").innerHTML = `<h3>Aktueller Chart · ${esc(M().name)} ${TF_LABEL[S.tf]} <a data-go="chart">Chart öffnen →</a></h3>` + (r ? `<div class="heroGrade"><span class="big num">${px(bars.length ? bars[bars.length - 1].close : r.close)}</span>${gradeTag(r.grade)}</div><div class="mu">${esc(r.why)}</div>` +
@@ -783,8 +850,8 @@
       `<dl class="kv" style="margin-top:8px"><dt>Struktur / HTF</dt><dd>${r.structState === 1 ? '<span class="ok">↑</span>' : r.structState === -1 ? '<span class="no">↓</span>' : "–"} / ${r.htfActive ? (r.htfDir === 1 ? '<span class="ok">↑</span>' : r.htfDir === -1 ? '<span class="no">↓</span>' : "–") : "n. v."}</dd><dt>RSI · ATR</dt><dd>${na(r.rsi) ? "—" : r.rsi.toFixed(0)} · ${px(r.atr)}</dd><dt>Letzte Kerze</dt><dd>${fmtT(r.time)}</dd></dl>` : '<div class="hint">Lade …</div>');
     const ov = serverOverview;
     $("dAcc").innerHTML = `<h3>24/7-Demo-Konten (Gold) <a data-go="konto">Konto →</a></h3>` + (ov ? `<div class="tw"><table><thead><tr><th class="l">TF</th><th>Konto</th><th>G/V</th><th>Trades</th><th>W/L</th><th>offen</th></tr></thead><tbody>${ov.accounts.map((a) => `<tr><td class="l"><b>${a.label}</b></td><td>${eur(a.balance)}</td><td class="${col(a.pnl)}">${eur(a.pnl, true)}</td><td>${a.trades}</td><td><span class="ok">${a.wins}</span>/<span class="no">${a.losses}</span></td><td>${a.open}</td></tr>`).join("")}</tbody></table></div><div class="hint" style="margin-top:6px">Letzter Server-Lauf vor ${ago(nowS() - ov.updatedAt)}.</div>` : `<div class="hint">${serverErr || "Lade …"}</div>`);
-    const f = fresh(), cross = crossCheck();
-    $("dDq").innerHTML = `<h3>Datenlage <a data-go="data">Details →</a></h3><div class="tiles"><div class="tile"><div class="k">Status</div><div class="v"><span class="dot ${f.status}" style="display:inline-block"></span> ${esc(f.label)}</div></div><div class="tile"><div class="k">Quelle</div><div class="v" style="font-size:13px">${esc(srcFor(S.market).label)}</div></div><div class="tile"><div class="k">Verbindung</div><div class="v" style="font-size:14px">${esc(conn.state)}</div></div><div class="tile"><div class="k">Fehlende Kerzen</div><div class="v">${valid ? valid.missing : "—"}</div></div><div class="tile"><div class="k">PAXG ↔ XAUT</div><div class="v">${cross ? pct(cross.pct, 3) : "—"}</div></div><div class="tile"><div class="k">eToro-Abgleich</div><div class="v" style="font-size:13px">${ref() ? `${ref().offset >= 0 ? "+" : ""}${px(ref().offset)} · vor ${ago(nowS() - Math.floor(ref().at / 1000))}` : "nicht gesetzt"}</div></div></div>`;
+    const ds = dsChart(), cross = crossCheck();
+    $("dDq").innerHTML = `<h3>Datenlage <a data-go="data">Details →</a></h3><div class="tiles"><div class="tile"><div class="k">Datenstatus</div><div class="v"><span class="dot ${DS_DOT[ds.status]}" style="display:inline-block"></span> ${ds.status}</div></div><div class="tile"><div class="k">Quelle</div><div class="v" style="font-size:13px">${esc(srcFor(S.market).label)}</div></div><div class="tile"><div class="k">Verbindung</div><div class="v" style="font-size:14px">${esc(conn.state)}</div></div><div class="tile"><div class="k">Fehlende Kerzen</div><div class="v">${valid ? valid.missing : "—"}</div></div><div class="tile"><div class="k">PAXG ↔ XAUT</div><div class="v">${cross ? pct(cross.pct, 3) : "—"}</div></div><div class="tile"><div class="k">eToro-Abgleich</div><div class="v" style="font-size:13px">${ref() ? `${ref().offset >= 0 ? "+" : ""}${px(ref().offset)} · vor ${ago(nowS() - Math.floor(ref().at / 1000))}` : "nicht gesetzt"}</div></div></div>`;
   }
   document.addEventListener("click", (e) => {
     const g = e.target.closest("[data-go]"); if (g) { e.preventDefault(); go(g.dataset.go); }
@@ -811,11 +878,26 @@
   let acct = null, firstPaperRender = true;
   let paperCfg = Object.assign({}, TOI.PAPER_DEFAULTS, { slippage: 0.1 }, store.get("toi.paperCfg", {}) || {});
   const paperAcctLocal = () => (acct && acct.tf === S.tf && (acct.market || "GOLD") === S.market ? acct : null);
+  const APP_START = nowS(); // Signale, die vor dem Öffnen der App entstanden, werden nicht nachträglich gefüllt
+  const riskLog = [];
+  function costFor(market) { const m = D.MARKETS[market] || M(); return m.binance === "BTCUSDT" || m.binance === "ETHUSDT" ? { spread: 0, slippage: 0, commissionPct: 1 } : { spread: paperCfg.spread, slippage: paperCfg.slippage, commissionPct: paperCfg.commissionPct || 0 }; }
+  function riskAcct(a) { return { balance: a.balance, peak: Math.max(a.cfg.startBalance || a.balance, ...a.closed.map((t) => t.balanceAfter || 0), a.balance), open: a.open, closed: a.closed, killSwitch: S.killSwitch, eurusd: EURUSD }; }
+  function riskCheckFor(a, ds) {
+    return (sig, acc, b) => {
+      const c = costFor(acc.market || S.market);
+      const rc = Risk.evaluate({ dir: sig.dir, entry: sig.entry, sl: sig.sl, targets: [sig.tp1, sig.tp2, sig.tp3, sig.tp4], spread: c.spread, slippage: c.slippage, commissionPct: c.commissionPct, time: b.time, dataStatus: ds }, riskAcct(acc), S.limits);
+      const dep = depStatus("toi-core", acc.market || S.market, acc.tf);
+      if (!RD.TRADABLE.includes(dep)) { rc.ok = false; rc.reasons.unshift(`Strategie toi-core ${dep} – nicht validiert`); }
+      if (!rc.ok) { riskLog.unshift({ t: b.time, acct: `${acc.market || "GOLD"} ${TF_LABEL[acc.tf]}`, reasons: rc.reasons }); riskLog.length = Math.min(riskLog.length, 60); }
+      if (rc.sizing && rc.sizing.drawdownPct >= Risk.LIMITS.maxDrawdownPct && !S.killSwitch) { S.killSwitch = true; save(); toast("Kill-Switch ausgelöst: Drawdown-Limit erreicht"); }
+      return rc;
+    };
+  }
   function paperStep(closed, p) {
     const a = paperAcctLocal();
     if (a) {
       const before = a.closed.length, openIds = new Set(a.open.map((x) => x.id));
-      TOI.paperUpdate(a, closed, lastRun.signals, { tfSec: S.tf, evalBars: p.evalBars, eurusd: EURUSD });
+      TOI.paperUpdate(a, closed, lastRun.signals, { tfSec: S.tf, evalBars: p.evalBars, eurusd: EURUSD, openAfter: Math.max(APP_START, a.createdAt || 0), riskCheck: riskCheckFor(a, dsChart().status) });
       paperStore.save(a);
       if (!firstPaperRender) {
         for (const t of a.closed.slice(before)) toast(`Browser-Konto: ${t.dir === 1 ? "Long" : "Short"} geschlossen (${t.reason}) ${eur(t.pnlEur, true)} · Konto ${eur(t.balanceAfter)}`);
@@ -995,6 +1077,70 @@
   $("refClr").addEventListener("click", () => { delete S.refs[S.market]; save(); renderData(); renderSide(); });
   $("dataPill").addEventListener("click", () => go("data"));
 
+  // ═══════════════ Strategien (Registry · Lab · Paper · Katalog) ═══════════════
+  const f2 = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d) : "—");
+  const lcTag = (st) => `<span class="lc lc-${st}">${st}</span>`;
+  let labSel = null;
+  async function renderStrat() {
+    await loadResearch();
+    const reg = RESEARCH.registry, res = RESEARCH.results.results || [];
+    $("regInfo").textContent = reg.updated ? "Stand " + new Date(reg.updated).toLocaleString("de-DE") : "";
+    $("regBody").innerHTML = reg.strategies.map((st) => {
+      const deps = Object.entries(st.deployments || {}).map(([k, d]) => { const [mk, tf] = k.split("|"); return `<span class="nowrap">${mk} ${TF_LABEL[tf]} ${lcTag(d.status)}</span>`; }).join(" ");
+      return `<tr><td class="l"><b>${esc(st.name)}</b><br><span class="mu" style="font-size:11px;white-space:normal">${esc(st.source || "")}</span></td><td class="l">${esc(st.version || "—")}</td><td class="l">${esc(st.evidence || "—")}</td><td class="l">${lcTag(st.status)}</td><td class="l" style="white-space:normal">${deps || '<span class="mu">DATEN FEHLEN / nicht rekonstruiert</span>'}</td></tr>`;
+    }).join("");
+    $("labInfo").textContent = RESEARCH.results.generated ? `Lauf ${new Date(RESEARCH.results.generated).toLocaleString("de-DE")} · ${res.length} Kombinationen` : "noch kein Lauf";
+    $("labBody").innerHTML = res.map((x, i) => `<tr class="click" data-lab="${i}"${labSel === i ? ' style="background:rgba(61,139,253,.08)"' : ""}><td class="l">${esc(stratName(x.strategy))}</td><td class="l">${x.market}</td><td class="l">${TF_LABEL[x.tf]}</td><td>${x.oos.trades}</td><td class="${col(x.oos.expR)}">${f2(x.oos.expR, 3)}</td><td>${f2(x.oos.profitFactor)}</td><td class="${col(x.walkForward.metrics.expR)}">${f2(x.walkForward.metrics.expR, 3)}</td><td>${x.walkForward.positiveFolds}/5</td><td class="${col(x.costSensitivity[2].expR)}">${f2(x.costSensitivity[2].expR, 3)}</td><td>${x.monteCarlo ? f2(x.monteCarlo.pMeanLE0) : "—"}</td><td>${f2(x.pbo)}</td><td>${f2(x.dsr)}</td><td class="l">${x.gate.passed ? '<span class="lc lc-PAPER_TEST">bestanden</span>' : '<span class="lc lc-REJECTED">abgelehnt</span>'}</td></tr>`).join("") || '<tr><td class="l" colspan="13">DATEN FEHLEN – noch kein Lab-Lauf.</td></tr>';
+    if (labSel !== null && res[labSel]) renderLabDetail(res[labSel]);
+    const ov = serverOverview, sa = ov && ov.strategyAccounts ? ov.strategyAccounts : [];
+    $("stratPaper").innerHTML = sa.length ? `<div class="tw"><table><thead><tr><th class="l">Strategie</th><th class="l">Markt · TF</th><th class="l">Status</th><th>Konto</th><th>Trades</th><th>offen</th><th>E[R]</th><th class="l">seit</th></tr></thead><tbody>${sa.map((x) => `<tr><td class="l">${esc(stratName(x.strategy))} ${esc(x.version)}</td><td class="l">${x.market} ${x.label}</td><td class="l">${lcTag(x.status)}</td><td>${eur(x.balance)}</td><td>${x.trades}</td><td>${x.open}</td><td>${x.expR === null ? "—" : f2(x.expR, 3)}</td><td class="l">${x.startedAt ? fmtT(x.startedAt) : "—"}</td></tr>`).join("")}</tbody></table></div><div class="hint" style="margin-top:4px">Vorwärtstest ab Start ohne Rückrechnung: Einstieg erst bei einem NEUEN Signal, Ausführung zum Kurs bei Erkennung. Zu wenige Trades erlauben noch keine Aussage.</div>` : `<div class="hint">${esc(serverErr || (ov ? "Noch keine Strategie im Paper-Test auf dem Server (Runner 3.0 nötig)." : "Lade …"))}</div>`;
+    $("catalog").innerHTML = `<div class="tw"><table><thead><tr><th class="l">Kandidat</th><th class="l">Quelle</th><th class="l">Evidenz</th><th class="l">Daten</th><th class="l">Umgesetzt</th></tr></thead><tbody>${(RESEARCH.catalog.candidates || []).map((c) => `<tr><td class="l"><b>${esc(c.name)}</b></td><td class="l" style="white-space:normal;font-size:12px">${esc(c.source)}</td><td class="l" title="${esc(c.evidenceNote || "")}">${esc(c.evidence)}</td><td class="l" style="white-space:normal;font-size:12px">${esc(c.data || "")}</td><td class="l">${c.implemented ? "ja" : '<span class="mu">nein</span>'}</td></tr>`).join("")}</tbody></table></div><div class="hint" style="margin-top:4px">Evidenzklassen: A begutachtete Studie mit Replikation · B Buch/Primärquelle mit nachvollziehbaren Regeln · C Praxisquelle, Regeln teils interpretiert · D anekdotisch · E nicht überprüfbar. Fehlende Angaben stehen als „DATEN FEHLEN“.</div>`;
+  }
+  function renderLabDetail(x) {
+    const m = (o) => `${o.trades} Tr · E ${f2(o.expR, 3)} R · PF ${f2(o.profitFactor)} · Quote ${Math.round(o.winRate * 100)} % · Max DD ${f2(o.maxDDR, 1)} R`;
+    const tab = (obj) => Object.entries(obj || {}).map(([k, v]) => `<dt>${esc(k)}</dt><dd class="${col(v.expR)}">${v.trades} Tr · ${f2(v.expR, 3)} R</dd>`).join("");
+    $("labDetail").innerHTML = `<h3>${esc(stratName(x.strategy))} ${esc(x.version)} · ${x.market} ${TF_LABEL[x.tf]}</h3>` +
+      `<div class="hint">Daten: ${esc(x.dataSource)} · ${new Date(x.from * 1000).toISOString().slice(0, 10)} → ${new Date(x.to * 1000).toISOString().slice(0, 10)} · ${x.bars} Kerzen · fehlend ${x.validation.missing} · Kosten: ${esc(x.costNote)}</div>` +
+      `<dl class="kv" style="margin-top:8px"><dt>Gesamt</dt><dd>${m(x.full)}</dd><dt>In-Sample (70 %)</dt><dd>${m(x.is)}</dd><dt>Out-of-Sample (30 %)</dt><dd>${m(x.oos)}</dd>` +
+      `<dt>OOS Long / Short</dt><dd>${x.oos.longs} Tr ${f2(x.oos.expRLong, 3)} R / ${x.oos.shorts} Tr ${f2(x.oos.expRShort, 3)} R</dd>` +
+      `<dt>Kosten ×0 / ×1 / ×2</dt><dd>${x.costSensitivity.map((c) => f2(c.expR, 3)).join(" / ")} R</dd>` +
+      `<dt>Walk-Forward</dt><dd>${x.walkForward.folds.map((f) => `${f.testTrades} Tr ${f2(f.testExpR, 2)}`).join(" · ")}</dd>` +
+      (x.monteCarlo ? `<dt>Bootstrap E[R] 5–95 %</dt><dd>${f2(x.monteCarlo.expR_p05, 3)} … ${f2(x.monteCarlo.expR_p95, 3)} · Max DD p95 ${f2(x.monteCarlo.maxDD_p95, 1)} R</dd>` : "") +
+      `<dt>PBO · DSR · Varianten</dt><dd>${f2(x.pbo)} · ${f2(x.dsr)} · ${x.trials}</dd><dt>Parameterstabilität</dt><dd>${x.paramStability ? `${Math.round(x.paramStability.positiveShareIS * 100)} % von ${x.paramStability.variants} Varianten IS positiv` : "—"}</dd><dt>Zeit im Markt</dt><dd>${Math.round((x.exposure || 0) * 100)} %</dd></dl>` +
+      `<div class="xh">Regime (OOS)</div><dl class="kv">${tab(x.regime)}</dl><div class="xh">Sessions (OOS)</div><dl class="kv">${tab(x.sessions)}</dl>` +
+      `<div class="xh">Gate</div><ul class="xl">${x.gate.checks.map((c) => `<li><span class="s ${c.ok ? "ok" : "no"}">${c.ok ? "✓" : "✗"}</span><span>${esc(c.name)}: ${typeof c.value === "number" ? f2(c.value, 3) : esc(String(c.value))}</span></li>`).join("")}</ul>` +
+      `<div class="hint">Ergebnisse vergangener Daten nach Kostenannahmen – keine Prognose, keine Gewinnzusage.</div>`;
+  }
+  $("labBody").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-lab]"); if (!tr) return; labSel = +tr.dataset.lab; renderStrat(); });
+
+  // ═══════════════ Risiko ═══════════════
+  function renderRisk() {
+    const L = Object.assign({}, Risk.LIMITS, S.limits);
+    $("ksState").innerHTML = S.killSwitch ? '<span class="tag st-BLOCKED">AKTIV</span>' : '<span class="tag st-WAIT">aus</span>';
+    $("ksBtn").textContent = S.killSwitch ? "Kill-Switch lösen" : "Kill-Switch auslösen";
+    const lab = { riskPct: "Risiko je Trade %", maxRiskPct: "Max. Risiko je Trade %", dailyLossPct: "Tagesverlust-Limit %", maxDrawdownPct: "Drawdown-Limit % (Kill-Switch)", maxExposurePct: "Max. Exposure %", maxLeverage: "Max. Hebel", maxPositions: "Max. offene Positionen", maxTradesPerDay: "Max. Trades/Tag", minRR: "Min. Chance/Risiko nach Kosten", maxSpreadPct: "Max. Spread %", maxCostR: "Max. Kosten in R", cooldownMin: "Pause nach Verlust (min)", maxConsecLosses: "Verluste in Folge → Tagespause", minDataStatus: "Erlaubter Datenstatus" };
+    $("riskLimits").innerHTML = Object.entries(lab).map(([k, t]) => `<dt>${t}</dt><dd>${Array.isArray(L[k]) ? L[k].join(", ") : L[k]}</dd>`).join("");
+    const a = paperAcctLocal();
+    if (a) {
+      const ra = riskAcct(a), c = costFor(S.market);
+      const probe = Risk.evaluate({ dir: 1, entry: a.open[0] ? a.open[0].entry : (bars.length ? bars[bars.length - 1].close : 1), sl: NaN, targets: [], spread: c.spread, slippage: c.slippage, commissionPct: c.commissionPct, time: nowS(), dataStatus: dsChart().status }, ra, S.limits);
+      const sz = probe.sizing;
+      $("riskState").innerHTML = `<dt>Konto</dt><dd>${eur(a.balance)} · Höchststand ${eur(ra.peak)}</dd><dt>Drawdown</dt><dd>${f2(sz.drawdownPct, 1)} %</dd><dt>G/V heute (UTC)</dt><dd class="${col(sz.dayPnlEur)}">${eur(sz.dayPnlEur, true)}</dd><dt>Offene Positionen</dt><dd>${a.open.length}</dd><dt>Datenstatus</dt><dd>${dsChart().status}</dd>` +
+        `<dt>Sperren (unabhängig vom Signal)</dt><dd style="white-space:normal">${probe.reasons.filter((r) => !/Stop|Chance|Kosten|Spread/.test(r)).map(esc).join("<br>") || '<span class="ok">keine</span>'}</dd>`;
+    } else $("riskState").innerHTML = `<dt>Browser-Konto</dt><dd class="mu">für ${esc(M().name)} ${TF_LABEL[S.tf]} nicht angelegt</dd>`;
+    const accs = [];
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("toi.paper.") && k !== "toi.paperCfg") { const x = store.get(k, null); if (x && x.version === 1) accs.push(x); } }
+    for (const x of serverAccts.values()) accs.push(Object.assign({ market: "GOLD" }, x));
+    const pf = Risk.portfolio(accs, EURUSD);
+    $("riskPort").innerHTML = `<dt>Konten</dt><dd>${accs.length}</dd><dt>Nominal offen</dt><dd>${eur(pf.notionalEur)}</dd><dt>Offenes Risiko</dt><dd>${eur(pf.openRiskEur)}</dd>` + Object.entries(pf.byMarket).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${eur(v)}</dd>`).join("") +
+      `<dt>Hinweis</dt><dd class="mu" style="white-space:normal">PAXG und XAUT bilden denselben Basiswert (Gold) ab und zählen als korreliert. Eine Korrelationsmatrix ist noch nicht umgesetzt.</dd>`;
+    $("riskLog").innerHTML = riskLog.length ? riskLog.slice(0, 40).map((x) => `<tr><td class="l">${fmtT(x.t)}</td><td class="l">${esc(x.acct)}</td><td class="l" style="white-space:normal">${x.reasons.map(esc).join(" · ")}</td></tr>`).join("") : '<tr><td class="l" colspan="3">Keine Ablehnungen in dieser Sitzung.</td></tr>';
+  }
+  $("ksBtn").addEventListener("click", () => {
+    if (S.killSwitch && !confirm("Kill-Switch lösen? Neue Paper-Einstiege im Browser sind danach wieder möglich (nur nach Risk-Engine-Prüfung).")) return;
+    S.killSwitch = !S.killSwitch; save(); renderRisk(); toast(S.killSwitch ? "Kill-Switch aktiv – keine neuen Einstiege" : "Kill-Switch gelöst");
+  });
+
   // ═══════════════ Navigation & Bedienung ═══════════════
   let curView = S.view || "dash";
   function go(v) {
@@ -1002,6 +1148,7 @@
     document.querySelectorAll(".view").forEach((el) => el.classList.toggle("on", el.id === "v-" + v));
     document.querySelectorAll("#nav button").forEach((b) => (b.dataset.view === v ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
     if (v === "dash") renderDash(); if (v === "radar") renderRadar(); if (v === "konto") renderPaper(); if (v === "stats") renderStats(); if (v === "data") renderData();
+    if (v === "strat") renderStrat(); if (v === "risk") renderRisk();
     if (v === "chart" && lastRun) { renderSide(); requestAnimationFrame(() => requestAnimationFrame(() => { applyFit(); overlay.update(); })); }
     if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
   }
@@ -1072,11 +1219,11 @@
     get bars() { return bars; }, get lastRun() { return lastRun; }, get provisional() { return provisional; }, get worker() { return !!worker; }, get acct() { return viewAcct(); },
     get radar() { return radarEntries(); }, get conn() { return conn; }, get valid() { return valid; }, get settings() { return S; },
     simTick(dp) { const l = bars[bars.length - 1]; if (!l) return; const c = l.close + dp; onLiveBar({ time: l.time, open: l.open, high: Math.max(l.high, c), low: Math.min(l.low, c), close: c, volume: l.volume + 1 }, false); },
-    go, reload: loadChart, radarScan,
+    go, reload: loadChart, radarScan, get research() { return RESEARCH; }, get riskLog() { return riskLog; },
   };
   renderMarkets(); renderTfSeg(); renderInd(); fillRadarFilters(); updNotify();
-  const h = (location.hash || "").slice(1); go(["dash", "radar", "chart", "konto", "stats", "data"].includes(h) ? h : curView);
-  loadEurUsd(); refreshTickers(); loadChart().then(() => radarScan());
+  const h = (location.hash || "").slice(1); go(["dash", "radar", "chart", "konto", "stats", "data", "strat", "risk"].includes(h) ? h : curView);
+  loadEurUsd(); refreshTickers(); loadResearch().then(() => { loadChart().then(() => radarScan()); if (curView === "strat") renderStrat(); });
   setInterval(tick1s, 1000);
   setInterval(radarScan, 60000);
   setInterval(refreshTickers, 120000);

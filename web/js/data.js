@@ -13,9 +13,9 @@
 
   // ───────────── Märkte & Timeframes ─────────────
   const MARKETS = {
-    GOLD: { id: "GOLD", name: "Gold", symbol: "PAXG/USDT", binance: "PAXGUSDT", twelve: "XAU/USD", goldHours: true, kind: "Gold-Token",
+    GOLD: { id: "GOLD", name: "Gold (PAXG)", symbol: "PAXG/USDT", instrument: "Tokenisiertes Gold (PAX Gold) – NICHT identisch mit XAU/USD-Spot, Gold-Futures oder eToro „Gold (Non Expiry)“", binance: "PAXGUSDT", twelve: "XAU/USD", goldHours: true, kind: "Gold-Token",
       note: "PAX Gold – 1 Token = 1 Feinunze, Proxy für XAUUSD" },
-    XAUT: { id: "XAUT", name: "Gold (XAUT)", symbol: "XAUT/USDT", binance: "XAUTUSDT", twelve: null, goldHours: true, kind: "Gold-Token",
+    XAUT: { id: "XAUT", name: "Gold (XAUT)", symbol: "XAUT/USDT", instrument: "Tokenisiertes Gold (Tether Gold) – NICHT identisch mit XAU/USD-Spot", binance: "XAUTUSDT", twelve: null, goldHours: true, kind: "Gold-Token",
       note: "Tether Gold – zweiter Gold-Token, dient auch zur Gegenprüfung" },
     BTC: { id: "BTC", name: "Bitcoin", symbol: "BTC/USDT", binance: "BTCUSDT", twelve: null, goldHours: false, kind: "Krypto", note: "24/7-Markt" },
     ETH: { id: "ETH", name: "Ethereum", symbol: "ETH/USDT", binance: "ETHUSDT", twelve: null, goldHours: false, kind: "Krypto", note: "24/7-Markt" },
@@ -95,6 +95,37 @@
     if (age <= (o.liveS || 20)) return { status: "live", label: o.lastTickMs && (o.now - o.lastTickMs) / 1000 <= (o.liveS || 20) ? "live" : "aktuell (REST)", ageS: age };
     if (age <= (o.delayedS || 90)) return { status: "delayed", label: "verzögert", ageS: age };
     return { status: "stale", label: "veraltet", ageS: age };
+  }
+
+  /**
+   * Verbindlicher Datenstatus (Priorität von oben nach unten):
+   *  OFFLINE     Gerät offline oder seit > 5 min keine erfolgreiche Antwort und kein Tick
+   *  INVALID     Kerzenprüfung: ungültige OHLC, Duplikate, falsche Reihenfolge oder > 2 % fehlende Kerzen
+   *  RECOVERING  Verbindung wird gerade neu aufgebaut
+   *  STALE       letzte Daten älter als 90 s (bei offenem Markt)
+   *  DELAYED     letzte Daten 20–90 s alt
+   *  LIVE        Tick oder REST-Bestätigung < 20 s
+   * Zusätzlich: marketClosed (Gold-Handelszeiten) – dann keine Signale, Status bleibt sichtbar.
+   */
+  function dataStatus(o) {
+    const reasons = [];
+    const f = freshness({ now: o.now, lastTickMs: o.lastTickMs, lastRestMs: o.lastRestMs, marketOpen: true });
+    const v = o.validation;
+    let status;
+    if (o.online === false || (f.status === "none" && o.lastError) || (f.ageS !== null && f.ageS > 300 && o.lastError)) { status = "OFFLINE"; reasons.push(o.online === false ? "Gerät offline" : `keine Daten: ${o.lastError || "Provider antwortet nicht"}`); }
+    else if (v && (v.invalid > 0 || v.duplicates > 0 || v.outOfOrder > 0 || (v.count > 0 && v.missing / v.count > 0.02))) { status = "INVALID"; reasons.push(`Kerzenprüfung: ${v.invalid} ungültig, ${v.duplicates} doppelt, ${v.outOfOrder} ungeordnet, ${v.missing} fehlend`); }
+    else if (o.streamState === "reconnecting" || o.streamState === "connecting" || o.streamState === "stale") { status = "RECOVERING"; reasons.push("Verbindung wird neu aufgebaut"); }
+    else if (f.status === "stale" || f.status === "none") { status = "STALE"; reasons.push(f.ageS !== null ? `letzte Daten vor ${Math.round(f.ageS)} s` : "noch keine Daten"); }
+    else if (f.status === "delayed") { status = "DELAYED"; reasons.push(`letzte Daten vor ${Math.round(f.ageS)} s`); }
+    else status = "LIVE";
+    return { status, reasons, ageS: f.ageS, source: f.label, marketClosed: o.marketOpen === false };
+  }
+  /** Dürfen auf Basis dieses Status Signale entstehen? DELAYED nur ab 5-Minuten-Kerzen. */
+  function signalsAllowed(ds, tf) {
+    if (ds.marketClosed) return { ok: false, reason: "Markt geschlossen" };
+    if (ds.status === "LIVE") return { ok: true };
+    if (ds.status === "DELAYED" && tf >= 300) return { ok: true, note: "verzögerte Daten – für diesen Timeframe noch zulässig" };
+    return { ok: false, reason: `Datenstatus ${ds.status}: ${ds.reasons.join(", ")}` };
   }
 
   // ───────────── EINE WebSocket-Verbindung für alle Streams ─────────────
@@ -216,6 +247,6 @@
     };
   }
 
-  return { MARKETS, TFS, TF_LABEL, BIN_IV, TW_IV, HISTORY_BARS, fetchJSON, backoffDelay, parseKlines, validateBars, cleanBars, freshness,
+  return { MARKETS, TFS, TF_LABEL, BIN_IV, TW_IV, HISTORY_BARS, fetchJSON, backoffDelay, parseKlines, validateBars, cleanBars, freshness, dataStatus, signalsAllowed,
     StreamClient, parseStreamMsg, binance, twelve };
 });

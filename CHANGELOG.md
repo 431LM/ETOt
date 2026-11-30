@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.0.0 – 2026-11-30 (Governance)
+* **Audit** (`docs/AUDIT-3.md`): kritischer Befund behoben – 24/7-Runner und Browser füllten Signale rückwirkend zum Schlusskurs der Signalkerze. Neues Ausführungsmodell: Einstieg zum Kurs bei Erkennung, Signal- und Fill-Zeit/-Preis werden gespeichert, alte Signale EXPIRED, überholte INVALIDATED.
+* **Data Engine:** Datenstatus LIVE/DELAYED/STALE/OFFLINE/INVALID/RECOVERING; Signale nur bei LIVE (DELAYED ab 5m), nie bei geschlossenem Markt.
+* **Strategy Lab** (`web/js/lab.js`, `bot/lab-run.js`): 5 rekonstruierte Strategien, Backtest mit Kosten, IS/OOS 70/30, Walk-Forward (5 Folds), Bootstrap, Kostenstress, PBO, Deflated Sharpe, Regime-/Session-Auswertung, Trial-Log. Daten zwischengespeichert (reproduzierbar).
+* **Strategy Registry + Lebenszyklus** (`strategies/registry.json`, `docs/GOVERNANCE.md`): vorab festgelegtes Gate, keine übersprungenen Stufen. Ergebnis erster Lauf: nur Turtle/Donchian Gold 4h → PAPER_TEST; TOI-Core überall REJECTED.
+* **Risk Engine** (`web/js/risk.js`): Kill-Switch, Drawdown-/Tagesverlust-Limit, Verlustserien-Pause, Cooldown, kein Trade ohne Stop, Kosten- und R/R-Prüfung, Exposure/Hebel. Gilt für automatische und manuelle Paper-Trades (Browser) und den Runner.
+* **Selector/Radar:** Governance-Status TRIGGERED/ACTIVE/SETUP/WATCH/WAIT/BLOCKED/INVALIDATED/EXPIRED, Strategie-Spalte; Übersicht zeigt „KEIN TRADE“ mit Gründen, wenn kein validierter, frischer Kandidat existiert.
+* **Neue Ansichten:** Strategien (Registry, Lab-Ergebnisse mit Details, Vorwärts-Paper-Tests, Research-Katalog) und Risiko (Grenzen, Zustand, Portfolio, Kill-Switch, Ablehnungen).
+* **24/7-Runner 3.0:** TOI-Core-Konten nur noch bei validiertem Einsatz; Vorwärts-Paper-Konten für Strategien im PAPER_TEST.
+* Fix: Konsolenfehler „Cannot update oldest data“ nach Markt-/TF-Wechsel.
+* Tests: 87 Node-Tests, 32 Python-Tests, 24 E2E-Prüfungen.
+
 ## 2.0.0 – 2026-11-30
 * **Neue Oberfläche:** Dark-Terminal-Design mit Navigation (Übersicht, Radar, Chart, Konto, Statistik, Daten), Bottom-Navigation auf iPad hochkant/Handy, Marktleiste mit Live-Kurs, 24h-Werten, Volatilität, Marktstatus und Datenstatus.
 * **Märkte:** Gold (PAXG), Gold (XAUT), Bitcoin, Ethereum – alle aus Binance-Marktdaten.

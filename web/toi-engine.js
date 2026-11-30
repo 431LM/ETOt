@@ -572,7 +572,7 @@
     const exitPrice = pos.legs.reduce((s, l) => s + l.price * l.units, 0) / pos.units;
     const result = pnlEur > 0.005 ? "W" : pnlEur < -0.005 ? "L" : "BE";
     acct.closed.push({ id: pos.id, dir: pos.dir, time: pos.time, entry: pos.entry, sl: pos.sl, tp1: pos.tp1, tp2: pos.tp2, score: pos.score,
-      units: pos.units, exitTime: time, exitPrice, setup: pos.setup || "", grade: pos.grade || "", manual: !!pos.manual, tp3: pos.tp3, tp4: pos.tp4, reason: pos.legs.map((l) => l.reason).join(" + "), costEur: pos.costUsd / eurusd, feeEur: (pos.feeUsd || 0) / eurusd,
+      units: pos.units, exitTime: time, exitPrice, signalTime: pos.signalTime ?? pos.time, signalPrice: pos.signalPrice ?? pos.entry, fillTime: pos.fillTime ?? pos.time, setup: pos.setup || "", grade: pos.grade || "", manual: !!pos.manual, tp3: pos.tp3, tp4: pos.tp4, reason: pos.legs.map((l) => l.reason).join(" + "), costEur: pos.costUsd / eurusd, feeEur: (pos.feeUsd || 0) / eurusd,
       pnlEur, result, balanceAfter: acct.balance, riskEur: pos.riskEur });
     return true;
   }
@@ -636,6 +636,13 @@
       }
       // 2) neues Signal auf dieser (geschlossenen) Kerze
       const s = sigAt.get(b.time);
+      // Kein rückwirkender Einstieg: Signale vor openAfter (z. B. nachgeholte Kerzen) verfallen
+      if (s && opts.openAfter !== undefined && s.time + tfSec < opts.openAfter) { acct.expired = (acct.expired || 0) + 1; acct.lastBarTime = b.time; continue; }
+      // Unabhängige Risk-Engine (optional übergeben): kann jeden Einstieg ablehnen
+      if (s && !na(s.sl) && opts.riskCheck) {
+        const rc = opts.riskCheck(s, acct, b);
+        if (rc && !rc.ok) { acct.riskBlocked = (acct.riskBlocked || 0) + 1; (acct.riskLog = acct.riskLog || []).push({ t: b.time, signalTime: s.time, reasons: rc.reasons }); if (acct.riskLog.length > 200) acct.riskLog.shift(); acct.lastBarTime = b.time; continue; }
+      }
       if (s && !na(s.sl)) {
         if (acct.open.length >= cfg.maxOpen || acct.balance < cfg.minBalance) acct.skipped++;
         else {
@@ -651,6 +658,25 @@
       acct.lastBarTime = b.time;
     }
     return acct;
+  }
+
+  /**
+   * Einstieg zum Preis im Moment der ERKENNUNG (nicht rückwirkend zum Signal-Schlusskurs).
+   * fill = { time (Erkennungszeit, Sek.), price (zuletzt verfügbarer Kurs), evalFrom (erste Kerze, die gegen die Position geprüft wird) }
+   * Ergebnis: { status: "OPENED" | "EXPIRED" | "INVALIDATED" | "SKIPPED", reason }
+   */
+  function paperOpenSignal(acct, sig, fill, eurusd, maxDelaySec) {
+    const age = fill.time - sig.closeTime;
+    if (age > maxDelaySec) { acct.expired = (acct.expired || 0) + 1; return { status: "EXPIRED", reason: `Signal ${Math.round(age / 60)} min alt (max. ${Math.round(maxDelaySec / 60)} min)` }; }
+    const d = sig.dir, p = fill.price;
+    if (d === 1 ? p <= sig.sl || p >= sig.tp1 : p >= sig.sl || p <= sig.tp1) { acct.invalidated = (acct.invalidated || 0) + 1; return { status: "INVALIDATED", reason: "Kurs hat Stop oder TP1 bereits erreicht" }; }
+    if (acct.open.length >= acct.cfg.maxOpen || acct.balance < acct.cfg.minBalance) { acct.skipped++; return { status: "SKIPPED", reason: "Positionslimit/Kontostand" }; }
+    const z = paperSize(acct, p, sig.sl, eurusd > 0 ? eurusd : 1.09);
+    if (!(z.units > 0)) { acct.skipped++; return { status: "SKIPPED", reason: "Größe 0" }; }
+    const pos = newPos(acct, Object.assign({}, sig, { entry: p, time: fill.evalFrom - 1 }), z.units, z.riskEur, fill.time, false);
+    pos.signalTime = sig.time; pos.signalPrice = sig.entry; pos.fillTime = fill.time; pos.fillPrice = p;
+    acct.open.push(pos);
+    return { status: "OPENED", pos };
   }
 
   function newPos(acct, s, units, riskEur, feeT, manual) {
@@ -803,6 +829,6 @@
   }
 
   return { NA, na, DEFAULTS, profileFor, goldOpen, sessionBar, candlePatterns, rolloverUnits, BULL_PATTERNS, BEAR_PATTERNS, run, project, scenarioWeights, htfDirection, evalTrade, demoBars,
-           PAPER_DEFAULTS, paperNew, paperUpdate, paperSummary, slimResult, explain, paperSize, paperOpenManual, paperCloseManual, paperStats,
+           PAPER_DEFAULTS, paperNew, paperUpdate, paperOpenSignal, paperSummary, slimResult, explain, paperSize, paperOpenManual, paperCloseManual, paperStats,
            _internals: { sma, ema, rma, rsi, atr, linreg, pivot, vwapDaily, crossover, crossunder } };
 });
