@@ -1,0 +1,1431 @@
+{
+ "version": "1.0",
+ "generated": "2026-11-30T10:27:07.775Z",
+ "datasets": [
+  {
+   "market": "GOLD",
+   "tf": 900,
+   "bars": 13055,
+   "from": 1778031900,
+   "to": 1796030100,
+   "source": "Binance-Marktdaten PAXG/USDT 15m",
+   "k": 4,
+   "stats": {
+    "symmetrical-triangle": {
+     "detected": 214,
+     "confirmed": 214,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 42,
+     "failed": 153,
+     "timeout": 19,
+     "open": 0,
+     "retest": 108
+    },
+    "rising-wedge": {
+     "detected": 152,
+     "confirmed": 105,
+     "invalidated": 47,
+     "expired": 0,
+     "targetHit": 34,
+     "failed": 52,
+     "timeout": 19,
+     "open": 0,
+     "retest": 70
+    },
+    "falling-wedge": {
+     "detected": 108,
+     "confirmed": 87,
+     "invalidated": 21,
+     "expired": 0,
+     "targetHit": 15,
+     "failed": 66,
+     "timeout": 6,
+     "open": 0,
+     "retest": 57
+    },
+    "inverse-cup-handle": {
+     "detected": 32,
+     "confirmed": 17,
+     "invalidated": 15,
+     "expired": 0,
+     "targetHit": 7,
+     "failed": 8,
+     "timeout": 2,
+     "open": 0,
+     "retest": 14
+    },
+    "double-top": {
+     "detected": 62,
+     "confirmed": 39,
+     "invalidated": 20,
+     "expired": 3,
+     "targetHit": 24,
+     "failed": 14,
+     "timeout": 1,
+     "open": 0,
+     "retest": 28
+    },
+    "ascending-triangle": {
+     "detected": 62,
+     "confirmed": 10,
+     "invalidated": 50,
+     "expired": 2,
+     "targetHit": 6,
+     "failed": 3,
+     "timeout": 1,
+     "open": 0,
+     "retest": 8
+    },
+    "double-bottom": {
+     "detected": 55,
+     "confirmed": 28,
+     "invalidated": 23,
+     "expired": 4,
+     "targetHit": 16,
+     "failed": 10,
+     "timeout": 2,
+     "open": 0,
+     "retest": 18
+    },
+    "descending-triangle": {
+     "detected": 64,
+     "confirmed": 20,
+     "invalidated": 44,
+     "expired": 0,
+     "targetHit": 9,
+     "failed": 7,
+     "timeout": 4,
+     "open": 0,
+     "retest": 17
+    },
+    "head-shoulders": {
+     "detected": 38,
+     "confirmed": 23,
+     "invalidated": 14,
+     "expired": 1,
+     "targetHit": 12,
+     "failed": 10,
+     "timeout": 1,
+     "open": 0,
+     "retest": 14
+    },
+    "inverse-head-shoulders": {
+     "detected": 51,
+     "confirmed": 27,
+     "invalidated": 22,
+     "expired": 2,
+     "targetHit": 10,
+     "failed": 13,
+     "timeout": 4,
+     "open": 0,
+     "retest": 20
+    },
+    "cup-handle": {
+     "detected": 25,
+     "confirmed": 10,
+     "invalidated": 15,
+     "expired": 0,
+     "targetHit": 3,
+     "failed": 7,
+     "timeout": 0,
+     "open": 0,
+     "retest": 7
+    },
+    "triple-top": {
+     "detected": 10,
+     "confirmed": 8,
+     "invalidated": 2,
+     "expired": 0,
+     "targetHit": 5,
+     "failed": 3,
+     "timeout": 0,
+     "open": 0,
+     "retest": 7
+    },
+    "bear-pennant": {
+     "detected": 6,
+     "confirmed": 6,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 4,
+     "timeout": 1,
+     "open": 0,
+     "retest": 2
+    },
+    "bull-flag": {
+     "detected": 4,
+     "confirmed": 1,
+     "invalidated": 3,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 1,
+     "timeout": 0,
+     "open": 0,
+     "retest": 1
+    },
+    "rectangle": {
+     "detected": 14,
+     "confirmed": 13,
+     "invalidated": 0,
+     "expired": 1,
+     "targetHit": 9,
+     "failed": 1,
+     "timeout": 3,
+     "open": 0,
+     "retest": 6
+    },
+    "bear-flag": {
+     "detected": 5,
+     "confirmed": 2,
+     "invalidated": 3,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 2,
+     "timeout": 0,
+     "open": 0,
+     "retest": 1
+    },
+    "triple-bottom": {
+     "detected": 7,
+     "confirmed": 3,
+     "invalidated": 4,
+     "expired": 0,
+     "targetHit": 3,
+     "failed": 0,
+     "timeout": 0,
+     "open": 0,
+     "retest": 1
+    },
+    "bull-pennant": {
+     "detected": 6,
+     "confirmed": 4,
+     "invalidated": 2,
+     "expired": 0,
+     "targetHit": 2,
+     "failed": 2,
+     "timeout": 0,
+     "open": 0,
+     "retest": 3
+    }
+   },
+   "audit": {
+    "compared": 2246,
+    "deviations": 0
+   }
+  },
+  {
+   "market": "GOLD",
+   "tf": 3600,
+   "bars": 13097,
+   "from": 1724032800,
+   "to": 1796025600,
+   "source": "Binance-Marktdaten PAXG/USDT 1h",
+   "k": 4,
+   "stats": {
+    "ascending-triangle": {
+     "detected": 81,
+     "confirmed": 34,
+     "invalidated": 45,
+     "expired": 2,
+     "targetHit": 14,
+     "failed": 10,
+     "timeout": 10,
+     "open": 0,
+     "retest": 27
+    },
+    "head-shoulders": {
+     "detected": 64,
+     "confirmed": 40,
+     "invalidated": 21,
+     "expired": 3,
+     "targetHit": 21,
+     "failed": 15,
+     "timeout": 4,
+     "open": 0,
+     "retest": 28
+    },
+    "symmetrical-triangle": {
+     "detected": 231,
+     "confirmed": 231,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 42,
+     "failed": 163,
+     "timeout": 26,
+     "open": 0,
+     "retest": 122
+    },
+    "descending-triangle": {
+     "detected": 58,
+     "confirmed": 19,
+     "invalidated": 39,
+     "expired": 0,
+     "targetHit": 5,
+     "failed": 10,
+     "timeout": 4,
+     "open": 0,
+     "retest": 17
+    },
+    "falling-wedge": {
+     "detected": 137,
+     "confirmed": 102,
+     "invalidated": 35,
+     "expired": 0,
+     "targetHit": 45,
+     "failed": 34,
+     "timeout": 23,
+     "open": 0,
+     "retest": 76
+    },
+    "double-bottom": {
+     "detected": 63,
+     "confirmed": 30,
+     "invalidated": 27,
+     "expired": 6,
+     "targetHit": 16,
+     "failed": 11,
+     "timeout": 3,
+     "open": 0,
+     "retest": 22
+    },
+    "rising-wedge": {
+     "detected": 164,
+     "confirmed": 100,
+     "invalidated": 64,
+     "expired": 0,
+     "targetHit": 33,
+     "failed": 59,
+     "timeout": 7,
+     "open": 1,
+     "retest": 70
+    },
+    "cup-handle": {
+     "detected": 31,
+     "confirmed": 23,
+     "invalidated": 8,
+     "expired": 0,
+     "targetHit": 6,
+     "failed": 14,
+     "timeout": 2,
+     "open": 1,
+     "retest": 21
+    },
+    "inverse-head-shoulders": {
+     "detected": 55,
+     "confirmed": 46,
+     "invalidated": 7,
+     "expired": 2,
+     "targetHit": 19,
+     "failed": 22,
+     "timeout": 4,
+     "open": 1,
+     "retest": 34
+    },
+    "bear-flag": {
+     "detected": 8,
+     "confirmed": 4,
+     "invalidated": 2,
+     "expired": 2,
+     "targetHit": 1,
+     "failed": 1,
+     "timeout": 2,
+     "open": 0,
+     "retest": 2
+    },
+    "double-top": {
+     "detected": 69,
+     "confirmed": 33,
+     "invalidated": 28,
+     "expired": 8,
+     "targetHit": 21,
+     "failed": 9,
+     "timeout": 3,
+     "open": 0,
+     "retest": 22
+    },
+    "rectangle": {
+     "detected": 32,
+     "confirmed": 27,
+     "invalidated": 0,
+     "expired": 5,
+     "targetHit": 13,
+     "failed": 11,
+     "timeout": 3,
+     "open": 0,
+     "retest": 23
+    },
+    "triple-bottom": {
+     "detected": 14,
+     "confirmed": 5,
+     "invalidated": 5,
+     "expired": 4,
+     "targetHit": 3,
+     "failed": 2,
+     "timeout": 0,
+     "open": 0,
+     "retest": 3
+    },
+    "triple-top": {
+     "detected": 15,
+     "confirmed": 9,
+     "invalidated": 6,
+     "expired": 0,
+     "targetHit": 7,
+     "failed": 2,
+     "timeout": 0,
+     "open": 0,
+     "retest": 7
+    },
+    "inverse-cup-handle": {
+     "detected": 30,
+     "confirmed": 14,
+     "invalidated": 16,
+     "expired": 0,
+     "targetHit": 6,
+     "failed": 5,
+     "timeout": 3,
+     "open": 0,
+     "retest": 10
+    },
+    "bull-pennant": {
+     "detected": 7,
+     "confirmed": 5,
+     "invalidated": 2,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 1,
+     "timeout": 2,
+     "open": 1,
+     "retest": 3
+    },
+    "bear-pennant": {
+     "detected": 4,
+     "confirmed": 3,
+     "invalidated": 1,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 1,
+     "timeout": 1,
+     "open": 0,
+     "retest": 3
+    },
+    "bull-flag": {
+     "detected": 1,
+     "confirmed": 1,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 0,
+     "timeout": 0,
+     "open": 0,
+     "retest": 0
+    }
+   },
+   "audit": {
+    "compared": 2674,
+    "deviations": 0
+   }
+  },
+  {
+   "market": "GOLD",
+   "tf": 14400,
+   "bars": 10112,
+   "from": 1598616000,
+   "to": 1796011200,
+   "source": "Binance-Marktdaten PAXG/USDT 4h",
+   "k": 4,
+   "stats": {
+    "inverse-head-shoulders": {
+     "detected": 33,
+     "confirmed": 25,
+     "invalidated": 8,
+     "expired": 0,
+     "targetHit": 12,
+     "failed": 12,
+     "timeout": 1,
+     "open": 0,
+     "retest": 20
+    },
+    "ascending-triangle": {
+     "detected": 78,
+     "confirmed": 28,
+     "invalidated": 48,
+     "expired": 2,
+     "targetHit": 9,
+     "failed": 7,
+     "timeout": 12,
+     "open": 0,
+     "retest": 22
+    },
+    "double-top": {
+     "detected": 61,
+     "confirmed": 19,
+     "invalidated": 30,
+     "expired": 12,
+     "targetHit": 14,
+     "failed": 4,
+     "timeout": 1,
+     "open": 0,
+     "retest": 16
+    },
+    "head-shoulders": {
+     "detected": 51,
+     "confirmed": 31,
+     "invalidated": 20,
+     "expired": 0,
+     "targetHit": 9,
+     "failed": 16,
+     "timeout": 6,
+     "open": 0,
+     "retest": 24
+    },
+    "descending-triangle": {
+     "detected": 77,
+     "confirmed": 19,
+     "invalidated": 57,
+     "expired": 1,
+     "targetHit": 5,
+     "failed": 12,
+     "timeout": 2,
+     "open": 0,
+     "retest": 16
+    },
+    "falling-wedge": {
+     "detected": 111,
+     "confirmed": 91,
+     "invalidated": 20,
+     "expired": 0,
+     "targetHit": 33,
+     "failed": 43,
+     "timeout": 14,
+     "open": 1,
+     "retest": 62
+    },
+    "double-bottom": {
+     "detected": 58,
+     "confirmed": 32,
+     "invalidated": 20,
+     "expired": 6,
+     "targetHit": 21,
+     "failed": 7,
+     "timeout": 4,
+     "open": 0,
+     "retest": 24
+    },
+    "triple-bottom": {
+     "detected": 21,
+     "confirmed": 14,
+     "invalidated": 5,
+     "expired": 2,
+     "targetHit": 7,
+     "failed": 4,
+     "timeout": 3,
+     "open": 0,
+     "retest": 10
+    },
+    "symmetrical-triangle": {
+     "detected": 186,
+     "confirmed": 186,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 45,
+     "failed": 117,
+     "timeout": 24,
+     "open": 0,
+     "retest": 110
+    },
+    "bear-flag": {
+     "detected": 4,
+     "confirmed": 2,
+     "invalidated": 2,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 1,
+     "timeout": 1,
+     "open": 0,
+     "retest": 2
+    },
+    "rectangle": {
+     "detected": 31,
+     "confirmed": 26,
+     "invalidated": 0,
+     "expired": 5,
+     "targetHit": 10,
+     "failed": 14,
+     "timeout": 2,
+     "open": 0,
+     "retest": 22
+    },
+    "triple-top": {
+     "detected": 20,
+     "confirmed": 4,
+     "invalidated": 13,
+     "expired": 3,
+     "targetHit": 1,
+     "failed": 3,
+     "timeout": 0,
+     "open": 0,
+     "retest": 3
+    },
+    "rising-wedge": {
+     "detected": 93,
+     "confirmed": 74,
+     "invalidated": 19,
+     "expired": 0,
+     "targetHit": 19,
+     "failed": 51,
+     "timeout": 4,
+     "open": 0,
+     "retest": 55
+    },
+    "cup-handle": {
+     "detected": 19,
+     "confirmed": 12,
+     "invalidated": 7,
+     "expired": 0,
+     "targetHit": 5,
+     "failed": 5,
+     "timeout": 2,
+     "open": 0,
+     "retest": 10
+    },
+    "bear-pennant": {
+     "detected": 3,
+     "confirmed": 2,
+     "invalidated": 1,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 1,
+     "timeout": 1,
+     "open": 0,
+     "retest": 2
+    },
+    "inverse-cup-handle": {
+     "detected": 34,
+     "confirmed": 20,
+     "invalidated": 14,
+     "expired": 0,
+     "targetHit": 5,
+     "failed": 14,
+     "timeout": 1,
+     "open": 0,
+     "retest": 19
+    },
+    "bull-pennant": {
+     "detected": 2,
+     "confirmed": 1,
+     "invalidated": 1,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 0,
+     "timeout": 0,
+     "open": 0,
+     "retest": 0
+    },
+    "bull-flag": {
+     "detected": 4,
+     "confirmed": 4,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 2,
+     "timeout": 1,
+     "open": 0,
+     "retest": 4
+    }
+   },
+   "audit": {
+    "compared": 2298,
+    "deviations": 0
+   }
+  },
+  {
+   "market": "GOLD",
+   "tf": 86400,
+   "bars": 1631,
+   "from": 1598572800,
+   "to": 1795737600,
+   "source": "Binance-Marktdaten PAXG/USDT 1d",
+   "k": 4,
+   "stats": {
+    "falling-wedge": {
+     "detected": 15,
+     "confirmed": 10,
+     "invalidated": 5,
+     "expired": 0,
+     "targetHit": 4,
+     "failed": 5,
+     "timeout": 1,
+     "open": 0,
+     "retest": 7
+    },
+    "symmetrical-triangle": {
+     "detected": 30,
+     "confirmed": 30,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 5,
+     "failed": 20,
+     "timeout": 4,
+     "open": 1,
+     "retest": 19
+    },
+    "ascending-triangle": {
+     "detected": 10,
+     "confirmed": 2,
+     "invalidated": 8,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 1,
+     "timeout": 0,
+     "open": 0,
+     "retest": 2
+    },
+    "inverse-head-shoulders": {
+     "detected": 3,
+     "confirmed": 3,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 2,
+     "failed": 1,
+     "timeout": 0,
+     "open": 0,
+     "retest": 3
+    },
+    "rising-wedge": {
+     "detected": 14,
+     "confirmed": 3,
+     "invalidated": 11,
+     "expired": 0,
+     "targetHit": 2,
+     "failed": 1,
+     "timeout": 0,
+     "open": 0,
+     "retest": 2
+    },
+    "head-shoulders": {
+     "detected": 11,
+     "confirmed": 5,
+     "invalidated": 6,
+     "expired": 0,
+     "targetHit": 2,
+     "failed": 1,
+     "timeout": 2,
+     "open": 0,
+     "retest": 2
+    },
+    "descending-triangle": {
+     "detected": 17,
+     "confirmed": 3,
+     "invalidated": 14,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 2,
+     "timeout": 0,
+     "open": 0,
+     "retest": 3
+    },
+    "double-bottom": {
+     "detected": 11,
+     "confirmed": 8,
+     "invalidated": 3,
+     "expired": 0,
+     "targetHit": 6,
+     "failed": 2,
+     "timeout": 0,
+     "open": 0,
+     "retest": 6
+    },
+    "double-top": {
+     "detected": 9,
+     "confirmed": 5,
+     "invalidated": 3,
+     "expired": 1,
+     "targetHit": 4,
+     "failed": 1,
+     "timeout": 0,
+     "open": 0,
+     "retest": 4
+    },
+    "inverse-cup-handle": {
+     "detected": 7,
+     "confirmed": 5,
+     "invalidated": 2,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 3,
+     "timeout": 0,
+     "open": 2,
+     "retest": 5
+    },
+    "triple-bottom": {
+     "detected": 2,
+     "confirmed": 2,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 2,
+     "failed": 0,
+     "timeout": 0,
+     "open": 0,
+     "retest": 1
+    },
+    "rectangle": {
+     "detected": 1,
+     "confirmed": 1,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 1,
+     "timeout": 0,
+     "open": 0,
+     "retest": 1
+    },
+    "bear-flag": {
+     "detected": 1,
+     "confirmed": 1,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 0,
+     "timeout": 0,
+     "open": 0,
+     "retest": 1
+    }
+   },
+   "audit": {
+    "compared": 305,
+    "deviations": 0
+   }
+  },
+  {
+   "market": "BTC",
+   "tf": 3600,
+   "bars": 19999,
+   "from": 1724032800,
+   "to": 1796025600,
+   "source": "Binance-Marktdaten BTC/USDT 1h",
+   "k": 4,
+   "stats": {
+    "bear-flag": {
+     "detected": 4,
+     "confirmed": 2,
+     "invalidated": 2,
+     "expired": 0,
+     "targetHit": 2,
+     "failed": 0,
+     "timeout": 0,
+     "open": 0,
+     "retest": 1
+    },
+    "symmetrical-triangle": {
+     "detected": 328,
+     "confirmed": 327,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 74,
+     "failed": 214,
+     "timeout": 39,
+     "open": 1,
+     "retest": 164
+    },
+    "double-top": {
+     "detected": 116,
+     "confirmed": 56,
+     "invalidated": 45,
+     "expired": 15,
+     "targetHit": 34,
+     "failed": 19,
+     "timeout": 3,
+     "open": 0,
+     "retest": 46
+    },
+    "ascending-triangle": {
+     "detected": 131,
+     "confirmed": 40,
+     "invalidated": 88,
+     "expired": 3,
+     "targetHit": 9,
+     "failed": 24,
+     "timeout": 7,
+     "open": 0,
+     "retest": 34
+    },
+    "inverse-head-shoulders": {
+     "detected": 83,
+     "confirmed": 50,
+     "invalidated": 28,
+     "expired": 5,
+     "targetHit": 17,
+     "failed": 28,
+     "timeout": 5,
+     "open": 0,
+     "retest": 35
+    },
+    "rising-wedge": {
+     "detected": 222,
+     "confirmed": 163,
+     "invalidated": 59,
+     "expired": 0,
+     "targetHit": 43,
+     "failed": 102,
+     "timeout": 18,
+     "open": 0,
+     "retest": 123
+    },
+    "falling-wedge": {
+     "detected": 189,
+     "confirmed": 147,
+     "invalidated": 42,
+     "expired": 0,
+     "targetHit": 42,
+     "failed": 80,
+     "timeout": 25,
+     "open": 0,
+     "retest": 95
+    },
+    "double-bottom": {
+     "detected": 109,
+     "confirmed": 64,
+     "invalidated": 31,
+     "expired": 14,
+     "targetHit": 35,
+     "failed": 21,
+     "timeout": 8,
+     "open": 0,
+     "retest": 53
+    },
+    "bull-flag": {
+     "detected": 8,
+     "confirmed": 4,
+     "invalidated": 3,
+     "expired": 1,
+     "targetHit": 0,
+     "failed": 4,
+     "timeout": 0,
+     "open": 0,
+     "retest": 4
+    },
+    "descending-triangle": {
+     "detected": 93,
+     "confirmed": 28,
+     "invalidated": 65,
+     "expired": 0,
+     "targetHit": 10,
+     "failed": 7,
+     "timeout": 11,
+     "open": 0,
+     "retest": 22
+    },
+    "cup-handle": {
+     "detected": 41,
+     "confirmed": 19,
+     "invalidated": 20,
+     "expired": 2,
+     "targetHit": 6,
+     "failed": 13,
+     "timeout": 0,
+     "open": 0,
+     "retest": 16
+    },
+    "head-shoulders": {
+     "detected": 81,
+     "confirmed": 57,
+     "invalidated": 21,
+     "expired": 3,
+     "targetHit": 16,
+     "failed": 35,
+     "timeout": 6,
+     "open": 0,
+     "retest": 36
+    },
+    "inverse-cup-handle": {
+     "detected": 54,
+     "confirmed": 33,
+     "invalidated": 20,
+     "expired": 1,
+     "targetHit": 10,
+     "failed": 20,
+     "timeout": 3,
+     "open": 0,
+     "retest": 31
+    },
+    "bull-pennant": {
+     "detected": 13,
+     "confirmed": 11,
+     "invalidated": 2,
+     "expired": 0,
+     "targetHit": 2,
+     "failed": 8,
+     "timeout": 1,
+     "open": 0,
+     "retest": 6
+    },
+    "rectangle": {
+     "detected": 39,
+     "confirmed": 35,
+     "invalidated": 0,
+     "expired": 4,
+     "targetHit": 20,
+     "failed": 8,
+     "timeout": 7,
+     "open": 0,
+     "retest": 23
+    },
+    "triple-bottom": {
+     "detected": 16,
+     "confirmed": 9,
+     "invalidated": 4,
+     "expired": 3,
+     "targetHit": 3,
+     "failed": 4,
+     "timeout": 2,
+     "open": 0,
+     "retest": 7
+    },
+    "triple-top": {
+     "detected": 23,
+     "confirmed": 13,
+     "invalidated": 10,
+     "expired": 0,
+     "targetHit": 8,
+     "failed": 5,
+     "timeout": 0,
+     "open": 0,
+     "retest": 8
+    },
+    "bear-pennant": {
+     "detected": 9,
+     "confirmed": 6,
+     "invalidated": 3,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 5,
+     "timeout": 1,
+     "open": 0,
+     "retest": 3
+    }
+   },
+   "audit": {
+    "compared": 3779,
+    "deviations": 0
+   }
+  },
+  {
+   "market": "BTC",
+   "tf": 14400,
+   "bars": 13999,
+   "from": 1594440000,
+   "to": 1796011200,
+   "source": "Binance-Marktdaten BTC/USDT 4h",
+   "k": 4,
+   "stats": {
+    "falling-wedge": {
+     "detected": 143,
+     "confirmed": 111,
+     "invalidated": 32,
+     "expired": 0,
+     "targetHit": 30,
+     "failed": 63,
+     "timeout": 18,
+     "open": 0,
+     "retest": 79
+    },
+    "inverse-head-shoulders": {
+     "detected": 57,
+     "confirmed": 37,
+     "invalidated": 14,
+     "expired": 6,
+     "targetHit": 10,
+     "failed": 23,
+     "timeout": 4,
+     "open": 0,
+     "retest": 33
+    },
+    "symmetrical-triangle": {
+     "detected": 238,
+     "confirmed": 237,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 42,
+     "failed": 178,
+     "timeout": 14,
+     "open": 4,
+     "retest": 134
+    },
+    "double-top": {
+     "detected": 88,
+     "confirmed": 48,
+     "invalidated": 36,
+     "expired": 4,
+     "targetHit": 29,
+     "failed": 15,
+     "timeout": 4,
+     "open": 0,
+     "retest": 35
+    },
+    "rising-wedge": {
+     "detected": 182,
+     "confirmed": 141,
+     "invalidated": 40,
+     "expired": 1,
+     "targetHit": 44,
+     "failed": 86,
+     "timeout": 10,
+     "open": 1,
+     "retest": 96
+    },
+    "double-bottom": {
+     "detected": 65,
+     "confirmed": 32,
+     "invalidated": 23,
+     "expired": 10,
+     "targetHit": 22,
+     "failed": 9,
+     "timeout": 1,
+     "open": 0,
+     "retest": 19
+    },
+    "rectangle": {
+     "detected": 24,
+     "confirmed": 20,
+     "invalidated": 0,
+     "expired": 4,
+     "targetHit": 8,
+     "failed": 11,
+     "timeout": 1,
+     "open": 0,
+     "retest": 16
+    },
+    "head-shoulders": {
+     "detected": 60,
+     "confirmed": 32,
+     "invalidated": 24,
+     "expired": 4,
+     "targetHit": 14,
+     "failed": 14,
+     "timeout": 4,
+     "open": 0,
+     "retest": 21
+    },
+    "ascending-triangle": {
+     "detected": 100,
+     "confirmed": 42,
+     "invalidated": 58,
+     "expired": 0,
+     "targetHit": 16,
+     "failed": 21,
+     "timeout": 5,
+     "open": 0,
+     "retest": 36
+    },
+    "bull-flag": {
+     "detected": 4,
+     "confirmed": 4,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 3,
+     "timeout": 0,
+     "open": 0,
+     "retest": 4
+    },
+    "descending-triangle": {
+     "detected": 90,
+     "confirmed": 25,
+     "invalidated": 64,
+     "expired": 1,
+     "targetHit": 9,
+     "failed": 9,
+     "timeout": 7,
+     "open": 0,
+     "retest": 20
+    },
+    "inverse-cup-handle": {
+     "detected": 30,
+     "confirmed": 17,
+     "invalidated": 13,
+     "expired": 0,
+     "targetHit": 5,
+     "failed": 12,
+     "timeout": 0,
+     "open": 0,
+     "retest": 15
+    },
+    "triple-bottom": {
+     "detected": 20,
+     "confirmed": 8,
+     "invalidated": 10,
+     "expired": 2,
+     "targetHit": 4,
+     "failed": 4,
+     "timeout": 0,
+     "open": 0,
+     "retest": 5
+    },
+    "cup-handle": {
+     "detected": 42,
+     "confirmed": 29,
+     "invalidated": 13,
+     "expired": 0,
+     "targetHit": 10,
+     "failed": 18,
+     "timeout": 1,
+     "open": 0,
+     "retest": 26
+    },
+    "bull-pennant": {
+     "detected": 6,
+     "confirmed": 4,
+     "invalidated": 2,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 4,
+     "timeout": 0,
+     "open": 0,
+     "retest": 2
+    },
+    "triple-top": {
+     "detected": 17,
+     "confirmed": 8,
+     "invalidated": 7,
+     "expired": 2,
+     "targetHit": 4,
+     "failed": 2,
+     "timeout": 2,
+     "open": 0,
+     "retest": 6
+    },
+    "bear-pennant": {
+     "detected": 4,
+     "confirmed": 4,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 3,
+     "timeout": 0,
+     "open": 0,
+     "retest": 1
+    },
+    "bear-flag": {
+     "detected": 3,
+     "confirmed": 3,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 2,
+     "timeout": 1,
+     "open": 0,
+     "retest": 3
+    }
+   },
+   "audit": {
+    "compared": 2920,
+    "deviations": 0
+   }
+  },
+  {
+   "market": "BTC",
+   "tf": 86400,
+   "bars": 2999,
+   "from": 1536883200,
+   "to": 1795910400,
+   "source": "Binance-Marktdaten BTC/USDT 1d",
+   "k": 4,
+   "stats": {
+    "ascending-triangle": {
+     "detected": 17,
+     "confirmed": 6,
+     "invalidated": 11,
+     "expired": 0,
+     "targetHit": 3,
+     "failed": 2,
+     "timeout": 1,
+     "open": 0,
+     "retest": 4
+    },
+    "symmetrical-triangle": {
+     "detected": 55,
+     "confirmed": 55,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 11,
+     "failed": 37,
+     "timeout": 7,
+     "open": 0,
+     "retest": 29
+    },
+    "descending-triangle": {
+     "detected": 19,
+     "confirmed": 7,
+     "invalidated": 12,
+     "expired": 0,
+     "targetHit": 2,
+     "failed": 3,
+     "timeout": 2,
+     "open": 0,
+     "retest": 6
+    },
+    "inverse-head-shoulders": {
+     "detected": 10,
+     "confirmed": 5,
+     "invalidated": 5,
+     "expired": 0,
+     "targetHit": 2,
+     "failed": 3,
+     "timeout": 0,
+     "open": 0,
+     "retest": 2
+    },
+    "double-bottom": {
+     "detected": 10,
+     "confirmed": 6,
+     "invalidated": 3,
+     "expired": 1,
+     "targetHit": 4,
+     "failed": 1,
+     "timeout": 1,
+     "open": 0,
+     "retest": 3
+    },
+    "falling-wedge": {
+     "detected": 32,
+     "confirmed": 25,
+     "invalidated": 7,
+     "expired": 0,
+     "targetHit": 8,
+     "failed": 15,
+     "timeout": 2,
+     "open": 0,
+     "retest": 19
+    },
+    "head-shoulders": {
+     "detected": 11,
+     "confirmed": 8,
+     "invalidated": 3,
+     "expired": 0,
+     "targetHit": 4,
+     "failed": 3,
+     "timeout": 1,
+     "open": 0,
+     "retest": 5
+    },
+    "rising-wedge": {
+     "detected": 37,
+     "confirmed": 28,
+     "invalidated": 9,
+     "expired": 0,
+     "targetHit": 11,
+     "failed": 14,
+     "timeout": 3,
+     "open": 0,
+     "retest": 18
+    },
+    "triple-bottom": {
+     "detected": 3,
+     "confirmed": 1,
+     "invalidated": 2,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 1,
+     "timeout": 0,
+     "open": 0,
+     "retest": 1
+    },
+    "inverse-cup-handle": {
+     "detected": 3,
+     "confirmed": 2,
+     "invalidated": 1,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 2,
+     "timeout": 0,
+     "open": 0,
+     "retest": 2
+    },
+    "double-top": {
+     "detected": 13,
+     "confirmed": 6,
+     "invalidated": 6,
+     "expired": 1,
+     "targetHit": 4,
+     "failed": 0,
+     "timeout": 2,
+     "open": 0,
+     "retest": 5
+    },
+    "bear-pennant": {
+     "detected": 2,
+     "confirmed": 1,
+     "invalidated": 1,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 1,
+     "timeout": 0,
+     "open": 0,
+     "retest": 1
+    },
+    "triple-top": {
+     "detected": 4,
+     "confirmed": 2,
+     "invalidated": 1,
+     "expired": 1,
+     "targetHit": 1,
+     "failed": 0,
+     "timeout": 1,
+     "open": 0,
+     "retest": 2
+    },
+    "cup-handle": {
+     "detected": 5,
+     "confirmed": 3,
+     "invalidated": 2,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 2,
+     "timeout": 0,
+     "open": 0,
+     "retest": 3
+    },
+    "bear-flag": {
+     "detected": 2,
+     "confirmed": 0,
+     "invalidated": 2,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 0,
+     "timeout": 0,
+     "open": 0,
+     "retest": 0
+    },
+    "rectangle": {
+     "detected": 2,
+     "confirmed": 2,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 1,
+     "timeout": 0,
+     "open": 0,
+     "retest": 2
+    },
+    "bull-flag": {
+     "detected": 1,
+     "confirmed": 0,
+     "invalidated": 1,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 0,
+     "timeout": 0,
+     "open": 0,
+     "retest": 0
+    }
+   },
+   "audit": {
+    "compared": 562,
+    "deviations": 0
+   }
+  }
+ ]
+}

@@ -10,10 +10,10 @@
  *  · Ergebnisse in R (Vielfache des Anfangsrisikos inkl. Kosten) – unabhängig von Kontogröße und Hebel.
  */
 (function (root, factory) {
-  const api = factory(root.TOI || (typeof require === "function" ? require("../toi-engine.js") : null));
+  const api = factory(root.TOI || (typeof require === "function" ? require("../toi-engine.js") : null), root.TOIPatterns || (typeof require === "function" ? require("./patterns.js") : null));
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.TOILab = api;
-})(typeof self !== "undefined" ? self : this, function (TOI) {
+})(typeof self !== "undefined" ? self : this, function (TOI, PAT) {
   "use strict";
   const NA = NaN, na = (x) => x === null || x === undefined || Number.isNaN(x);
 
@@ -162,6 +162,29 @@
       return null;
     },
   };
+
+  // 6) Chart-Formationen (web/js/patterns.js): Einstieg nach bestätigtem Ausbruch, Stop = Formations-Stop, Ziel = Kursziel der Formation.
+  //    Eine Strategie je Formationstyp; Parameter = Swing-Stärke k (Erkennungsempfindlichkeit).
+  if (PAT) for (const type of PAT.TYPES) {
+    const c = PAT.CATALOG[type];
+    STRATEGIES["pattern-" + type] = {
+      id: "pattern-" + type, version: PAT.VERSION, name: "Formation: " + c.name, pattern: type,
+      defaults: { k: 4 }, grid: { k: [3, 4, 6] },
+      prepare(bars, p) {
+        const res = PAT.scan(bars, { k: p.k, types: [type] }), byB = new Map();
+        for (const x of res.patterns) if (x.bIdx !== undefined) byB.set(x.bIdx, x);
+        return { bars, byB };
+      },
+      decide(st, i, pos) {
+        if (pos) return null;
+        const x = st.byB.get(i); if (!x) return null;
+        const c0 = st.bars[i].close, risk = Math.abs(c0 - x.stop);
+        if (!(risk > 0) || (x.dir === 1 ? x.stop >= c0 : x.stop <= c0)) return null;
+        const r = x.dir * (x.target - c0) / risk; if (!(r > 0)) return null;
+        return { side: "entry", dir: x.dir, stop: x.stop, targets: [{ r, frac: 1 }], maxBars: 2 * Math.max(10, x.width), tag: c.name, patternId: x.id };
+      },
+    };
+  }
 
   // ───────────── Backtester ─────────────
   /**

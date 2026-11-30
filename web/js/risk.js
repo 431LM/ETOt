@@ -32,7 +32,7 @@
   const dayOf = (t) => Math.floor(t / 86400);
 
   /**
-   * @param p  Vorschlag { dir, entry, sl, targets:[tp1..], spread, slippage, commissionPct, time (Sek.), market, tf, dataStatus }
+   * @param p  Vorschlag { dir, entry, sl, targets:[tp1..], noTarget (Trendfolge ohne festes Ziel), spread, slippage, commissionPct, time (Sek.), market, tf, dataStatus }
    * @param a  Konto { balance, peak, open:[{units, entry, riskEur}], closed:[{exitTime, pnlEur}], killSwitch, eurusd }
    * @param L  Grenzen (LIMITS überschreibbar)
    * @returns { ok, reasons:[...], warnings:[...], sizing }
@@ -68,7 +68,8 @@
     // 6) Chance/Risiko (nach Kosten)
     const tgts = (p.targets || []).filter(Number.isFinite), main = tgts.length >= 2 ? tgts[1] : tgts[tgts.length - 1];
     const rr = Number.isFinite(main) && dist > 0 ? (p.dir * (main - p.entry) - costPerUnit) / (dist + costPerUnit) : NaN;
-    if (!(rr >= L.minRR)) reasons.push(`Chance/Risiko nach Kosten ${Number.isFinite(rr) ? rr.toFixed(2) : "—"} < ${L.minRR}`);
+    if (p.noTarget) warnings.push("Kein festes Ziel (Ausstieg per Strategieregel) – Chance/Risiko-Prüfung entfällt, Stop und Kosten werden geprüft");
+    else if (!(rr >= L.minRR)) reasons.push(`Chance/Risiko nach Kosten ${Number.isFinite(rr) ? rr.toFixed(2) : "—"} < ${L.minRR}`);
     // 7) Anzahl Positionen / Trades
     if (open.length >= L.maxPositions) reasons.push(`${open.length} offene Positionen ≥ Limit ${L.maxPositions}`);
     const tradesToday = closed.filter((t) => dayOf(t.entryTime ?? t.time) === today).length + open.filter((o) => dayOf(o.fillTime ?? o.time) === today).length;

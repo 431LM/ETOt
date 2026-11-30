@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.1.0 – 2026-11-30 (MEGAMIND)
+* **MEGAMIND-Agent** (`web/js/megamind.js`): autonomer Paper-Loop DATA CHECK → … → NEXT SCAN mit echtem Log. START/PAUSE/STOP/ANALYZE NOW, Persistenz und Neustart. Einstieg zum Kurs bei Erkennung, eine Position, Risk Engine vor jedem Einstieg. Modi Exploration und nur validiert.
+* **Rapid Adaptive Learning** (`web/js/learn.js`), nach jedem geschlossenen Trade: +/- Analyse, Lernfenster 5–100, Einordnung (Schwankung, Anzeichen, Verschlechterung, Drawdown, Datenfehler, Regimewechsel), Hypothesen mit IS/OOS-Test und Bonferroni-Korrektur, ausschließlich einschränkende Filter, WATCH/PAUSED, Re-Ranking mit Unsicherheitsabschlag.
+* **Pattern Intelligence** (`web/js/patterns.js`): 18 klassische Formationen, kausal und ohne Repaint (0 Abweichungen in 14 784 Vergleichen auf Echtdaten). Lebenszyklus FORMING → CONFIRMED → Ziel/Stop bzw. INVALIDATED/EXPIRED. Als Strategien im Lab getestet: 126 Kombinationen, 0 bestanden.
+* **Pattern Library** (neue Ansicht „Patterns“): Karte je Formation mit Diagramm, Regeln, historischer Erkennung und Lab-Ergebnissen.
+* **Live Drawing Mode:** Formationen, Trendlinien, Liquidität, Entry-/Stop-/Zielzonen im Chart (max. 3 Formationen). Antippen zeigt Regeln und warum ein Trade ausgelöst oder blockiert wurde.
+* **Schwebender Roboter** mit Kontroll-Panel: Live, Setup, Trade, Learning, Performance, Strategien, Risiken, Analyse.
+* Risk Engine: Option `noTarget` für Trendfolge ohne festes Ziel (keine erfundenen Ziele).
+* TradingView-Cheat-Sheet: in dieser Umgebung nicht abrufbar, nicht ausgewertet (`docs/PATTERNS.md` § 1).
+* Tests: 113 Node-Tests (+26), 32 Python-Tests, 37 E2E-Prüfungen.
+
 ## 3.0.0 – 2026-11-30 (Governance)
 * **Audit** (`docs/AUDIT-3.md`): kritischer Befund behoben – 24/7-Runner und Browser füllten Signale rückwirkend zum Schlusskurs der Signalkerze. Neues Ausführungsmodell: Einstieg zum Kurs bei Erkennung, Signal- und Fill-Zeit/-Preis werden gespeichert, alte Signale EXPIRED, überholte INVALIDATED.
 * **Data Engine:** Datenstatus LIVE/DELAYED/STALE/OFFLINE/INVALID/RECOVERING; Signale nur bei LIVE (DELAYED ab 5m), nie bei geschlossenem Markt.

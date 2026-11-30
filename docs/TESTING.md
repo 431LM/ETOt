@@ -105,3 +105,16 @@ node web/test/e2e/ui.e2e.js                      # Browser-E2E mit LIVE-Daten (P
 Neu geprüft: Datenstatus-Übergänge, Signalsperre bei schlechten Daten, Ablauf/Invalidierung verspäteter Signale (kein rückwirkender Fill), Risk-Engine-Regeln inkl. Tagesgrenze, Lebenszyklus ohne Überspringen, Backtest ohne Lookahead (Einstieg nächste Kerze), PBO/DSR-Plausibilität, Governance-Status und „KEIN TRADE“, Kill-Switch in der UI.
 
 Nicht geprüft: Vorwärts-Paper-Ergebnisse (zu früh), PROVISIONAL-Übergang, Drift.
+
+## 3.1 – MEGAMIND (2026-11-30, tatsächlich ausgeführt)
+
+| Suite | Ergebnis |
+|---|---|
+| `node --test web/test/*.test.js` | 113 bestanden, 0 fehlgeschlagen |
+| `patterns-geo.test.js` | 18/18 Lehrbeispiele · Negativbeispiele · Invalidierung · Verfall · Präfix-Invarianz (kein Repaint/Lookahead) · Swing-Bestätigung · Statistik |
+| `learn.test.js` | +/- Analyse · Lernfenster · 6 Einordnungen · Hypothesen GESTÜTZT/BESTÄTIGT/VERWORFEN · Filter nur einschränkend · Ranking |
+| `megamind.test.js` | Einstieg zum Erkennungskurs · Verfall · Daten/Kill-Switch/gestoppt · keine Doppelausführung · Ziel/Stop/Gap/Intrabar · Kosten und Slippage in € · Lern-Pipeline · PAUSE/STOP · Persistenz und Neustart · „nur validiert“ |
+| E2E (Chromium, Live-Daten; Desktop, iPad, iPhone) | 37 Prüfungen bestanden, u. a. Roboter → START → echter Zyklus, PAUSE, Neuladen (Zustand bleibt), STOP, Zeichnungen (≤ 3), echter Klick auf eine Formation im Chart, Pattern Library (18 Karten), Layout mobil |
+| Repaint-Audit auf Echtdaten (`bot/lab-run.js`) | 0 Abweichungen in 14 784 Vergleichen |
+
+Nicht geprüft: Ergebnisse echter MEGAMIND-Vorwärtstrades (laufen ab jetzt), Verhalten bei mehrtägigem Dauerbetrieb im Browser.

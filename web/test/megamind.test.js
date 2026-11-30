@@ -1,0 +1,113 @@
+/* MEGAMIND-Agent: Zustände, Ausführung, Kosten, Stop/Ziel, Lern-Pipeline, Persistenz, Neustart (node --test) */
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const TOI = require("../toi-engine.js");
+const Lab = require("../js/lab.js");
+const MM = require("../js/megamind.js");
+
+const TF = 900, T0 = 1_700_006_400;
+// Test-Strategie: Long-Signal genau auf der Kerze SIGNAL_AT, Stop 5 unter Schluss, Ziel 2 R
+let SIGNAL_AT = null;
+Lab.STRATEGIES["zz-test"] = { id: "zz-test", version: "t", name: "Teststrategie", defaults: {}, grid: {},
+  prepare(bars) { return { bars }; },
+  decide(st, i, pos) { if (pos || st.bars[i].time !== SIGNAL_AT) return null; return { side: "entry", dir: 1, stop: st.bars[i].close - 5, targets: [{ r: 2, frac: 1 }], maxBars: 0, tag: "Test" }; } };
+// alle anderen Strategien über die Evidenz hart ausschließen → deterministisch
+const EVID = {}; for (const id of Object.keys(Lab.STRATEGIES)) if (id !== "zz-test") EVID[id] = { expR: -1, n: 100, sd: 1, pMeanLE0: 1, status: "REJECTED" };
+const COST = { spread: 0.45, slippage: 0.1, commissionPct: 0 };
+const base = () => TOI.demoBars(400, TF, 3, T0).map((b) => ({ ...b, volume: 100 }));
+const bar = (prev, o, h, l, c) => ({ time: prev.time + TF, open: o, high: h, low: l, close: c, volume: 100 });
+function ctx(bars, o) { const last = bars[bars.length - 1]; return Object.assign({ now: last.time + TF + 20, bars, histBars: bars, price: last.close + 0.3, dataGate: { ok: true, status: "LIVE" }, eurusd: 1.1, evidence: EVID, cost: COST, killSwitch: false }, o || {}); }
+function started() { const s = MM.newState({ market: "GOLD", tf: TF, now: T0 }); MM.control(s, "START", { now: T0 }); return s; }
+function withSignal() { const b = base(); SIGNAL_AT = b[b.length - 1].time; return b; }
+
+test("Einstieg zum Kurs bei Erkennung (nicht zum Signal-Schlusskurs); Signal- und Ausführungsdaten werden gespeichert", () => {
+  const s = started(), b = withSignal(), c = ctx(b);
+  MM.onBar(s, c);
+  const p = s.acct.pos;
+  assert.ok(p, "Position eröffnet");
+  assert.equal(p.entry, c.price); assert.equal(p.signalPrice, b[b.length - 1].close); assert.equal(p.signalTime, b[b.length - 1].time); assert.equal(p.fillTime, c.now);
+  assert.equal(p.stop, b[b.length - 1].close - 5);
+  assert.ok(Math.abs(p.targets[0].price - (c.price + 2 * (c.price - p.stop))) < 1e-9, "Ziel relativ zum echten Einstieg");
+  assert.ok(p.costR > 0 && p.riskEur > 0 && p.units > 0);
+  const steps = new Set(s.log.map((l) => l.step));
+  for (const st of ["DATA CHECK", "MARKET SCAN", "REGIME DETECTION", "PATTERN DETECTION", "POSITION MANAGEMENT", "STRATEGY SELECTION", "SETUP EVALUATION", "RISK CHECK", "PAPER EXECUTION", "NEXT SCAN"]) assert.ok(steps.has(st), "Schritt fehlt: " + st);
+});
+
+test("Zu spät erkannte Signale verfallen – kein rückwirkender Einstieg", () => {
+  const s = started(), b = withSignal();
+  MM.onBar(s, ctx(b, { now: b[b.length - 1].time + TF + 2000 }));
+  assert.equal(s.acct.pos, null); assert.ok(s.decision.reasons.some((r) => /verfallen/.test(r)));
+});
+
+test("Schlechte Daten, Kill-Switch und gestoppter Agent verhindern Einstiege", () => {
+  let s = started(), b = withSignal();
+  MM.onBar(s, ctx(b, { dataGate: { ok: false, status: "STALE", reason: "veraltet" } })); assert.equal(s.acct.pos, null);
+  s = started(); MM.onBar(s, ctx(b, { killSwitch: true })); assert.equal(s.acct.pos, null); assert.ok(s.log.some((l) => l.step === "RISK CHECK" && /Kill-Switch/.test(l.msg)));
+  s = MM.newState({ tf: TF }); MM.onBar(s, ctx(b)); assert.equal(s.acct.pos, null); assert.equal(s.mode, "STOPPED");
+});
+
+test("Dieselbe Kerze wird nie zweimal ausgeführt (kein doppelter Einstieg nach ANALYZE NOW)", () => {
+  const s = started(), b = withSignal(), c = ctx(b);
+  MM.onBar(s, c); const id = s.acct.pos.id;
+  MM.control(s, "STOP", { now: c.now + 5, price: c.price, cost: COST }); MM.control(s, "START", { now: c.now + 6 });
+  MM.onBar(s, ctx(b, { now: c.now + 10 }));
+  assert.equal(s.acct.pos, null, "kein zweiter Einstieg auf derselben Kerze"); assert.equal(s.acct.closed.length, 1); assert.equal(s.acct.closed[0].id, id);
+});
+
+test("Ziel erreicht: Ergebnis ≈ 2 R minus Kosten, Gebühren/Slippage in €, Analyse + Lernen + Re-Ranking laufen sofort", () => {
+  const s = started(), b = withSignal(), c = ctx(b); MM.onBar(s, c);
+  const p = s.acct.pos, nb = b.concat([bar(b[b.length - 1], p.entry, p.targets[0].price + 1, p.entry - 1, p.targets[0].price + 0.5)]);
+  MM.onBar(s, ctx(nb));
+  assert.equal(s.acct.pos, null); const t = s.acct.closed[0];
+  assert.equal(t.reason, "Ziel"); assert.ok(t.grossR > 1.99 && t.grossR < 2.01); assert.ok(t.r < t.grossR && t.r > 1.8);
+  assert.ok(t.costEur > 0 && t.slipEur > 0); assert.ok(Math.abs(t.pnlEur - t.r * t.riskEur) < 1e-9); assert.ok(Math.abs(s.acct.balance - (100 + t.pnlEur)) < 1e-9);
+  assert.ok(t.analysis && t.analysis.result === "GEWINN");
+  const after = s.log.slice(s.log.findIndex((l) => l.step === "TRADE CLOSED")).map((l) => l.step);
+  for (const st of ["TRADE CLOSED", "+/- ANALYSIS", "ADAPTIVE LEARNING", "STRATEGY RE-RANKING"]) assert.ok(after.includes(st), st);
+  assert.ok(s.learn.hyps.some((h) => h.strategy === "zz-test"), "Hypothesen zum Trade angelegt");
+});
+
+test("Stop und Ziel in derselben Kerze → Stop zählt (konservativ); Gap über den Stop → Ausführung zur Eröffnung", () => {
+  let s = started(), b = withSignal(); MM.onBar(s, ctx(b));
+  let p = s.acct.pos; MM.onBar(s, ctx(b.concat([bar(b[b.length - 1], p.entry, p.targets[0].price + 1, p.stop - 1, p.entry)])));
+  let t = s.acct.closed[0]; assert.equal(t.reason, "Stop"); assert.ok(t.r < -1 && t.r > -1.4, String(t.r));
+  s = started(); b = withSignal(); MM.onBar(s, ctx(b)); p = s.acct.pos;
+  MM.onBar(s, ctx(b.concat([bar(b[b.length - 1], p.stop - 3, p.stop - 2, p.stop - 4, p.stop - 3)])));
+  t = s.acct.closed[0]; assert.equal(t.reason, "Stop (Gap)"); assert.ok(t.r < -1.5);
+});
+
+test("Intrabar-Kurs löst Stop aus (onTick)", () => {
+  const s = started(), b = withSignal(); MM.onBar(s, ctx(b)); const p = s.acct.pos;
+  const t = MM.onTick(s, { now: ctx(b).now + 60, price: p.stop - 0.2, cost: COST, evidence: EVID });
+  assert.ok(t && /Stop/.test(t.reason)); assert.equal(s.acct.pos, null);
+});
+
+test("PAUSE: keine neuen Einstiege, offene Position wird weiter verwaltet; STOP schließt zum aktuellen Kurs", () => {
+  let s = started(), b = withSignal(); MM.control(s, "PAUSE", { now: T0 + 1 });
+  MM.onBar(s, ctx(b)); assert.equal(s.acct.pos, null, "pausiert → kein Einstieg");
+  s = started(); MM.onBar(s, ctx(b)); const p = s.acct.pos; MM.control(s, "PAUSE", { now: T0 + 2 });
+  MM.onBar(s, ctx(b.concat([bar(b[b.length - 1], p.entry, p.entry + 1, p.stop - 1, p.stop - 0.5)])));
+  assert.equal(s.acct.pos, null, "Position trotz Pause verwaltet (Stop)"); assert.equal(s.mode, "PAUSED");
+  s = started(); MM.onBar(s, ctx(b)); MM.control(s, "STOP", { now: ctx(b).now + 30, price: s.acct.pos.entry + 1, cost: COST });
+  assert.equal(s.mode, "STOPPED"); assert.equal(s.acct.pos, null); assert.match(s.acct.closed[0].reason, /STOP/);
+});
+
+test("Persistenz und Neustart: Zustand als JSON, nach Laden geht es nahtlos weiter", () => {
+  const s = started(), b = withSignal(); MM.onBar(s, ctx(b));
+  const json = MM.serialize(s), r = MM.restore(json, T0 + 99);
+  assert.equal(r.mode, "RUNNING"); assert.deepEqual(r.acct.pos, JSON.parse(json).acct.pos);
+  assert.ok(/Neustart/.test(r.log[r.log.length - 1].msg));
+  assert.deepEqual(r.learn.histCache, {}, "Replay-Cache wird nicht gespeichert");
+  const p = r.acct.pos; MM.onBar(r, ctx(b.concat([bar(b[b.length - 1], p.entry, p.targets[0].price + 1, p.entry - 0.5, p.targets[0].price)])));
+  assert.equal(r.acct.closed.length, 1); assert.equal(r.acct.closed[0].reason, "Ziel");
+  assert.equal(MM.restore('{"v":99}'), null, "fremdes Format wird abgelehnt");
+});
+
+test("Re-Ranking: ausgeschlossene Strategien (klar negative Evidenz) nie im Ranking; Modus „nur validiert“ schließt Nicht-Validierte aus", () => {
+  const s = started(), b = withSignal(); MM.onBar(s, ctx(b));
+  const ex = s.learn.ranking.filter((r) => r.id !== "zz-test");
+  assert.ok(ex.every((r) => r.state === "EXCLUDED" && r.rank === null));
+  const v = MM.newState({ tf: TF, book: "VALIDATED" }); MM.control(v, "START", { now: T0 }); MM.onBar(v, ctx(b));
+  assert.equal(v.acct.pos, null); assert.equal(v.learn.ranking.find((r) => r.id === "zz-test").state, "EXCLUDED");
+});

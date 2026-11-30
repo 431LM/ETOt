@@ -82,3 +82,17 @@ Bekannte Schwächen (bewusst **nicht** zum nachträglichen Ablehnen benutzt, wei
 * DSR 0,85 knapp über der Schwelle.
 
 **TOI-Core (eigene Logik)** besteht auf keinem Markt/TF: Gold 4h OOS +0,21 R, aber PBO 0,54 (Überanpassungsrisiko); Gold 1D nur 25 OOS-Trades. Alle BTC-Kombinationen scheitern an 1 % Gebühr je Seite.
+
+## 7 MEGAMIND-Explorationsbuch (ab 3.1)
+
+MEGAMIND (`docs/MEGAMIND.md`) führt ein **getrenntes, virtuelles Explorationskonto**. Dort werden auf Papier auch Strategien und Formationen gehandelt, die das Gate nicht bestanden haben. Der Zweck ist, Vorwärtsdaten zu sammeln und das Lernen sichtbar zu machen. Regeln:
+
+* nur Paper, eigenes Konto (Browser), getrennt von den 24/7-Konten und der Registry;
+* ausgeschlossen bleiben Strategien mit klar negativer Evidenz (n ≥ 30 und Bootstrap-P(E ≤ 0) ≥ 0,95) und falsche Timeframes;
+* jede Position durchläuft die Risk Engine (Kill-Switch, Drawdown, Tagesverlust, Kosten, Stop);
+* Ergebnisse des Explorationsbuchs ändern **keinen** Lebenszyklus-Status. Eine Freigabe bleibt allein Sache des Lab-Gates und der Paper-Test-Kriterien (§ 4);
+* im Modus „nur validiert“ handelt MEGAMIND ausschließlich Einsätze im Status PAPER_TEST/PROVISIONAL.
+
+## 8 Chart-Formationen (3.1)
+
+18 Formationen wurden als Strategien geprüft: 126 Kombinationen, **0 bestanden** (`docs/PATTERNS.md` § 5). Alle stehen auf REJECTED.

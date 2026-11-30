@@ -5,6 +5,7 @@
 (function () {
   "use strict";
   const LWC = window.LightweightCharts, D = window.TOIData, RD = window.TOIRadar, Lab = window.TOILab, Risk = window.TOIRisk;
+  const PAT = window.TOIPatterns, MM = window.TOIMegamind, Learn = window.TOILearn;
   // Forschungsdaten (Registry, Lab-Ergebnisse, Katalog): eingebettet beim Build, sonst aus dem Repository
   let RESEARCH = null;
   try { const el = document.getElementById("toi-research"); if (el) RESEARCH = JSON.parse(el.textContent); } catch (e) { RESEARCH = null; }
@@ -12,9 +13,9 @@
   async function loadResearch() {
     if (RESEARCH) return;
     try {
-      const [registry, results, catalog] = await Promise.all(["strategies/registry.json", "research/results.json", "research/catalog.json"].map((f) => fetch(REPO_RAW + f, { cache: "no-store" }).then((r) => r.json())));
-      RESEARCH = { registry, results, catalog };
-    } catch (e) { RESEARCH = { registry: { strategies: [] }, results: { results: [] }, catalog: { candidates: [] } }; }
+      const [registry, results, catalog, patterns] = await Promise.all(["strategies/registry.json", "research/results.json", "research/catalog.json", "research/patterns.json"].map((f) => fetch(REPO_RAW + f, { cache: "no-store" }).then((r) => r.json())));
+      RESEARCH = { registry, results, catalog, patterns };
+    } catch (e) { RESEARCH = { registry: { strategies: [] }, results: { results: [] }, catalog: { candidates: [] }, patterns: null }; }
   }
   const depOf = (id, market, tf) => { const st = RESEARCH && RESEARCH.registry.strategies.find((x) => x.id === id); return st && st.deployments ? st.deployments[`${market}|${tf}`] || null : null; };
   const depStatus = (id, market, tf) => { const d = depOf(id, market, tf); return d ? d.status : "RESEARCH"; };
@@ -30,7 +31,7 @@
     threshold: 60, minEdge: 20, strongScore: 80, strongMinRoomR: 1.5, strongNeedHtf: true,
     tp1R: 1, tp2R: 2, tp3R: 3, tp4R: 4, projBars: 30, volValidPct: 90,
     useHtf: true, useVola: true, goldHours: true, usePatterns: false, trigRetest: false, projLive: true, patternNames: false,
-    twelveKey: "", notify: false, refs: {}, memMode: "server", sub: "rsi", panel: true, killSwitch: false, limits: {},
+    twelveKey: "", notify: false, refs: {}, memMode: "server", sub: "rsi", panel: true, killSwitch: false, limits: {}, mmDraw: false,
     ind: { ema9: true, ema20: true, ema50: true, ema200: true, vwap: true, vol: true, struct: true, zones: true, patterns: true, proj: true, levels: true, signals: true, trend: true },
     watch: ["GOLD", "XAUT", "BTC", "ETH"], radarTfs: [900, 3600, 14400, 86400], rCat: "alle", rSort: "beste", rMkt: "", rTf: "",
   };
@@ -228,7 +229,7 @@
 
   // Overlay: Zonen, Trendband, Trade-Level, Projektion (direkt auf die Zeichenfläche – kein setData pro Tick)
   const overlay = {
-    zones: [], proj: null, trade: null, ribbon: null, _c: null, _s: null, _req: null,
+    zones: [], proj: null, trade: null, ribbon: null, dw: null, _c: null, _s: null, _req: null,
     attached(p) { this._c = p.chart; this._s = p.series; this._req = p.requestUpdate; }, detached() {}, updateAllViews() {},
     update() { if (this._req) this._req(); },
     paneViews() {
@@ -302,6 +303,45 @@
           if (e) { const tw = ctx.measureText(label).width + 8 * hr, x = Math.min(e[0] + 4 * hr, W - tw - 2 * hr), y = Math.max(8 * vr, Math.min(H - 10 * vr, e[1])); ctx.setLineDash([]); ctx.fillStyle = colr; ctx.fillRect(x, y - 8 * vr, tw, 16 * vr); ctx.fillStyle = "#0b0e13"; ctx.fillText(label, x + 4 * hr, y + 4 * vr); }
         }
         ctx.setLineDash([]);
+      }
+      if (this.dw) this.drawAnalysis(ctx, ts, Y, hr, vr, W);
+    },
+    /** MEGAMIND-Zeichnungen: Formationen, Trendlinien, Liquidität, Agenten-Position (Indizes = Kerzenindex im Chart) */
+    drawAnalysis(ctx, ts, Y, hr, vr, W) {
+      const dw = this.dw, X = (i) => { const x = ts.logicalToCoordinate(i); return x === null ? null : x * hr; };
+      const seg = (x1, y1, x2, y2) => { if (x1 === null || x2 === null || y1 === null || y2 === null) return; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
+      const tag = (txt, x, y, colr) => { if (x === null || y === null) return; const tw = ctx.measureText(txt).width + 8 * hr; const lx = Math.min(Math.max(2, x), W - tw - 2); ctx.fillStyle = "rgba(11,14,19,.88)"; ctx.fillRect(lx, y - 8 * vr, tw, 15 * vr); ctx.fillStyle = colr; ctx.fillText(txt, lx + 4 * hr, y + 3.5 * vr); };
+      for (const z of dw.liq) {
+        const x = X(z.i0), y1 = Y(z.top), y2 = Y(z.bottom); if (x === null || y1 === null || y2 === null) continue;
+        ctx.fillStyle = "rgba(242,163,58,.09)"; ctx.fillRect(x, Math.min(y1, y2), W - x, Math.max(2, Math.abs(y2 - y1)));
+        tag(`Liquidität ×${z.n}`, x + 2 * hr, Math.min(y1, y2) - 2 * vr, "rgba(242,163,58,.95)");
+      }
+      ctx.lineWidth = 1.2 * hr; ctx.setLineDash([7 * hr, 5 * hr]);
+      for (const L of dw.trend) { ctx.strokeStyle = L.dir === 1 ? "rgba(31,191,143,.6)" : "rgba(240,88,92,.6)"; seg(X(L.i1), Y(L.p1), X(L.i2), Y(L.p2)); }
+      ctx.setLineDash([]);
+      for (const p of dw.patterns) {
+        const focus = p.id === dw.focus, colr = p.dead ? "rgba(127,137,155,.6)" : p.dir === 1 ? "rgba(31,191,143,.95)" : p.dir === -1 ? "rgba(240,88,92,.95)" : "rgba(138,180,255,.95)";
+        if (p.zones && !p.dead) {
+          const x0 = X(p.zones.i0), x1 = X(p.zones.i1);
+          if (x0 !== null && x1 !== null) {
+            const box = (a, b, f) => { const ya = Y(a), yb = Y(b); if (ya === null || yb === null) return; ctx.fillStyle = f; ctx.fillRect(x0, Math.min(ya, yb), x1 - x0, Math.max(1, Math.abs(yb - ya))); };
+            box(p.zones.target[0], p.zones.target[1], "rgba(31,191,143,.10)"); box(p.zones.stop[0], p.zones.stop[1], "rgba(240,88,92,.12)"); box(p.zones.entry[0], p.zones.entry[1], "rgba(61,139,253,.28)");
+            tag("Ziel " + p.zones.target[1].toFixed(2), x1, Y(p.zones.target[1]), "rgba(31,191,143,.95)"); tag("Stop " + p.zones.stop[1].toFixed(2), x1, Y(p.zones.stop[1]), "rgba(240,88,92,.95)");
+          }
+        }
+        ctx.strokeStyle = colr; ctx.lineWidth = (focus ? 2.6 : 1.6) * hr;
+        for (const L of p.lines) { ctx.setLineDash(L.brk ? [6 * hr, 4 * hr] : p.dead ? [3 * hr, 3 * hr] : []); seg(X(L.i1), Y(L.p1), X(L.i2), Y(L.p2)); }
+        ctx.setLineDash([]); ctx.fillStyle = colr;
+        for (const q of p.points) { const x = X(q.i), y = Y(q.p); if (x === null || y === null) continue; ctx.beginPath(); ctx.arc(x, y, (focus ? 4 : 3) * hr, 0, Math.PI * 2); ctx.fill(); if (q.label) { ctx.fillText(q.label, x - ctx.measureText(q.label).width / 2, y + (q.type === 1 ? -7 : 14) * vr); } }
+        if (p.retest) { const x = X(p.retest.i), y = Y(p.retest.p); if (x !== null && y !== null) { ctx.strokeStyle = "rgba(138,180,255,.95)"; ctx.beginPath(); ctx.arc(x, y, 5 * hr, 0, Math.PI * 2); ctx.stroke(); } }
+        tag(`${p.name} · ${p.status}`, X(p.labelAt.i), Y(p.labelAt.p) + (p.labelAt.up ? -14 : 16) * vr, colr);
+      }
+      const a = dw.agent;
+      if (a) {
+        const x0 = X(a.i0) ?? 0;
+        for (const [lab, v, c2] of [["MEGAMIND #" + a.seq + " Entry", a.entry, "#3d8bfd"], ["Stop", a.sl, "#f0585c"], ...a.targets.map((t, k) => ["Ziel " + (k + 1), t, "#1fbf8f"])]) {
+          const y = Y(v); if (y === null) continue; ctx.strokeStyle = c2; ctx.lineWidth = 1.4 * hr; ctx.setLineDash([2 * hr, 3 * hr]); seg(x0, y, W, y); ctx.setLineDash([]); tag(`${lab} ${v.toFixed(2)}`, W - 160 * hr, y, c2);
+        }
       }
     },
   };
@@ -415,6 +455,7 @@
         valid = D.validateBars(closed.slice(-1500), S.tf, isGoldView() ? (t, tf) => TOI.sessionBar(t, tf) : null);
         render(closed, forming, p);
         checkNewSignal(); paperStep(closed, p);
+        if (S.mmDraw) liveAnalysis(false);
         if (forming) liveProvisional(); else { provisional = null; renderLive(); }
         renderDash();
       } while (fullAgain);
@@ -436,6 +477,120 @@
         renderLive(); renderSide();
       } while (provAgain);
     } catch (e) { logErr("Vorschau", e); } finally { provBusy = false; }
+  }
+
+  // ═══════════════ MEGAMIND: Live-Analyse & Zeichnungen ═══════════════
+  let analysis = null, lastScan = null, focusId = null;
+  function liveAnalysis(force) {
+    if (!(S.mmDraw || force) || !lastClosedArr || !lastRun) return null;
+    const vb = lastClosedArr, n = vb.length, k = S.tf >= 14400 ? 4 : 4;
+    const sc = PAT.scan(vb, { k }); lastScan = { sc, bars: vb, market: S.market, tf: S.tf };
+    const A = sc.atr, aN = A[n - 1], price = bars.length ? bars[bars.length - 1].close : vb[n - 1].close;
+    // relevante Formationen: aktiv + in den letzten 150 Kerzen beendet (invalidierte bleiben sichtbar), max. 6
+    // Nicht überladen: max. 3 Formationen – laufende zuerst, beendete nur, wenn jung (≤ 60 Kerzen), davon höchstens eine invalidierte/gescheiterte
+    const deadSt = ["INVALIDATED", "EXPIRED", "FAILED", "TIMEOUT"];
+    const live = sc.patterns.filter((p) => !p.closedStatus).sort((a, b) => b.detIdx - a.detIdx);
+    const done = sc.patterns.filter((p) => p.closedStatus && p.endIdx >= n - 60).sort((a, b) => b.endIdx - a.endIdx);
+    let pats = live.slice(0, 3);
+    for (const p of done) { if (pats.length >= 3) break; if (deadSt.includes(p.status) && pats.some((q) => deadSt.includes(q.status))) continue; pats.push(p); }
+    if (focusId && !pats.some((p) => p.id === focusId)) { const f = sc.patterns.find((p) => p.id === focusId); if (f) pats.push(f); }
+    const disp = pats.map((p) => {
+      const dead = ["INVALIDATED", "EXPIRED", "FAILED", "TIMEOUT"].includes(p.status);
+      const end = p.bIdx ?? (p.closedStatus ? p.endIdx : n - 1);
+      const lines = p.lines.map((L) => { const to = L.role === "pole" || L.role === "handle" ? L.i2 : end; return { i1: L.i1, p1: L.p1, i2: to, p2: PAT.lineAt(L, to), brk: L.role === "breakout" }; });
+      let zones = null;
+      const lvl = p.bLevel ?? (p.breakout.kind === "h" ? p.breakout.level : p.breakout.kind === "line" ? PAT.lineAt(p.breakout.line, n - 1) : NaN);
+      const tgt = Number.isFinite(p.target) ? p.target : Number.isFinite(lvl) && p.dir !== 0 && Number.isFinite(p.targetFromBreakout) ? lvl + p.targetFromBreakout : NaN;
+      if (Number.isFinite(lvl) && Number.isFinite(tgt) && Number.isFinite(p.stop)) { const i0 = p.bIdx ?? n - 1; zones = { i0, i1: i0 + 15, entry: [lvl - 0.15 * aN, lvl + 0.15 * aN], stop: [lvl, p.stop], target: [lvl, tgt] }; }
+      const lastPt = p.points[p.points.length - 1];
+      return { id: p.id, type: p.type, name: p.name, status: p.status, dir: p.dir, dead, lines, points: p.points, zones, retest: p.retest ? { i: p.retest.i, p: vb[p.retest.i].close } : null, labelAt: { i: p.points[0].i, p: p.points[0].p, up: p.points[0].type === 1 }, raw: p };
+    });
+    // Trendlinien aus den letzten zwei bestätigten Hochs bzw. Tiefs
+    const piv = sc.pivots, hs = piv.filter((q) => q.type === 1).slice(-2), ls = piv.filter((q) => q.type === -1).slice(-2), trend = [];
+    for (const [pr, d] of [[hs, -1], [ls, 1]]) if (pr.length === 2 && pr[0].i >= n - 250) { const L = { i1: pr[0].i, p1: pr[0].p, i2: pr[1].i, p2: pr[1].p }; trend.push({ i1: L.i1, p1: L.p1, i2: n - 1, p2: PAT.lineAt(L, n - 1), dir: d }); }
+    // Liquidität: gleiche Hochs/Tiefs (≥ 2 Swingpunkte innerhalb 0,25 ATR) der letzten 300 Kerzen
+    const liq = [];
+    for (const t of [1, -1]) {
+      const q = piv.filter((x) => x.type === t && x.i >= n - 300).sort((a, b) => a.p - b.p);
+      for (let i = 0; i < q.length; i++) { let j = i; while (j + 1 < q.length && q[j + 1].p - q[i].p <= 0.25 * aN) j++; if (j > i) { const grp = q.slice(i, j + 1); liq.push({ i0: Math.min(...grp.map((x) => x.i)), top: grp[grp.length - 1].p + 0.1 * aN, bottom: grp[0].p - 0.1 * aN, n: grp.length, mid: (grp[0].p + grp[grp.length - 1].p) / 2 }); i = j; } }
+    }
+    liq.sort((a, b) => Math.abs(a.mid - price) - Math.abs(b.mid - price)); liq.splice(2);
+    // Agenten-Position im selben Markt/TF
+    const ag = MMUI && MMUI.state, ap = ag && ag.acct.pos && ag.market === S.market && ag.tf === S.tf ? ag.acct.pos : null;
+    const agent = ap ? { seq: ap.seq, entry: ap.entry, sl: ap.sl, targets: ap.targets.filter((t) => !t.done).map((t) => t.price), i0: vb.findIndex((b) => b.time >= ap.signalTime) } : null;
+    overlay.dw = S.mmDraw || force ? { patterns: disp, trend, liq, agent, focus: focusId } : null;
+    overlay.update();
+    // Bericht
+    const ds = dsChart(), r = lastRun.rows[lastRun.rows.length - 1];
+    const act = disp.filter((p) => !p.dead && p.status === "FORMING");
+    const trig = act.map((p) => { const L = p.raw.breakout; const lv = L.kind === "h" ? L.level : L.kind === "line" ? PAT.lineAt(L.line, n - 1) : NaN; return Number.isFinite(lv) ? `${p.name}: Schluss ${p.dir === 1 ? "über" : p.dir === -1 ? "unter" : "jenseits"} ${lv.toFixed(2)} (${((lv - price) / aN).toFixed(1)} ATR entfernt)` : `${p.name}: Ausbruch aus einer der beiden Linien`; });
+    const best = disp.find((p) => !p.dead && p.zones && p.dir !== 0);
+    const libSt = (type) => { const st = RESEARCH && RESEARCH.registry.strategies.find((x) => x.id === "pattern-" + type); return st ? st.status : "—"; };
+    analysis = { title: `${M().name} ${TF_LABEL[S.tf]}`, at: nowS(), patterns: disp.map((p) => ({ id: p.id, name: p.name, status: p.status, detTime: p.raw.detTime, bTime: p.raw.bTime })),
+      steps: [
+        { k: "1 Datenqualität", v: `${ds.status}${ds.reasons.length ? " – " + ds.reasons.join(", ") : ""} · fehlende Kerzen ${valid ? valid.missing : "—"}` },
+        { k: "2 Chart", v: `${n} geschlossene Kerzen bis ${fmtT(vb[n - 1].time)} · Kurs ${px(price)}` },
+        { k: "3 Marktstruktur", v: `Struktur ${r.structState === 1 ? "steigend (HH/HL)" : r.structState === -1 ? "fallend (LH/LL)" : "neutral"} · HTF ${r.htfActive ? (r.htfDir === 1 ? "steigend" : r.htfDir === -1 ? "fallend" : "neutral") : "n. v."}` },
+        { k: "4 Swingpunkte", v: `${piv.length} bestätigte Swingpunkte (Stärke ${k}) · letztes Hoch ${hs.length ? px(hs[hs.length - 1].p) : "—"} · letztes Tief ${ls.length ? px(ls[ls.length - 1].p) : "—"}` },
+        { k: "5 Pattern-Kandidaten", v: `${sc.patterns.length} Formationen in ${n} Kerzen erkannt, ${disp.length} relevant (${act.length} in Bildung)` },
+        { k: "6 Gezeichnet", v: disp.length ? disp.map((p) => `${p.name} (${p.status})`).join(", ") : "keine – nichts Relevantes" },
+        { k: "7 Trendlinien", v: trend.length ? trend.map((t) => `${t.dir === 1 ? "Unterstützung" : "Widerstand"} bei ${px(t.p2)}`).join(" · ") : "keine aktuelle" },
+        { k: "8 Support/Resistance", v: `${overlay.zones.length} Zonen (TOI-Engine)` },
+        { k: "9 Liquidität", v: liq.length ? liq.map((z) => `${px(z.mid)} (×${z.n})`).join(" · ") : "keine gleichen Hochs/Tiefs" },
+        { k: "10 Trigger", v: trig.length ? trig.join(" · ") : "kein offener Formations-Trigger" },
+        { k: "11 Szenario", v: best ? `${best.name}: Entry-Zone ${px(best.zones.entry[0])}–${px(best.zones.entry[1])} · Stop ${px(best.zones.stop[1])} · Ziel ${px(best.zones.target[1])} (Formation als Strategie: ${libSt(best.type)})` : "kein Formations-Szenario" },
+      ],
+      risks: [ds.status === "LIVE" ? "Daten aktuell" : `Datenstatus ${ds.status} – keine Signale`, "Keine der Formationen hat das Lab-Gate nach Kosten bestanden – Zeichnung ist Analyse, kein Signal",
+        "Formationen bleiben nach Erkennung unverändert (kein Repaint); Ziel/Stop richtungsoffener Formationen entstehen erst beim Ausbruch", isGoldView() ? "PAXG/XAUT ≠ Spot-Gold ≠ eToro-Kurs" : "Krypto: 1 % eToro-Gebühr je Seite"] };
+    if (MMUI) MMUI.render();
+    return analysis;
+  }
+  chart.subscribeClick((param) => {
+    if (!overlay.dw || !param.point || param.logical === undefined || !lastScan) return;
+    const idx = Math.round(param.logical), price = candles.coordinateToPrice(param.point.y); if (price === null) return;
+    const aN = lastScan.sc.atr[Math.min(lastScan.bars.length - 1, Math.max(0, idx))] || 1;
+    let best = null, bd = Infinity;
+    for (const p of overlay.dw.patterns) {
+      const lo = Math.min(...p.points.map((q) => q.i)) - 3, hi = Math.max(p.zones ? p.zones.i1 : 0, ...p.lines.map((l) => l.i2)) + 3;
+      if (idx < lo || idx > hi) continue;
+      let d = Math.min(...p.points.map((q) => Math.abs(q.p - price) + Math.abs(q.i - idx) * 0.05 * aN));
+      for (const L of p.lines) if (idx >= L.i1 && idx <= L.i2) d = Math.min(d, Math.abs(L.p1 + (L.p2 - L.p1) * (idx - L.i1) / Math.max(1, L.i2 - L.i1) - price));
+      if (p.zones && idx >= p.zones.i0 && idx <= p.zones.i1) { const z = p.zones; const lo2 = Math.min(z.stop[1], z.target[1]), hi2 = Math.max(z.stop[1], z.target[1]); if (price >= lo2 && price <= hi2) d = Math.min(d, 0.5 * aN); }
+      if (d < bd) { bd = d; best = p; }
+    }
+    if (best && bd <= 2 * aN) showPatternDialog(best.raw);
+  });
+  function showPatternDialog(p) {
+    focusId = p.id; liveAnalysis(true);
+    const ag = MMUI && MMUI.state, trades = ag ? ag.acct.closed.filter((t) => t.patternId === p.id) : [], open = ag && ag.acct.pos && ag.acct.pos.patternId === p.id ? ag.acct.pos : null;
+    const logs = ag ? ag.log.filter((l) => l.ref === p.id) : [];
+    const st = RESEARCH && RESEARCH.registry.strategies.find((x) => x.id === "pattern-" + p.type);
+    const rk = ag && ag.learn.ranking.find((x) => x.id === "pattern-" + p.type);
+    let why;
+    if (open) why = `MEGAMIND hat Paper-Trade #${open.seq} auf diesen Ausbruch eröffnet.`;
+    else if (trades.length) why = `MEGAMIND hat ${trades.length} Paper-Trade(s) auf diese Formation ausgeführt: ` + trades.map((t) => `#${t.seq} ${eur(t.pnlEur, true)}`).join(", ");
+    else if (p.status === "FORMING") why = "Kein Trade: Formation noch nicht bestätigt (kein Ausbruch per Schlusskurs).";
+    else if (["INVALIDATED", "EXPIRED"].includes(p.status)) why = `Kein Trade: Formation ${p.status === "INVALIDATED" ? "vor dem Ausbruch invalidiert" : "ohne Ausbruch verfallen"}.`;
+    else if (!ag || ag.market !== S.market || ag.tf !== S.tf) why = `Kein Agenten-Bezug: MEGAMIND beobachtet ${ag ? `${MARKETS[ag.market].name} ${TF_LABEL[ag.tf]}` : "nichts"} (${ag ? ag.mode : "—"}).`;
+    else if (rk && !rk.rank) why = `Blockiert: Strategie „${rk.name}“ ist ${rk.state} – ${rk.stateReason}.`;
+    else if (ag.mode !== "RUNNING") why = `Kein Trade: MEGAMIND ist ${ag.mode}.`;
+    else why = "Kein Trade auf diese Formation protokolliert (Ausbruch lag vor dem Agenten-Start, Position offen oder Risk-Engine – siehe Live-Log).";
+    const ev = p.events.map((e) => `<li><b>${e.status}</b> ${fmtT(e.t)} – ${esc(e.note || "")}</li>`).join("");
+    $("patDlgBody").innerHTML = `<h3>${esc(p.name)} <span class="hs hs-${p.status}">${p.status}</span></h3><div class="mu">${esc(PAT.CATALOG[p.type].category)} · erkannt ${fmtT(p.detTime)} (Bestätigung des letzten Swingpunkts) · Version ${p.version}</div>` +
+      `<h4>Warum erkannt – Regeln</h4><ul class="xl">${p.rules.map((r) => `<li><span class="s ${r.ok ? "ok" : "no"}">${r.ok ? "✓" : "✗"}</span><span>${esc(r.name)}${r.value ? ` <span class="mu">(${esc(r.value)})</span>` : ""}${r.required ? "" : ' <span class="mu">– informativ</span>'}</span></li>`).join("")}</ul>` +
+      `<h4>Verwendete Punkte</h4><div class="mu">${p.points.map((q) => `${esc(q.label || "")} ${px(q.p)} (${fmtT(q.t)})`).join(" · ")}</div>` +
+      `<h4>Status</h4><dl class="kv"><dt>Bestätigt</dt><dd>${p.bTime ? "ja – " + fmtT(p.bTime) + " @ " + px(p.bPrice) : "nein"}</dd><dt>Trigger</dt><dd>${esc(PAT.CATALOG[p.type].trigger)}</dd><dt>Invalidierung</dt><dd>${esc(PAT.CATALOG[p.type].invalid)}${Number.isFinite(p.invalid) ? " · Niveau " + px(p.invalid) : ""}</dd><dt>Stop / Ziel</dt><dd>${px(p.stop)} / ${px(p.target)}</dd><dt>Retest</dt><dd>${p.retest ? fmtT(p.retest.t) : "—"}</dd></dl>` +
+      `<h4>Verlauf</h4><ul>${ev}</ul><h4>Trade ausgelöst oder blockiert?</h4><div>${esc(why)}</div>` + (logs.length ? `<div class="mu" style="margin-top:4px">${logs.slice(-4).map((l) => esc(new Date(l.t * 1000).toLocaleTimeString("de-DE") + " " + l.step + ": " + l.msg)).join("<br>")}</div>` : "") +
+      `<h4>Evidenz als Strategie</h4><div class="mu">${st ? `Strategy Registry: ${st.status}` : "noch nicht getestet"} – Erkennung ≠ Profitabilität. Details in der Pattern Library.</div>`;
+    $("dlgPat").showModal();
+  }
+  function setDraw(on) { S.mmDraw = !!on; save(); if (on) liveAnalysis(true); else { overlay.dw = null; focusId = null; overlay.update(); } }
+  function focusPattern(id) { focusId = id; S.mmDraw = true; save(); go("chart"); liveAnalysis(true); const p = lastScan && lastScan.sc.patterns.find((x) => x.id === id); if (p) { const i0 = p.points[0].i; chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, i0 - 40), to: (p.bIdx ?? p.endIdx) + 40 }); } }
+  function findPatternInChart(type) {
+    S.mmDraw = true; save(); go("chart"); liveAnalysis(true);
+    const p = lastScan && lastScan.sc.patterns.filter((x) => x.type === type).pop();
+    if (!p) { toast(`Keine „${PAT.CATALOG[type].name}“ im geladenen ${M().name}-${TF_LABEL[S.tf]}-Chart erkannt.`); return; }
+    focusPattern(p.id); toast(`${p.name} vom ${fmtT(p.detTime)} · ${p.status}`);
   }
 
   // ═══════════════ Chart zeichnen ═══════════════
@@ -1148,7 +1303,7 @@
     document.querySelectorAll(".view").forEach((el) => el.classList.toggle("on", el.id === "v-" + v));
     document.querySelectorAll("#nav button").forEach((b) => (b.dataset.view === v ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
     if (v === "dash") renderDash(); if (v === "radar") renderRadar(); if (v === "konto") renderPaper(); if (v === "stats") renderStats(); if (v === "data") renderData();
-    if (v === "strat") renderStrat(); if (v === "risk") renderRisk();
+    if (v === "strat") renderStrat(); if (v === "risk") renderRisk(); if (v === "pat" && MMUI) loadResearch().then(() => MMUI.renderLibrary());
     if (v === "chart" && lastRun) { renderSide(); requestAnimationFrame(() => requestAnimationFrame(() => { applyFit(); overlay.update(); })); }
     if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
   }
@@ -1220,9 +1375,18 @@
     get radar() { return radarEntries(); }, get conn() { return conn; }, get valid() { return valid; }, get settings() { return S; },
     simTick(dp) { const l = bars[bars.length - 1]; if (!l) return; const c = l.close + dp; onLiveBar({ time: l.time, open: l.open, high: Math.max(l.high, c), low: Math.min(l.low, c), close: c, volume: l.volume + 1 }, false); },
     go, reload: loadChart, radarScan, get research() { return RESEARCH; }, get riskLog() { return riskLog; },
+    get megamind() { return MMUI; }, liveAnalysis, get drawings() { return overlay.dw; }, showPatternDialog, focusPattern,
+    /** Bildschirmposition eines Kerzenindex/Preises (für Klick-Tests) */
+    screenPoint(i, price) { const r = $("chartMain").getBoundingClientRect(), x = chart.timeScale().logicalToCoordinate(i), y = candles.priceToCoordinate(price); return x === null || y === null ? null : { x: r.left + x, y: r.top + y }; },
   };
+  let MMUI = null;
+  try {
+    MMUI = window.TOIMegamindUI.init({ D, TOI, PAT, MM, Learn, Risk, Lab, TF_LABEL, go, toast, esc, fmtT, eur, px, ago, nowS,
+      research: () => RESEARCH, killSwitch: () => !!S.killSwitch, eurusd: () => EURUSD, costFor: (mk) => { const c = costFor(mk); return { spread: c.spread || 0, slippage: c.slippage || 0, commissionPct: c.commissionPct || 0, slipPct: c.commissionPct ? 0.02 : 0 }; },
+      liveAnalysis, setDraw, analysisState: () => analysis, focusPattern, findPatternInChart, agentChanged: () => { if (S.mmDraw && curView === "chart") liveAnalysis(false); } });
+  } catch (e) { logErr("MEGAMIND", e); }
   renderMarkets(); renderTfSeg(); renderInd(); fillRadarFilters(); updNotify();
-  const h = (location.hash || "").slice(1); go(["dash", "radar", "chart", "konto", "stats", "data", "strat", "risk"].includes(h) ? h : curView);
+  const h = (location.hash || "").slice(1); go(["dash", "radar", "chart", "konto", "stats", "data", "strat", "risk", "pat"].includes(h) ? h : curView);
   loadEurUsd(); refreshTickers(); loadResearch().then(() => { loadChart().then(() => radarScan()); if (curView === "strat") renderStrat(); });
   setInterval(tick1s, 1000);
   setInterval(radarScan, 60000);

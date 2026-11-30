@@ -1,5 +1,7 @@
 # Trading Overlay Intelligence (TOI)
 
+> **Version 3.1 – MEGAMIND:** schwebender Roboter (unten rechts) mit autonomem Paper-Loop, sofortiger +/- Analyse und sichtbarem Lernen nach jedem Trade, Pattern Library mit 18 Formationen und Live-Zeichnungen im Chart. Doku: [`docs/MEGAMIND.md`](docs/MEGAMIND.md), [`docs/PATTERNS.md`](docs/PATTERNS.md).
+>
 > **Version 3.0:** Trading-Intelligence-Plattform im Browser – https://431lm.github.io/ETOt/app/ · Beschreibung: [`docs/WEB-APP.md`](docs/WEB-APP.md) · Audit: [`docs/AUDIT-3.md`](docs/AUDIT-3.md) · Strategie-Governance: [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md)
 >
 > **Stand der Evidenz (Lab-Lauf 2026-11-30, nach Kosten):** Von 26 getesteten Strategie×Markt×TF-Kombinationen hat nur **Turtle/Donchian auf Gold 4h** das vorab festgelegte Gate bestanden (→ Paper-Test, keine Echtgeldfreigabe; deutlich regimeabhängig). Die eigene TOI-Core-Logik ist überall **abgelehnt** und wird im Radar als BLOCKED angezeigt. Ohne validierten, frischen Kandidaten zeigt die App „KEIN TRADE“.

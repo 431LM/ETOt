@@ -13,7 +13,7 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
 (async () => {
   const browser = await chromium.launch(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY } } : {});
   // ── Desktop ──
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   const page = await ctx.newPage(); const errs = [];
   page.on("pageerror", (e) => errs.push(e.message)); page.on("console", (m) => m.type() === "error" && errs.push(m.text()));
   page.on("dialog", (d) => d.accept());
@@ -64,19 +64,58 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
   await page.click("#ksBtn"); const ks1 = await page.evaluate(() => window.__TOI_APP__.settings.killSwitch);
   await page.click("#ksBtn"); const ks2 = await page.evaluate(() => window.__TOI_APP__.settings.killSwitch);
   check("Risiko: Kill-Switch schaltet", ks1 === true && ks2 === false);
+  // ── MEGAMIND ──
+  await page.evaluate(() => window.__TOI_APP__.go("chart")); await page.waitForTimeout(500);
+  await page.click("#mmFab"); await page.waitForTimeout(200);
+  check("MEGAMIND: Roboter öffnet das Panel", await page.isVisible("#mmPanel"));
+  await page.click('#mmPanel [data-mm="START"]');
+  await page.waitForFunction(() => window.__TOI_APP__.megamind.state.log.some((l) => l.step === "NEXT SCAN"), null, { timeout: 120000 });
+  const mm = await page.evaluate(() => { const s = window.__TOI_APP__.megamind.state; return { mode: s.mode, steps: [...new Set(s.log.map((l) => l.step))], ranked: s.learn.ranking.filter((r) => r.rank).length, logTimes: s.log.every((l) => l.t > 1.7e9) }; });
+  check("MEGAMIND: START → echter Scan-Zyklus mit allen Kernschritten", mm.mode === "RUNNING" && ["DATA CHECK", "MARKET SCAN", "REGIME DETECTION", "PATTERN DETECTION", "POSITION MANAGEMENT", "STRATEGY SELECTION", "STRATEGY RE-RANKING", "NEXT SCAN"].every((x) => mm.steps.includes(x)), mm.steps.join(","));
+  check("MEGAMIND: Rangliste und echte Zeitstempel im Log", mm.ranked > 0 && mm.logTimes, `${mm.ranked} Strategien im Ranking`);
+  await page.click('#mmPanel [data-mm="PAUSE"]');
+  check("MEGAMIND: PAUSE", (await page.evaluate(() => window.__TOI_APP__.megamind.state.mode)) === "PAUSED");
+  await page.reload(); await page.waitForFunction(() => window.__TOI_APP__ && window.__TOI_APP__.lastRun, null, { timeout: 90000 });
+  const rs = await page.evaluate(() => { const s = window.__TOI_APP__.megamind.state; return { mode: s.mode, restart: s.log.some((l) => /Neustart/.test(l.msg)) }; });
+  check("MEGAMIND: Zustand übersteht Neuladen (Persistenz)", rs.mode === "PAUSED" && rs.restart, JSON.stringify(rs));
+  await page.click("#mmFab"); await page.click('#mmPanel [data-mm="STOP"]'); await page.waitForTimeout(200);
+  check("MEGAMIND: STOP", (await page.evaluate(() => window.__TOI_APP__.megamind.state.mode)) === "STOPPED");
+  for (const tab of ["setup", "trade", "perf", "strat", "risk", "analysis", "learn"]) { await page.click(`#mmPanel [data-tab="${tab}"]`); await page.waitForTimeout(80); }
+  check("MEGAMIND: ADAPTIVE LEARNING sichtbar", /ADAPTIVE LEARNING/.test(await page.textContent("#mmBody")));
+  await page.click('#mmPanel [data-mm="DRAW"]'); await page.waitForTimeout(1500);
+  const dw = await page.evaluate(() => { const d = window.__TOI_APP__.drawings; if (!d) return null; const p = d.patterns[0]; const q = p ? p.points[Math.min(1, p.points.length - 1)] : null; return { n: d.patterns.length, first: q ? { i: q.i, p: q.p } : null }; });
+  check("MEGAMIND: Formationen im Chart gezeichnet (max. 3, nicht überladen)", dw && dw.n >= 1 && dw.n <= 3, dw && dw.n + " Formationen");
+  await page.click("#mmClose");
+  if (dw && dw.first) {
+    const pt = await page.evaluate((q) => window.__TOI_APP__.screenPoint(q.i, q.p), dw.first);
+    if (pt) { await page.mouse.click(pt.x, pt.y); await page.waitForTimeout(400); }
+    const open = await page.evaluate(() => document.getElementById("dlgPat").open);
+    const txt = open ? await page.textContent("#patDlgBody") : "";
+    check("MEGAMIND: Klick auf Formation im Chart zeigt Regeln und Trade-Begründung", open && /Regeln/.test(txt) && /Trade ausgelöst oder blockiert/.test(txt), pt ? "" : "Punkt außerhalb des sichtbaren Bereichs");
+    if (open) await page.click("#dlgPat button");
+  }
+  await page.evaluate(() => window.__TOI_APP__.go("pat")); await page.waitForTimeout(600);
+  check("Pattern Library: 18 Formationen mit Diagramm", (await page.$$("#patLib .patCard svg")).length === 18);
+  await page.click('#patLib .patCard[data-type="double-top"]'); await page.waitForTimeout(300);
+  const det = await page.textContent("#patDetail");
+  check("Pattern Library: Detailkarte mit Regeln, Erkennung und Lab-Ergebnis", /Erkennungsregeln/.test(det) && /Historische Erkennung/.test(det) && /Als Strategie getestet/.test(det));
+  await page.evaluate(() => window.__TOI_APP__.go("data")); await page.waitForTimeout(300);
   check("Datenlage zeigt Gold-Quellenvergleich", /PAXG/.test(await page.textContent("#dqCross")) || /Warte/.test(await page.textContent("#dqCross")));
   check("Keine Konsolenfehler (Desktop)", errs.length === 0, errs.join(" | "));
   await ctx.close();
   // ── Mobil / iPad ──
   for (const [name, dev] of [["iPad hoch", devices["iPad Pro 11"]], ["iPhone", devices["iPhone 13"]]]) {
-    const c = await browser.newContext({ ...dev }); const p = await c.newPage(); const e2 = [];
+    const c = await browser.newContext({ ...dev, reducedMotion: "reduce" }); const p = await c.newPage(); const e2 = [];
     p.on("pageerror", (e) => e2.push(e.message));
     await p.goto(URL + "#dash");
     await p.waitForFunction(() => window.__TOI_APP__.lastRun, null, { timeout: 90000 });
     let overflow = false;
-    for (const v of ["dash", "chart", "radar", "konto", "stats", "data", "strat", "risk"]) { await p.evaluate((v) => window.__TOI_APP__.go(v), v); await p.waitForTimeout(400); overflow = overflow || (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)); }
+    for (const v of ["dash", "chart", "radar", "konto", "stats", "data", "strat", "risk", "pat"]) { await p.evaluate((v) => window.__TOI_APP__.go(v), v); await p.waitForTimeout(400); overflow = overflow || (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)); }
     const nav = await p.evaluate(() => getComputedStyle(document.getElementById("nav")).position);
     check(`${name}: kein horizontaler Überlauf, untere Navigation`, !overflow && nav === "fixed");
+    await p.click("#mmFab"); await p.waitForTimeout(200);
+    const lay = await p.evaluate(() => { const f = document.getElementById("mmFab").getBoundingClientRect(), n = document.getElementById("nav").getBoundingClientRect(), pn = document.getElementById("mmPanel").getBoundingClientRect(); return { fabAboveNav: f.bottom <= n.top + 1, panelInside: pn.left >= 0 && pn.right <= innerWidth + 1 && pn.bottom <= n.top + 1 }; });
+    check(`${name}: MEGAMIND-Roboter über der Navigation, Panel passt auf den Bildschirm`, lay.fabAboveNav && lay.panelInside, JSON.stringify(lay));
     check(`${name}: keine Fehler`, e2.length === 0, e2.join(" | "));
     await c.close();
   }

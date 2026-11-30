@@ -17,10 +17,12 @@ const fs = require("fs"), path = require("path"), zlib = require("zlib");
 const TOI = require("../web/toi-engine.js");
 const L = require("../web/js/lab.js");
 const D = require("../web/js/data.js");
+const PAT = require("../web/js/patterns.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const DATA = path.join(ROOT, "research", "data");
 const USE_CACHE = process.argv.includes("--cache");
+const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7); // z. B. --only=pattern- (nur diese Strategien validieren)
 const RUN_ID = new Date().toISOString().replace(/[:.]/g, "-");
 
 // Kostenmodelle (Annahmen, dokumentiert in docs/GOVERNANCE.md)
@@ -49,13 +51,37 @@ async function loadBars(market, tf, need) {
 
 function registryLoad() {
   const f = path.join(ROOT, "strategies", "registry.json");
-  if (fs.existsSync(f)) return JSON.parse(fs.readFileSync(f, "utf8"));
+  if (fs.existsSync(f)) {
+    const reg = JSON.parse(fs.readFileSync(f, "utf8"));
+    // neu hinzugekommene Strategien (z. B. Chart-Formationen) aufnehmen – Start bei RESEARCH
+    for (const id of Object.keys(L.STRATEGIES)) if (!reg.strategies.some((s) => s.id === id)) {
+      const st = L.STRATEGIES[id];
+      reg.strategies.push({ id, name: st.name, version: st.version, source: st.pattern ? "Klassische Formation (Edwards & Magee; Bulkowski) – Regeln: web/js/patterns.js, Doku: docs/PATTERNS.md" : "—", evidence: st.pattern ? "C" : "—", status: "RESEARCH", history: [], deployments: {} });
+    }
+    return reg;
+  }
   const cat = JSON.parse(fs.readFileSync(path.join(ROOT, "research", "catalog.json"), "utf8"));
   return { version: 1, gate: L.GATE, strategies: cat.candidates.map((c) => ({ id: c.id, name: c.name, version: (L.STRATEGIES[c.id] || {}).version || "—", source: c.source, evidence: c.evidence, status: "RESEARCH", history: [], deployments: {} })) };
 }
 
+/** Prüft, ob die Erkennung auf gekürzten Daten dieselben Formationen liefert (kein Repaint, kein Lookahead). */
+function prefixAudit(bars, k) {
+  const full = PAT.scan(bars, { k }).patterns; let compared = 0, deviations = 0;
+  for (const frac of [0.25, 0.5, 0.75, 0.97]) {
+    const cut = Math.floor(bars.length * frac), part = PAT.scan(bars.slice(0, cut + 1), { k }).patterns, ref = full.filter((p) => p.detIdx <= cut);
+    if (part.length !== ref.length) { deviations += Math.abs(part.length - ref.length); continue; }
+    for (let q = 0; q < ref.length; q++) {
+      const a = ref[q], b = part[q]; compared++;
+      const sig = (x) => JSON.stringify([x.id, x.points, x.lines, x.rules, x.height, x.width, x.events.filter((e) => e.i <= cut), x.bIdx !== undefined && x.bIdx <= cut ? [x.target, x.stop] : null]);
+      if (sig(a) !== sig(b)) deviations++;
+    }
+  }
+  return { compared, deviations };
+}
+
 async function main() {
   const reg = registryLoad();
+  const patternReport = { version: PAT.VERSION, generated: new Date().toISOString(), datasets: [] };
   const now = new Date().toISOString();
   const results = [];
   const trialsFile = path.join(ROOT, "research", "trials.jsonl");
@@ -67,9 +93,11 @@ async function main() {
     let bars = pack.bars.map((x) => ({ time: x[0], open: x[1], high: x[2], low: x[3], close: x[4], volume: x[5] }));
     if (m.goldHours) bars = bars.filter((b) => TOI.sessionBar(b.time, job.tf));
     const val = D.validateBars(bars, job.tf, m.goldHours ? (t, tf) => TOI.sessionBar(t, tf) : null);
+    { const sc = PAT.scan(bars, { k: 4 }); patternReport.datasets.push({ market: job.market, tf: job.tf, bars: bars.length, from: bars[0].time, to: bars[bars.length - 1].time, source: pack.source, k: 4, stats: PAT.detectionStats(sc.patterns), audit: prefixAudit(bars, 4) }); }
     console.log(`\n${job.market} ${D.TF_LABEL[job.tf]}: ${bars.length} Kerzen ${new Date(bars[0].time * 1000).toISOString().slice(0, 10)} → ${new Date(bars[bars.length - 1].time * 1000).toISOString().slice(0, 10)} · fehlend ${val.missing} · ungültig ${val.invalid}`);
     for (const s of reg.strategies) {
       const strat = L.STRATEGIES[s.id]; if (!strat) continue;
+      if (ONLY && !s.id.startsWith(ONLY)) continue;
       if (strat.tfs && !strat.tfs.includes(job.tf)) continue;
       const key = `${job.market}|${job.tf}`;
       const dep = s.deployments[key] = s.deployments[key] || { status: "RECONSTRUCTED", history: [] };
@@ -103,7 +131,11 @@ async function main() {
   }
   reg.gate = L.GATE; reg.updated = now; reg.lastRun = RUN_ID;
   fs.writeFileSync(path.join(ROOT, "strategies", "registry.json"), JSON.stringify(reg, null, 1));
-  fs.writeFileSync(path.join(ROOT, "research", "results.json"), JSON.stringify({ run: RUN_ID, generated: now, gate: L.GATE, results }, null, 0));
+  fs.writeFileSync(path.join(ROOT, "research", "patterns.json"), JSON.stringify(patternReport, null, 1));
+  // Ergebnisse früherer Läufe für nicht neu validierte Kombinationen behalten
+  const resFile = path.join(ROOT, "research", "results.json");
+  if (ONLY && fs.existsSync(resFile)) { const old = JSON.parse(fs.readFileSync(resFile, "utf8")).results || []; for (const r of old) if (!results.some((x) => x.strategy === r.strategy && x.market === r.market && x.tf === r.tf)) results.push(r); }
+  fs.writeFileSync(resFile, JSON.stringify({ run: RUN_ID, generated: now, gate: L.GATE, results }, null, 0));
   console.log(`\nRegistry: ${reg.strategies.map((s) => `${s.id}=${s.status}`).join(", ")}`);
 }
 main().catch((e) => { console.error(e); process.exit(1); });

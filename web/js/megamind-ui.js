@@ -1,0 +1,359 @@
+/*
+ * megamind-ui.js – sichtbare MEGAMIND-Oberfläche: schwebender Roboter, Kontroll-Panel, Live-Log, Adaptive Learning,
+ * Pattern Library und die Agenten-Schleife im Browser. Wird von app.js mit init(api) gestartet.
+ *
+ * Ehrlich: Die Schleife läuft, solange die App geöffnet ist (Browser/iPad im Vordergrund). Beim erneuten Öffnen
+ * werden offene Positionen gegen die inzwischen geschlossenen Kerzen geprüft (Stop zuerst); neue Einstiege gibt es
+ * nie rückwirkend. Alle Log-Einträge stammen aus echten Schritten (megamind.js) – es gibt keine Animation ohne Prozess.
+ */
+(function (root) {
+  "use strict";
+  const KEY = "toi.megamind.v1";
+  let A = null, S = null, timer = null, busy = false, hist = null, histKey = "", lastRestMs = 0, lastError = null, panelTab = "live", lastNotified = 0;
+  const $ = (id) => document.getElementById(id);
+  const f2 = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d).replace(".", ",") : "—");
+  const sg = (x, d = 2) => (Number.isFinite(x) ? (x > 0 ? "+" : "") + x.toFixed(d).replace(".", ",") : "—");
+  const tm = (t) => (t ? new Date(t * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—");
+  const TFS = [300, 900, 1800, 3600, 14400];
+
+  // ───────────── Persistenz ─────────────
+  function load() {
+    try { const raw = localStorage.getItem(KEY); if (raw) { const s = A.MM.restore(raw, A.nowS()); if (s) return s; } } catch (e) { /* leer */ }
+    return A.MM.newState({ market: "GOLD", tf: 900, now: A.nowS() });
+  }
+  function save() { try { localStorage.setItem(KEY, A.MM.serialize(S)); } catch (e) { A.toast("MEGAMIND: Speichern im Browser nicht möglich"); } }
+
+  // ───────────── Evidenz aus dem Strategy Lab ─────────────
+  function evidence() {
+    const R = A.research(); const out = {};
+    if (!R) return out;
+    for (const r of R.results.results || []) {
+      if (r.market !== S.market && !(S.market === "XAUT" && r.market === "GOLD")) continue;
+      if (r.tf !== S.tf) continue;
+      const st = R.registry.strategies.find((x) => x.id === r.strategy), dep = st && st.deployments ? st.deployments[`${r.market}|${r.tf}`] : null;
+      out[r.strategy] = { expR: r.oos.expR, n: r.oos.trades, sd: r.oos.sdR, pMeanLE0: r.monteCarlo ? r.monteCarlo.pMeanLE0 : NaN, regimeExp: r.regime, mddP95: r.monteCarlo ? r.monteCarlo.maxDD_p95 : NaN, status: dep ? dep.status : null };
+    }
+    return out;
+  }
+  function cost() { return A.costFor(S.market); }
+
+  // ───────────── Agenten-Schleife ─────────────
+  async function cycle(force) {
+    if (busy) return; busy = true;
+    try {
+      const m = A.D.MARKETS[S.market], src = A.D.binance(m), tf = S.tf, now = A.nowS();
+      const gold = !!m.goldHours, inView = (b) => !gold || A.TOI.sessionBar(b.time, tf);
+      const k = `${S.market}|${tf}`;
+      if (!hist || histKey !== k) { hist = await src.history(tf, 3000); histKey = k; lastRestMs = Date.now(); }
+      else {
+        const fr = await src.latest(tf); lastRestMs = Date.now();
+        for (const b of fr) { const i = hist.length - 1; if (hist[i].time === b.time) hist[i] = b; else if (b.time > hist[i].time) hist.push(b); }
+        if (hist.length > 3600) hist = hist.slice(-3000);
+      }
+      lastError = null;
+      const closed = hist.filter((b) => b.time + tf <= now && inView(b));
+      const forming = hist[hist.length - 1];
+      const price = forming && forming.time + tf > now ? forming.close : closed.length ? closed[closed.length - 1].close : NaN;
+      const valid = A.D.validateBars(closed.slice(-1000), tf, gold ? (t, f) => A.TOI.sessionBar(t, f) : null);
+      const ds = A.D.dataStatus({ now: Date.now(), lastRestMs, lastTickMs: lastRestMs, validation: valid, streamState: "open", online: navigator.onLine, lastError, marketOpen: !gold || A.TOI.goldOpen(now) });
+      const gate = A.D.signalsAllowed(ds, tf);
+      const ctx = { now, bars: closed.slice(-900), histBars: closed, price, dataGate: { ok: gate.ok, reason: gate.reason || "", status: ds.status }, eurusd: A.eurusd(), evidence: evidence(), cost: cost(), killSwitch: A.killSwitch(), goldHours: gold };
+      const before = S.acct.closed.length, hadPos = !!S.acct.pos;
+      const lastClosed = closed.length ? closed[closed.length - 1].time : null;
+      if (closed.length >= 250 && (force || lastClosed !== S.lastBar)) A.MM.onBar(S, ctx);
+      else if (S.acct.pos) A.MM.onTick(S, ctx);
+      // Benachrichtigungen bei echten Ereignissen
+      for (const t of S.acct.closed.slice(before)) A.toast(`MEGAMIND Trade #${t.seq}: ${t.analysis ? t.analysis.result : ""} ${A.eur(t.pnlEur, true)} (${sg(t.r)} R) · ${t.strategyName}`, 6000);
+      if (!hadPos && S.acct.pos) A.toast(`MEGAMIND eröffnet Paper-Trade #${S.acct.pos.seq}: ${S.acct.pos.dir === 1 ? "Long" : "Short"} @ ${A.px(S.acct.pos.entry)} · ${S.acct.pos.strategyName}`, 6000);
+      save();
+    } catch (e) {
+      lastError = String(e.message || e);
+      S.log.push({ t: A.nowS(), step: "DATA CHECK", msg: "Datenabruf fehlgeschlagen: " + lastError, level: "bad" }); save();
+    } finally { busy = false; renderFab(); if (isOpen()) renderPanel(); A.agentChanged && A.agentChanged(); }
+  }
+  function ensureLoop() {
+    const want = S.mode === "RUNNING" || S.mode === "PAUSED";
+    if (want && !timer) { timer = setInterval(() => cycle(false), 10000); cycle(false); }
+    if (!want && timer) { clearInterval(timer); timer = null; }
+  }
+  function control(cmd) {
+    const price = hist && hist.length ? hist[hist.length - 1].close : NaN;
+    if (cmd === "STOP" && S.acct.pos && !confirm("MEGAMIND stoppen? Die offene Paper-Position wird zum aktuellen Kurs geschlossen.")) return;
+    A.MM.control(S, cmd, { now: A.nowS(), price, cost: cost(), histBars: null, evidence: evidence() });
+    save(); ensureLoop(); renderFab(); renderPanel(); A.agentChanged && A.agentChanged();
+  }
+
+  // ───────────── DOM ─────────────
+  const ROBOT = `<svg viewBox="0 0 64 64" aria-hidden="true"><line x1="32" y1="6" x2="32" y2="14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="6" r="3.5" fill="currentColor"/><rect x="12" y="14" width="40" height="32" rx="10" fill="none" stroke="currentColor" stroke-width="3.5"/><circle class="eye" cx="24" cy="29" r="4.5" fill="currentColor"/><circle class="eye" cx="40" cy="29" r="4.5" fill="currentColor"/><path d="M24 39h16" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M6 26v10M58 26v10" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/><path d="M22 46v8M42 46v8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>`;
+  function buildDom() {
+    const fab = document.createElement("button");
+    fab.id = "mmFab"; fab.type = "button"; fab.setAttribute("aria-label", "MEGAMIND öffnen"); fab.innerHTML = ROBOT + '<span id="mmFabDot"></span>';
+    document.body.appendChild(fab);
+    const p = document.createElement("aside");
+    p.id = "mmPanel"; p.hidden = true; p.setAttribute("aria-label", "MEGAMIND");
+    p.innerHTML = `
+      <div class="mmHead"><span class="mmLogo">${ROBOT}</span><div><b>MEGAMIND</b><div class="mu" id="mmSub"></div></div><button class="ibtn" id="mmClose" type="button" aria-label="Schließen">✕</button></div>
+      <div class="mmCtl">
+        <button class="btn pri" data-mm="START" type="button">▶ START AUTONOMOUS PAPER MODE</button>
+        <button class="btn" data-mm="PAUSE" type="button" id="mmPause">❚❚ PAUSE</button>
+        <button class="btn" data-mm="STOP" type="button">■ STOP</button>
+        <button class="btn" data-mm="ANALYZE" type="button">⟳ ANALYZE NOW</button>
+        <button class="btn" data-mm="DRAW" type="button">✎ DRAW PATTERNS</button>
+        <button class="btn" data-mm="CLEAR" type="button">⌫ CLEAR / HIDE DRAWINGS</button>
+      </div>
+      <div class="mmTabs" role="tablist">
+        <button data-tab="live" type="button">Live</button><button data-tab="setup" type="button">Setup</button><button data-tab="trade" type="button">Trade</button>
+        <button data-tab="learn" type="button">Learning</button><button data-tab="perf" type="button">Performance</button><button data-tab="strat" type="button">Strategien</button>
+        <button data-tab="risk" type="button">Risiken</button><button data-tab="analysis" type="button">Analyse</button><button data-mm="LIB" type="button">Patterns →</button>
+      </div>
+      <div class="mmBody" id="mmBody"></div>`;
+    document.body.appendChild(p);
+    fab.addEventListener("click", () => { p.hidden = !p.hidden; if (!p.hidden) renderPanel(); });
+    $("mmClose").addEventListener("click", () => { p.hidden = true; });
+    p.addEventListener("click", (e) => {
+      const b = e.target.closest("[data-mm]"); if (b) { action(b.dataset.mm); return; }
+      const t = e.target.closest("[data-tab]"); if (t) { panelTab = t.dataset.tab; renderPanel(); return; }
+      const st = e.target.closest("[data-set]"); if (st) return;
+      const tr = e.target.closest("[data-trade]"); if (tr) { const x = S.acct.closed.find((q) => q.id === tr.dataset.trade); if (x) showTrade(x); }
+      const pt = e.target.closest("[data-pat]"); if (pt) A.focusPattern(pt.dataset.pat);
+    });
+    p.addEventListener("change", (e) => {
+      const el = e.target.closest("[data-set]"); if (!el) return;
+      if (S.mode !== "STOPPED") { A.toast("Einstellungen nur im gestoppten Zustand änderbar"); renderPanel(); return; }
+      if (S.acct.pos) { A.toast("Erst die offene Position schließen (STOP)"); renderPanel(); return; }
+      if (el.dataset.set === "market") S.market = el.value; if (el.dataset.set === "tf") S.tf = +el.value; if (el.dataset.set === "book") S.book = el.value;
+      S.lastBar = null; S.learn.histCache = {}; hist = null; save(); renderPanel(); renderFab();
+    });
+  }
+  function action(a) {
+    if (a === "START") control(S.mode === "PAUSED" ? "RESUME" : "START");
+    else if (a === "PAUSE") control(S.mode === "PAUSED" ? "RESUME" : "PAUSE");
+    else if (a === "STOP") control("STOP");
+    else if (a === "ANALYZE") { A.liveAnalysis(true); panelTab = "analysis"; cycle(true); renderPanel(); }
+    else if (a === "DRAW") { A.setDraw(true); A.go("chart"); A.liveAnalysis(true); panelTab = "analysis"; renderPanel(); }
+    else if (a === "CLEAR") { A.setDraw(false); A.toast("Zeichnungen ausgeblendet"); }
+    else if (a === "LIB") { A.go("pat"); }
+  }
+  const isOpen = () => $("mmPanel") && !$("mmPanel").hidden;
+  function renderFab() {
+    const dot = $("mmFabDot"); if (!dot) return;
+    $("mmFab").dataset.mode = S.mode;
+    dot.title = S.mode;
+    $("mmFab").title = `MEGAMIND · ${S.mode}${S.acct.pos ? " · Position offen" : ""}`;
+  }
+
+  // ───────────── Panel-Inhalte ─────────────
+  function renderPanel() {
+    if (!isOpen()) return;
+    const M = A.D.MARKETS[S.market];
+    $("mmSub").innerHTML = `<span class="mmMode m-${S.mode}">${S.mode}</span> · ${S.book === "VALIDATED" ? "nur validierte Strategien" : "Exploration (nicht validiert, nur Paper)"} · ${A.esc(M.name)} ${A.TF_LABEL[S.tf]} · Konto ${A.eur(S.acct.balance)}`;
+    $("mmPause").textContent = S.mode === "PAUSED" ? "▶ FORTSETZEN" : "❚❚ PAUSE";
+    document.querySelectorAll("#mmPanel [data-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === panelTab)));
+    const fn = { live: pLive, setup: pSetup, trade: pTrade, learn: pLearn, perf: pPerf, strat: pStrat, risk: pRisk, analysis: pAnalysis }[panelTab] || pLive;
+    $("mmBody").innerHTML = fn();
+  }
+  function pipeline() {
+    const cur = S.cur && S.cur.step;
+    return `<div class="mmPipe">${A.MM.STEPS.map((s) => `<span class="${s === cur ? "on" : ""}">${s}</span>`).join("<i>↓</i>")}</div>` +
+      `<div class="hint">Zuletzt ausgeführt: <b>${A.esc(cur || "—")}</b> ${S.cur && S.cur.at ? "um " + tm(S.cur.at) : ""}${S.mode === "STOPPED" ? " · Agent gestoppt – keine Schritte" : ""}</div>`;
+  }
+  function settings() {
+    const dis = S.mode !== "STOPPED" ? " disabled" : "";
+    return `<div class="mmSet"><label>Markt <select data-set="market"${dis}>${Object.values(A.D.MARKETS).map((m) => `<option value="${m.id}"${m.id === S.market ? " selected" : ""}>${A.esc(m.name)}</option>`).join("")}</select></label>
+      <label>Timeframe <select data-set="tf"${dis}>${TFS.map((t) => `<option value="${t}"${t === S.tf ? " selected" : ""}>${A.TF_LABEL[t]}</option>`).join("")}</select></label>
+      <label>Modus <select data-set="book"${dis}><option value="EXPLORATION"${S.book === "EXPLORATION" ? " selected" : ""}>Exploration (Paper)</option><option value="VALIDATED"${S.book === "VALIDATED" ? " selected" : ""}>Nur validiert</option></select></label></div>` +
+      `<div class="hint">Exploration handelt auf Papier auch nicht validierte Strategien und Formationen, um Vorwärtsdaten zu sammeln. Diese Trades sind <b>keine</b> Freigabe und ändern die Strategy Registry nicht. Strategien mit klar negativer Evidenz bleiben ausgeschlossen.</div>`;
+  }
+  function logList(n) {
+    const L = S.log.slice(-n).reverse();
+    return L.length ? `<div class="mmLog">${L.map((l) => `<div class="lv-${l.level}"><span class="t">${tm(l.t)}</span><span class="s">${A.esc(l.step)}</span><span>${A.esc(l.msg)}</span></div>`).join("")}</div>` : '<div class="hint">Noch keine Einträge – START drücken. Einträge entstehen nur durch echte Schritte des Agenten.</div>';
+  }
+  function pLive() { return settings() + pipeline() + `<h4>Live-Log</h4>` + logList(80); }
+  function pSetup() {
+    const d = S.decision;
+    if (!d) return '<div class="hint">Noch keine Auswertung. START oder ANALYZE NOW.</div>';
+    return `<h4>Entscheidung (Kerze ${tm(d.bar)})</h4><div class="${d.trade ? "ok" : "notrade"}" style="font-size:18px">${d.trade ? "PAPER-TRADE ERÖFFNET" : "KEIN TRADE"}</div>` +
+      (d.reasons.length ? `<ul>${d.reasons.map((r) => `<li class="mu">${A.esc(r)}</li>`).join("")}</ul>` : "") +
+      `<h4>Kandidaten dieser Kerze</h4>` + (d.candidates.length ? `<table class="mmT"><tr><th>Strategie</th><th>Platz</th><th>Richtung</th><th>Stop</th><th>Filter</th></tr>${d.candidates.map((c) => `<tr><td>${A.esc(c.name)}</td><td>${c.rank}</td><td>${c.dir === 1 ? "Long" : "Short"}</td><td>${A.px(c.stop)}</td><td>${c.filter ? '<span class="wa">blockiert</span>' : "—"}</td></tr>`).join("")}</table>` : '<div class="hint">keine Signale</div>') +
+      `<h4>Formationen im Agenten-Markt</h4>` + (S.patternsSeen.length ? S.patternsSeen.map((p) => `<span class="tag">${A.esc(p.name)} · ${p.status}</span>`).join(" ") : '<div class="hint">keine relevanten</div>');
+  }
+  function pTrade() {
+    const ps = S.acct.pos;
+    if (!ps) return '<div class="hint">Keine offene Paper-Position.</div>' + (S.acct.closed.length ? `<h4>Letzter Trade</h4>${tradeCard(S.acct.closed[S.acct.closed.length - 1])}` : "");
+    const last = hist && hist.length ? hist[hist.length - 1].close : NaN;
+    const unreal = Number.isFinite(last) ? (ps.realized + ps.left * ps.dir * (last - ps.entry) / ps.risk - ps.costR) : NaN;
+    return `<h4>Aktive Paper-Position #${ps.seq}</h4><dl class="kv"><dt>Strategie</dt><dd>${A.esc(ps.strategyName)} ${A.esc(ps.version)}</dd><dt>Richtung</dt><dd>${ps.dir === 1 ? '<span class="ok">Long</span>' : '<span class="no">Short</span>'}</dd>` +
+      `<dt>Signal</dt><dd>${tm(ps.signalTime + S.tf)} @ ${A.px(ps.signalPrice)}</dd><dt>Ausführung</dt><dd>${tm(ps.fillTime)} @ ${A.px(ps.entry)}</dd><dt>Stop</dt><dd>${A.px(ps.sl)}${ps.sl !== ps.stop ? " (Einstand)" : ""}</dd>` +
+      `<dt>Ziele</dt><dd>${ps.targets.length ? ps.targets.map((t) => `${A.px(t.price)}${t.done ? " ✓" : ""}`).join(" · ") : "Ausstieg per Strategieregel"}</dd><dt>Einheiten · Risiko</dt><dd>${ps.units.toFixed(4)} · ${A.eur(ps.riskEur)}</dd>` +
+      `<dt>Unrealisiert (nach Kosten)</dt><dd class="${unreal >= 0 ? "ok" : "no"}">${sg(unreal)} R · ${A.eur(unreal * ps.riskEur, true)}</dd><dt>MFE / MAE</dt><dd>${sg(ps.mfeR)} R / ${sg(ps.maeR)} R</dd><dt>Regime beim Einstieg</dt><dd>${A.esc((ps.regime || []).join(" + "))}</dd></dl>`;
+  }
+  function tradeCard(t) {
+    const a = t.analysis || {};
+    return `<div class="mmTrade ${t.pnlEur >= 0 ? "win" : "loss"}" data-trade="${t.id}"><div class="hd"><b>TRADE #${String(t.seq).padStart(3, "0")}</b><span class="${t.pnlEur >= 0 ? "ok" : "no"}">${A.eur(t.pnlEur, true)}</span></div>` +
+      `<div class="mu">${A.esc(t.strategyName)}${t.pattern && !t.strategyName.includes(t.pattern) ? " · " + A.esc(t.pattern) : ""} · ${t.dir === 1 ? "Long" : "Short"} · ${A.esc(t.reason)} · ${sg(t.r)} R · ${f2(a.pct)} %</div>` +
+      `<div class="mu">Regime: ${A.esc((t.regime || []).join(" + ") || "—")} · Einstieg: ${A.esc(a.entryQuality ? a.entryQuality.label : "—")} · Ausstieg: ${A.esc(a.exitQuality ? a.exitQuality.label : "—")}</div>` +
+      (a.learnings ? `<ul class="xl">${a.learnings.slice(0, 2).map((x) => `<li>${A.esc(x)}</li>`).join("")}</ul>` : "") + `</div>`;
+  }
+  function showTrade(t) {
+    const a = t.analysis || {};
+    const li = (arr, cls) => (arr && arr.length ? `<ul>${arr.map((x) => `<li class="${cls}">${A.esc(x)}</li>`).join("")}</ul>` : '<div class="hint">—</div>');
+    $("mmBody").innerHTML = `<button class="btn" data-tab="learn" type="button">← zurück</button>` +
+      `<h4>TRADE #${String(t.seq).padStart(3, "0")} · ${a.result || ""}</h4><dl class="kv">` +
+      [["Ergebnis brutto", A.eur(a.grossEur, true)], ["Netto nach Kosten", A.eur(t.pnlEur, true)], ["in Prozent", f2(a.pct) + " %"], ["in R", sg(t.r) + " R (brutto " + sg(t.grossR) + " R)"],
+        ["Gebühren/Spread gesamt", A.eur(t.costEur)], ["davon Slippage", A.eur(t.slipEur)], ["Dauer", A.ago(a.durationS) + ` (${t.bars} Kerzen)`], ["Strategie", t.strategyName + " " + t.version],
+        ["Pattern", t.pattern || "—"], ["Marktregime", (t.regime || []).join(" + ")], ["Signal → Ausführung", `${tm(t.signalTime + t.tf)} @ ${A.px(t.signalPrice)} → ${tm(t.fillTime)} @ ${A.px(t.entry)}`],
+        ["Ausstieg", `${tm(t.exitTime)} @ ${A.px(t.exitPrice)} (${t.reason})`], ["Entry-Qualität", a.entryQuality ? a.entryQuality.label + ` (${sg(a.entryQuality.slipR)} R vom Signal)` : "—"],
+        ["Exit-Qualität", a.exitQuality ? a.exitQuality.label + ` · MFE ${sg(t.mfeR)} R · MAE ${sg(t.maeR)} R` : "—"], ["Regelkonformität", a.conformity ? (a.conformity.ok ? "✓ alle Prüfungen erfüllt" : "✗ " + a.conformity.checks.filter((c) => !c.ok).map((c) => c.name).join(", ")) : "—"]]
+        .map(([k, v]) => `<dt>${k}</dt><dd>${A.esc(String(v))}</dd>`).join("") + `</dl>` +
+      `<h4>Fehler</h4>${li(a.errors, "no")}<h4>Positive Faktoren</h4>${li(a.positives, "ok")}<h4>Negative Faktoren</h4>${li(a.negatives, "no")}<h4>Learning</h4>${li(a.learnings, "")}` +
+      `<h4>Merkmale beim Einstieg</h4><div class="mu">${A.esc(Object.entries(t.features || {}).map(([k, v]) => `${A.Learn.FEATURE_NAME[k] || k}: ${v}`).join(" · "))}</div>`;
+  }
+  function hypCard(h, label) {
+    if (!h) return `<div class="hint">${label}: noch keine</div>`;
+    const e = h.evidence || {};
+    return `<div class="mmHyp"><div class="hd"><span>${label}</span><span class="hs hs-${h.status}">${h.status}</span></div><div>${A.esc(h.statement)}</div>` +
+      `<div class="mu">Daten: Segment ${e.nSeg ?? 0} von ${e.nHist ?? 0} historischen Trades · IS t=${f2(e.isT)} · OOS t=${f2(e.oosT)} · vorwärts ${e.fwdN ?? 0} Trades · Schwelle |t| ≥ ${f2(e.tCrit)}</div>` +
+      `<div class="mu">Begründung: ${A.esc(h.why || "—")}</div><div class="mu">Nächste Testanforderung: ${A.esc(h.next || "—")}</div></div>`;
+  }
+  function pLearn() {
+    const L = S.learn, cur = L.current && L.hyps.find((h) => h.id === L.current.id), prev = L.previous && L.hyps.find((h) => h.id === L.previous.id);
+    const ad = L.adaptations.slice(-1)[0], all = S.acct.closed;
+    const w = A.Learn.windows(all.map((t) => t.r));
+    const strat = cur ? cur.strategy : all.length ? all[all.length - 1].strategy : null;
+    const rk = L.ranking.find((r) => r.id === strat);
+    const mine = all.filter((t) => t.strategy === strat).map((t) => t.r);
+    const st = strat ? L.states[strat] : null;
+    const prevRank = L.rankings.length > 1 ? L.rankings[L.rankings.length - 2] : null;
+    return `<h3 class="mmH">ADAPTIVE LEARNING</h3>` +
+      `<h4>Letzte abgeschlossene Trades</h4>` + (all.length ? all.slice(-5).reverse().map(tradeCard).join("") : '<div class="hint">Noch keine abgeschlossenen Paper-Trades. Die Lernschleife startet nach dem ersten geschlossenen Trade.</div>') +
+      `<h4>Hypothesen</h4>${hypCard(cur, "Aktuelle Lernhypothese")}${hypCard(prev, "Vorherige Lernhypothese")}` +
+      `<h4>Aktuelle Anpassung</h4>` + (ad ? `<div class="mmHyp"><div>${A.esc(ad.kind === "STATUS" ? `${ad.strategy}: ${ad.from} → ${ad.to}` : ad.kind === "FILTER_AN" ? `Filter aktiviert (${ad.strategy})` : `Filter aufgehoben (${ad.strategy})`)}</div><div class="mu">Grund: ${A.esc(ad.reason)}</div><div class="mu">${tm(ad.t)}</div></div>` : '<div class="hint">Keine Anpassung bisher – ohne statistische Evidenz bleibt alles unverändert (gewollt).</div>') +
+      `<h4>Betroffene Strategie</h4>` + (strat ? `<dl class="kv"><dt>Strategie · Version</dt><dd>${A.esc(rk ? rk.name + " " + rk.version : strat)}</dd><dt>Status</dt><dd>${st ? st.state + " – " + A.esc(st.reason) : "—"}</dd><dt>Einordnung</dt><dd>${st && st.lastClass ? A.esc(st.lastClass.label + ": " + st.lastClass.detail) : "—"}</dd>` +
+        `<dt>Kurzfristig (letzte 10)</dt><dd>${sg(A.Learn.stats(mine.slice(-10)).mean, 3)} R (n=${Math.min(10, mine.length)})</dd><dt>Langfristig (Lab/Replay)</dt><dd>${rk ? sg(rk.eHist, 3) + " R (n=" + rk.nHist + ", " + A.esc(rk.src || "") + ")" : "—"}</dd>` +
+        `<dt>Betroffene Pattern</dt><dd>${A.esc([...new Set(all.filter((t) => t.strategy === strat && t.pattern).map((t) => t.pattern))].join(", ") || "—")}</dd></dl>` : '<div class="hint">—</div>') +
+      `<h4>Lernfenster (alle Agenten-Trades)</h4>` + windowsTable(w) +
+      `<h4>Veränderung der Setup-Rangliste</h4>` + rankChange(prevRank) +
+      `<h4>Aktive Lernfilter</h4>` + (L.filters.length ? L.filters.map((f) => `<div class="wa">${A.esc(f.reason)} <span class="mu">(${f.status})</span></div>`).join("") : '<div class="hint">keine (Filter entstehen nur aus IS+OOS-gestützten Hypothesen nach Mehrfachtest-Korrektur)</div>') +
+      `<h4>Alle Hypothesen (${L.hyps.length})</h4>` + (L.hyps.length ? `<table class="mmT"><tr><th>Strategie</th><th>Merkmal</th><th>Status</th><th>n</th><th>IS t</th><th>OOS t</th></tr>${L.hyps.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 40).map((h) => `<tr><td>${A.esc(h.strategy)}</td><td>${A.esc(A.Learn.FEATURE_NAME[h.key] + ": " + h.value)}</td><td><span class="hs hs-${h.status}">${h.status}</span></td><td>${h.evidence ? h.evidence.nSeg : 0}</td><td>${f2(h.evidence && h.evidence.isT)}</td><td>${f2(h.evidence && h.evidence.oosT)}</td></tr>`).join("")}</table>` : "");
+  }
+  function windowsTable(w) {
+    return `<table class="mmT"><tr><th>Fenster</th><th>n</th><th>Ø R</th><th>Quote</th><th>PF</th><th>Max DD R</th></tr>${[...A.Learn.WINDOWS, "all"].map((k) => { const x = w[k]; return `<tr><td>${k === "all" ? "alle" : "letzte " + k}</td><td>${x.n}</td><td class="${x.mean >= 0 ? "ok" : "no"}">${sg(x.mean, 3)}</td><td>${Number.isFinite(x.winRate) ? Math.round(x.winRate * 100) + " %" : "—"}</td><td>${x.pf === Infinity ? "∞" : f2(x.pf)}</td><td>${f2(x.maxDD)}</td></tr>`; }).join("")}</table><div class="hint">Fenster dienen der Beobachtung – sie lösen allein keine Änderung aus.</div>`;
+  }
+  function rankChange(prevRank) {
+    const top = S.learn.ranking.filter((r) => r.rank).slice(0, 8);
+    if (!top.length) return '<div class="hint">noch keine Rangliste</div>';
+    return `<table class="mmT"><tr><th>#</th><th>Strategie</th><th>Δ</th><th>Score</th><th>Status</th></tr>${top.map((r) => `<tr><td>${r.rank}</td><td>${A.esc(r.name)}</td><td class="${r.delta > 0 ? "ok" : r.delta < 0 ? "no" : "mu"}">${r.delta ? (r.delta > 0 ? "↑" : "↓") + Math.abs(r.delta) : "–"}</td><td>${sg(r.score, 3)}</td><td>${r.state}</td></tr>`).join("")}</table>` +
+      `<div class="hint">Score = Evidenz-gewichteter Erwartungswert (Lab/Replay + Vorwärts, ggf. Regime) minus Unsicherheit – keine Gewinnwahrscheinlichkeit.${prevRank ? " Vorherige Rangliste: " + tm(prevRank.t) + " (" + A.esc(prevRank.why) + ")" : ""}</div>`;
+  }
+  function pPerf() {
+    const p = A.MM.performance(S);
+    const curve = p.curve.filter((x) => x.t);
+    let svg = "";
+    if (curve.length > 1) {
+      const vs = curve.map((x) => x.v), lo = Math.min(...vs), hi = Math.max(...vs), W = 360, H = 90;
+      const pts = curve.map((x, k) => `${(k / (curve.length - 1) * W).toFixed(1)},${(H - (x.v - lo) / Math.max(1e-9, hi - lo) * (H - 8) - 4).toFixed(1)}`).join(" ");
+      svg = `<svg viewBox="0 0 ${W} ${H}" class="mmCurve" role="img" aria-label="Kontoverlauf"><polyline points="${pts}" fill="none" stroke="${p.pnl >= 0 ? "var(--buy)" : "var(--sell)"}" stroke-width="2"/></svg>`;
+    }
+    return `<div class="tiles"><div class="tile"><div class="k">Konto</div><div class="v">${A.eur(p.balance)}</div></div><div class="tile"><div class="k">G/V</div><div class="v ${p.pnl >= 0 ? "ok" : "no"}">${A.eur(p.pnl, true)} (${sg(p.pnlPct)} %)</div></div><div class="tile"><div class="k">Trades</div><div class="v">${p.trades} (${p.wins}/${p.losses})</div></div><div class="tile"><div class="k">Kosten gesamt</div><div class="v">${A.eur(p.fees)}</div></div><div class="tile"><div class="k">Drawdown</div><div class="v">${f2(p.ddPct, 1)} %</div></div></div>` +
+      (svg || '<div class="hint">Kontoverlauf erscheint ab zwei geschlossenen Trades.</div>') + windowsTable(p.windows) +
+      `<h4>Alle Trades</h4>` + (S.acct.closed.length ? `<table class="mmT"><tr><th>#</th><th>Zeit</th><th>Strategie</th><th>R</th><th>€</th></tr>${S.acct.closed.slice().reverse().slice(0, 60).map((t) => `<tr data-trade="${t.id}" class="click"><td>${t.seq}</td><td>${tm(t.exitTime)}</td><td>${A.esc(t.strategyName)}</td><td class="${t.r >= 0 ? "ok" : "no"}">${sg(t.r)}</td><td class="${t.pnlEur >= 0 ? "ok" : "no"}">${A.eur(t.pnlEur, true)}</td></tr>`).join("")}</table>` : '<div class="hint">keine</div>') +
+      `<div class="hint">Nur echte, im Browser vorwärts ausgeführte Paper-Trades (Kurs bei Erkennung, Kosten inklusive). Keine Rückrechnung, keine Garantie.</div>`;
+  }
+  function pStrat() {
+    const R = S.learn.ranking;
+    if (!R.length) return '<div class="hint">Rangliste entsteht beim ersten Scan.</div>';
+    return `<table class="mmT"><tr><th>#</th><th>Strategie</th><th>Status</th><th>Lab/Replay E</th><th>n</th><th>Vorwärts</th><th>Score</th></tr>${R.map((r) => `<tr><td>${r.rank || "—"}</td><td>${A.esc(r.name)}<div class="mu">${A.esc(r.version)}</div></td><td><span class="hs hs-${r.state}">${r.state}</span><div class="mu" style="white-space:normal">${A.esc(r.stateReason || "")}</div></td><td>${sg(r.eHist, 3)}<div class="mu">${A.esc(r.src || "")}</div></td><td>${r.nHist || 0}</td><td>${r.nFwd ? sg(r.eFwd, 3) + " (" + r.nFwd + ")" : "—"}</td><td>${r.rank ? sg(r.score, 3) : "—"}</td></tr>`).join("")}</table>` +
+      `<div class="hint">ACTIVE = handelbar (Paper) · WATCH = Schwäche beobachtet, Abschlag im Ranking · PAUSED = vorübergehend aus (Prüfung nach 50 Kerzen) · EXCLUDED = harte Regel (klar negative Evidenz, falscher Timeframe oder im Modus „nur validiert“ nicht freigegeben). Kein Status hier ändert die Strategy Registry.</div>`;
+  }
+  function pRisk() {
+    const L = Object.assign({}, A.Risk.LIMITS, { maxPositions: 1, minRR: 1.0 });
+    const p = A.MM.performance(S), c = cost();
+    return `<dl class="kv"><dt>Kill-Switch</dt><dd>${A.killSwitch() ? '<span class="no">AKTIV – keine neuen Einstiege</span>' : "aus"}</dd><dt>Datenstatus (Agent)</dt><dd>${A.esc(S.log.filter((l) => l.step === "DATA CHECK").slice(-1).map((l) => l.msg)[0] || "—")}</dd>` +
+      `<dt>Risiko je Trade</dt><dd>${L.riskPct} % des Kontostands</dd><dt>Tagesverlust-Limit</dt><dd>${L.dailyLossPct} %</dd><dt>Drawdown-Limit</dt><dd>${L.maxDrawdownPct} % (aktuell ${f2(p.ddPct, 1)} %)</dd><dt>Max. Positionen</dt><dd>1</dd>` +
+      `<dt>Min. Chance/Risiko</dt><dd>1,0 R nach Kosten bei festem Ziel; Trendfolge ohne festes Ziel: Prüfung entfällt (Stop und Kosten werden geprüft)</dd><dt>Max. Kosten</dt><dd>${L.maxCostR} R</dd><dt>Pause nach Verlust</dt><dd>${L.cooldownMin} min · nach ${L.maxConsecLosses} Verlusten Tagespause</dd>` +
+      `<dt>Kostenmodell</dt><dd>${c.commissionPct ? c.commissionPct + " % je Seite + " + (c.slipPct || 0) + " % Slippage" : `Spread ${c.spread} + Slippage ${c.slippage} je Seite`}</dd></dl>` +
+      `<h4>Letzte Ablehnungen</h4>` + (S.log.filter((l) => l.step === "RISK CHECK" && l.level === "warn").slice(-10).reverse().map((l) => `<div class="mu">${tm(l.t)} · ${A.esc(l.msg)}</div>`).join("") || '<div class="hint">keine</div>') +
+      `<h4>Risiken (Hinweise)</h4><ul><li class="mu">Tokenisiertes Gold (PAXG/XAUT) ist nicht identisch mit Spot-Gold oder dem eToro-Instrument.</li><li class="mu">Exploration handelt nicht validierte Regeln – Verluste sind erwartbar; das Konto ist virtuell.</li><li class="mu">Die Schleife läuft nur bei geöffneter App; GitHub-Server-Konten sind getrennt.</li><li class="mu">Kein Ereigniskalender angebunden – Nachrichtenrisiko (EVENT_RISK) wird nicht erkannt.</li></ul>`;
+  }
+  function pAnalysis() {
+    const an = A.analysisState();
+    if (!an) return '<div class="hint">ANALYZE NOW oder DRAW PATTERNS untersucht den aktuell geöffneten Chart und zeichnet die Ergebnisse ein.</div>';
+    return `<h4>Live-Analyse · ${A.esc(an.title)} · ${tm(an.at)}</h4><ol class="mmSteps">${an.steps.map((s) => `<li><b>${A.esc(s.k)}</b>: ${A.esc(s.v)}</li>`).join("")}</ol>` +
+      `<h4>Formationen (antippen = im Chart zeigen)</h4>` + (an.patterns.length ? an.patterns.map((p) => `<div class="mmPat click" data-pat="${A.esc(p.id)}"><b>${A.esc(p.name)}</b> <span class="hs hs-${p.status}">${p.status}</span> <span class="mu">erkannt ${A.fmtT(p.detTime)}${p.bTime ? " · Ausbruch " + A.fmtT(p.bTime) : ""}</span></div>`).join("") : '<div class="hint">keine relevanten Formationen im sichtbaren Zeitraum</div>') +
+      `<h4>Risiken</h4><ul>${an.risks.map((r) => `<li class="mu">${A.esc(r)}</li>`).join("")}</ul>`;
+  }
+
+  // ───────────── Pattern Library ─────────────
+  function patternSvg(type) {
+    const ex = A.PAT.example(type), p = ex.pattern, bars = ex.bars;
+    const W = 320, H = 150, n = bars.length;
+    let lo = Infinity, hi = -Infinity; for (const b of bars) { lo = Math.min(lo, b.low); hi = Math.max(hi, b.high); }
+    if (p) { for (const v of [p.target, p.stop]) if (Number.isFinite(v)) { lo = Math.min(lo, v); hi = Math.max(hi, v); } }
+    const X = (i) => 6 + i / (n - 1) * (W - 40), Y = (v) => 16 + (hi - v) / (hi - lo) * (H - 30);
+    const pathD = bars.map((b, i) => `${i ? "L" : "M"}${X(i).toFixed(1)},${Y(b.close).toFixed(1)}`).join("");
+    let g = "";
+    if (p) {
+      const end = p.bIdx ?? p.endIdx;
+      const lineEl = (L, to, cls) => `<line x1="${X(L.i1)}" y1="${Y(L.p1)}" x2="${X(to)}" y2="${Y(A.PAT.lineAt(L, to))}" class="${cls}"/>`;
+      for (const L of p.lines) g += lineEl(L, L.role === "pole" ? L.i2 : end, L.role === "breakout" ? "brk" : L.role === "pole" ? "pole" : "bnd");
+      const b0 = p.bIdx ?? end, x0 = X(b0), x1 = X(Math.min(n - 1, b0 + 12));
+      if (Number.isFinite(p.target) && Number.isFinite(p.bLevel)) {
+        g += `<rect x="${x0}" y="${Math.min(Y(p.target), Y(p.bLevel))}" width="${x1 - x0}" height="${Math.abs(Y(p.target) - Y(p.bLevel))}" class="zt"/>`;
+        g += `<rect x="${x0}" y="${Math.min(Y(p.stop), Y(p.bLevel))}" width="${x1 - x0}" height="${Math.abs(Y(p.stop) - Y(p.bLevel))}" class="zs"/>`;
+        g += `<rect x="${x0 - 3}" y="${Y(p.bLevel) - 3}" width="${x1 - x0 + 3}" height="6" class="ze"/>`;
+        g += `<circle cx="${x0}" cy="${Y(p.bPrice)}" r="3.5" class="bk"/>`;
+        g += `<text x="${x1 + 2}" y="${Y(p.target) + 3}" class="lb">Ziel</text><text x="${x1 + 2}" y="${Y(p.stop) + 3}" class="lb">Stop</text>`;
+      }
+      if (p.retest) g += `<circle cx="${X(p.retest.i)}" cy="${Y(bars[p.retest.i].close)}" r="3" class="rt"/>`;
+      for (const q of p.points) g += `<circle cx="${X(q.i)}" cy="${Y(q.p)}" r="3" class="pt"/><text x="${X(q.i)}" y="${Y(q.p) + (q.type === 1 ? -6 : 12)}" class="lb" text-anchor="middle">${A.esc(q.label || "")}</text>`;
+    }
+    return `<svg viewBox="0 0 ${W} ${H}" class="patSvg" role="img" aria-label="Schema ${A.esc(A.PAT.CATALOG[type].name)}"><path d="${pathD}" class="px"/>${g}</svg>`;
+  }
+  function libStatus(type) {
+    const R = A.research(), id = "pattern-" + type;
+    const st = R && R.registry.strategies.find((x) => x.id === id);
+    const deps = st ? Object.values(st.deployments || {}) : [];
+    if (!deps.length) return { label: "IMPLEMENTED", why: "Erkennung umgesetzt und mit Lehrbeispielen getestet; noch kein Lab-Lauf" };
+    if (deps.some((d) => d.status === "PROVISIONAL")) return { label: "PAPER VALIDATED", why: "Paper-Test bestanden" };
+    if (deps.some((d) => d.status === "PAPER_TEST")) return { label: "TESTED", why: "Gate auf mindestens einem Markt/TF bestanden – Paper-Test läuft" };
+    if (deps.every((d) => d.status === "REJECTED")) return { label: "REJECTED", why: "Als Handelsstrategie auf allen getesteten Märkten/TFs nach Kosten abgelehnt – Erkennung bleibt verfügbar" };
+    return { label: "TESTED", why: "getestet" };
+  }
+  function renderLibrary() {
+    const R = A.research(), pats = R && R.patterns ? R.patterns : null;
+    const host = $("patLib"); if (!host) return;
+    const totals = (type) => { let det = 0, conf = 0, ds = []; if (pats) for (const d of pats.datasets) { const x = d.stats[type]; if (x) { det += x.detected; conf += x.confirmed; ds.push(d); } } return { det, conf }; };
+    const audit = pats ? pats.datasets.reduce((a, d) => ({ c: a.c + d.audit.compared, d: a.d + d.audit.deviations }), { c: 0, d: 0 }) : null;
+    $("patInfo").innerHTML = `${A.PAT.TYPES.length} Formationen implementiert · Repaint-/Lookahead-Audit auf Echtdaten: ${audit ? `${audit.d} Abweichungen in ${audit.c} Vergleichen` : "—"}`;
+    host.innerHTML = A.PAT.TYPES.map((type) => {
+      const c = A.PAT.CATALOG[type], s = libStatus(type), t = totals(type);
+      return `<div class="card patCard click" data-type="${type}"><h3><span>${A.esc(c.name)}</span><span class="hs hs-${s.label.replace(" ", "_")}">${s.label}</span></h3><div class="mu">${A.esc(c.category)}</div>${patternSvg(type)}<div class="mu" style="font-size:12px">${A.esc(c.geometry)}</div><div class="hint">Erkennungen historisch: ${t.det} · bestätigt: ${t.conf}</div></div>`;
+    }).join("");
+  }
+  function showPatternCard(type) {
+    const c = A.PAT.CATALOG[type], s = libStatus(type), R = A.research(), ex = A.PAT.example(type);
+    const rows = R ? (R.results.results || []).filter((r) => r.strategy === "pattern-" + type) : [];
+    const pats = R && R.patterns ? R.patterns.datasets : [];
+    const fmtD = (t) => new Date(t * 1000).toISOString().slice(0, 10);
+    $("patDetail").innerHTML = `<h3>${A.esc(c.name)} <span class="hs hs-${s.label.replace(" ", "_")}">${s.label}</span></h3><div class="mu">${A.esc(s.why)}</div>${patternSvg(type)}` +
+      `<div class="legend mu"><span class="lg-b">— Ausbruchslinie</span> <span class="lg-e">▬ Entry-Zone</span> <span class="lg-s">▬ Stop-Zone</span> <span class="lg-t">▬ Ziel-Zone</span> <span>● Swingpunkte</span> <span class="lg-r">● Retest</span></div>` +
+      `<dl class="kv"><dt>Kategorie</dt><dd>${A.esc(c.category)}</dd><dt>Geometrie</dt><dd>${A.esc(c.geometry)}</dd><dt>Swingpunkte</dt><dd>${A.esc(ex.pattern ? ex.pattern.points.map((q) => q.label).join(" → ") : "—")}</dd>` +
+      `<dt>Bestätigung</dt><dd>${A.esc(c.confirm)}</dd><dt>Invalidierung</dt><dd>${A.esc(c.invalid)}</dd><dt>Trigger</dt><dd>${A.esc(c.trigger)}</dd><dt>Ziel</dt><dd>${A.esc(c.target)}</dd><dt>Stop</dt><dd>${A.esc(c.stop)}</dd>` +
+      `<dt>Trade-Richtung</dt><dd>${c.dir === 1 ? "Long" : c.dir === -1 ? "Short" : "beide (Ausbruchsrichtung)"}</dd><dt>Notwendige Daten</dt><dd>OHLC geschlossener Kerzen, ATR(14)${type.startsWith("double") ? "; Volumen nur informativ" : ""}</dd>` +
+      `<dt>Version</dt><dd>${A.PAT.VERSION} (web/js/patterns.js)</dd><dt>Implementierung</dt><dd>✓ umgesetzt · ✓ Lehrbeispiel erkannt · ✓ Lebenszyklus FORMING→CONFIRMED→Ziel/Stop</dd></dl>` +
+      `<h4>Erkennungsregeln (Lehrbeispiel)</h4><ul class="xl">${ex.pattern ? ex.pattern.rules.map((r) => `<li><span class="s ${r.ok ? "ok" : "no"}">${r.ok ? "✓" : "✗"}</span><span>${A.esc(r.name)}${r.value ? ` <span class="mu">(${A.esc(r.value)})</span>` : ""}${r.required ? "" : ' <span class="mu">– informativ</span>'}</span></li>`).join("") : ""}</ul>` +
+      `<h4>Historische Erkennung (k = 4)</h4>` + (pats.length ? `<table class="mmT"><tr><th>Markt</th><th>TF</th><th>Zeitraum</th><th>erkannt</th><th>bestätigt</th><th>Ziel</th><th>Stop</th><th>invalid.</th></tr>${pats.map((d) => { const x = d.stats[type] || {}; return `<tr><td>${d.market}</td><td>${A.TF_LABEL[d.tf]}</td><td>${fmtD(d.from)} – ${fmtD(d.to)}</td><td>${x.detected || 0}</td><td>${x.confirmed || 0}</td><td>${x.targetHit || 0}</td><td>${x.failed || 0}</td><td>${x.invalidated || 0}</td></tr>`; }).join("")}</table>` : '<div class="hint">DATEN FEHLEN – noch kein Lauf</div>') +
+      `<h4>Als Strategie getestet (nach Kosten, Strategy Lab)</h4>` + (rows.length ? `<table class="mmT"><tr><th>Markt</th><th>TF</th><th>Signale</th><th>E[R] gesamt</th><th>OOS E[R]</th><th>PF</th><th>Max DD R</th><th>×2 Kosten</th><th>P(E≤0)</th><th>Gate</th></tr>${rows.map((r) => `<tr><td>${r.market}</td><td>${A.TF_LABEL[r.tf]}</td><td>${r.full.trades}</td><td class="${r.full.expR >= 0 ? "ok" : "no"}">${sg(r.full.expR, 3)}</td><td>${r.oos.trades ? sg(r.oos.expR, 3) : "—"} <span class="mu">(${r.oos.trades})</span></td><td>${f2(r.full.profitFactor)}</td><td>${f2(r.full.maxDDR, 1)}</td><td>${r.oos.trades ? sg(r.costSensitivity[2].expR, 3) : "—"}</td><td>${r.monteCarlo ? f2(r.monteCarlo.pMeanLE0) : "—"}</td><td>${r.gate.passed ? '<span class="ok">✓</span>' : '<span class="no">✗</span>'}</td></tr>`).join("")}</table><div class="hint">Unter 30 Signalen ist der Mittelwert statistisch kaum belastbar – dann zählt das Ergebnis nicht. Erkennung ≠ Profitabilität.</div>` : '<div class="hint">noch nicht getestet</div>') +
+      `<h4>Quelle</h4><div class="mu">Definitionen: Edwards & Magee, „Technical Analysis of Stock Trends“; Bulkowski, „Encyclopedia of Chart Patterns“ – in messbare Regeln übersetzt. Das vorgegebene TradingView-Cheat-Sheet konnte in dieser Umgebung NICHT abgerufen werden (siehe docs/PATTERNS.md); es wurde nicht ausgewertet.</div>` +
+      `<div class="btnrow"><button class="btn pri" type="button" data-showchart="${type}">Im aktuellen Chart suchen</button></div>`;
+    $("patDetail").scrollIntoView({ block: "start", behavior: "smooth" });
+  }
+
+  function init(api) {
+    A = api; S = load(); buildDom(); renderFab(); ensureLoop();
+    $("patLib") && $("patLib").addEventListener("click", (e) => { const c = e.target.closest("[data-type]"); if (c) showPatternCard(c.dataset.type); });
+    $("patDetail") && $("patDetail").addEventListener("click", (e) => { const b = e.target.closest("[data-showchart]"); if (b) A.findPatternInChart(b.dataset.showchart); });
+    return { renderLibrary, showPatternCard, get state() { return S; }, control, cycle, open() { $("mmPanel").hidden = false; renderPanel(); }, tab(t) { panelTab = t; $("mmPanel").hidden = false; renderPanel(); }, render: renderPanel };
+  }
+  root.TOIMegamindUI = { init };
+})(typeof self !== "undefined" ? self : this);

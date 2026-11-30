@@ -22,8 +22,8 @@ def main() -> None:
         return f"<script{sid}>/* {src} */\n{code}\n</script>"
 
     html, n = re.subn(r'<script src="((?:vendor|js)/[^"]+\.js|toi-engine\.js)"></script>', inline, html)
-    if n < 7:
-        raise SystemExit(f"Erwartet ≥ 7 Skripte, gefunden {n}")
+    if n < 11:
+        raise SystemExit(f"Erwartet ≥ 11 Skripte, gefunden {n}")
     # Forschungsdaten einbetten (Registry, kompakte Lab-Ergebnisse, Katalog) – reproduzierbare Datenbasis
     import json
     root = WEB.parent
@@ -34,7 +34,21 @@ def main() -> None:
                "folds": [{"test": f["test"], "testTrades": f["testTrades"], "testExpR": f["testExpR"], "params": f["params"]} for f in r["walkForward"]["folds"]]}} for r in res["results"]]
     payload = {"registry": json.loads((root / "strategies" / "registry.json").read_text(encoding="utf-8")),
                "results": {"run": res["run"], "generated": res["generated"], "gate": res["gate"], "results": compact},
-               "catalog": json.loads((root / "research" / "catalog.json").read_text(encoding="utf-8"))}
+               "catalog": json.loads((root / "research" / "catalog.json").read_text(encoding="utf-8")),
+               "patterns": json.loads((root / "research" / "patterns.json").read_text(encoding="utf-8"))}
+    # Größe begrenzen: Gate-Details stehen in den Ergebnissen (nicht doppelt), Zahlen auf 4 Nachkommastellen
+    for st in payload["registry"]["strategies"]:
+        for dep in st.get("deployments", {}).values():
+            dep.pop("gate", None)
+    def rnd(x):
+        if isinstance(x, float):
+            return round(x, 4) if x == x and abs(x) != float("inf") else None
+        if isinstance(x, list):
+            return [rnd(v) for v in x]
+        if isinstance(x, dict):
+            return {k: rnd(v) for k, v in x.items()}
+        return x
+    payload = rnd(payload)
     blob = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     html = html.replace("</head>", f'<script id="toi-research" type="application/json">{blob}</script>\n</head>', 1)  # vor den App-Skripten, damit beim Start lesbar
     for p in (OUT, PAGES):
