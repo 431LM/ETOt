@@ -1,5 +1,7 @@
 # Trading Overlay Intelligence (TOI)
 
+> **Version 2.0:** eigenständige Trading-Intelligence-Plattform im Browser – https://431lm.github.io/ETOt/app/ · Beschreibung: [`docs/WEB-APP.md`](docs/WEB-APP.md) · Audit: [`docs/AUDIT-2.0.md`](docs/AUDIT-2.0.md)
+
 Ein Pine-Script-v6-Overlay für **TradingView**, das auf dem Hauptchart Trading-Setups erkennt, sie als **BUY / SELL / WAIT** mit nachvollziehbarer Begründung bewertet, Entry/Stop/Ziel-Level vorschlägt und mögliche Kursverläufe als Szenario-Kegel einzeichnet.
 
 > **Kein Trading-Bot und keine Anlageberatung.** TOI führt keine Orders aus und hat keine Verbindung zu eToro oder anderen Brokern. Es ist eine Analysehilfe für manuelle Entscheidungen.

@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.0.0 – 2026-11-30
+* **Neue Oberfläche:** Dark-Terminal-Design mit Navigation (Übersicht, Radar, Chart, Konto, Statistik, Daten), Bottom-Navigation auf iPad hochkant/Handy, Marktleiste mit Live-Kurs, 24h-Werten, Volatilität, Marktstatus und Datenstatus.
+* **Märkte:** Gold (PAXG), Gold (XAUT), Bitcoin, Ethereum – alle aus Binance-Marktdaten.
+* **Trading-Radar:** alle Märkte × Timeframes mit Status (NEU/AKTIV/SETUP/BIAS/WAIT), Stufe, Score, Entry-Zone, SL, TP1–TP4, Risiko, Raum, Trend, Setup, Aktualität; Filter und Sortierung; Benachrichtigung bei neuen Signalen.
+* **Chart:** Timeframes 1m–1W, 13 schaltbare Ebenen (u. a. Volumen, BOS, Retest, Trendband), Unterfenster RSI/MACD/ATR, Trade-Level-Overlay (Entry-Zone, SL, TP1–TP4 mit R), Inspektor erweitert.
+* **Signal-Intelligence:** Stufen STRONG BUY…STRONG SELL (einstellbare Kriterien), Begründung (Dafür/Dagegen/Risiken/Trigger/Invalidierung/Warum WAIT), Setup-Typen, Retest-Erkennung, TP3/TP4. Bestehende Signale unverändert (Parität bestätigt).
+* **Daten:** neue Datenschicht – eine WebSocket-Verbindung mit SUBSCRIBE-Wechsel, Reconnect, Watchdog, Aktualitätsstatus, Kerzen-Validierung, PAXG↔XAUT-Vergleich, eToro-Referenz mit angepassten Leveln, Fehlerprotokoll.
+* **Paper-Trading:** TP1–TP4-Staffelausstieg, Slippage, Kommission, manuelle Paper-Trades aus dem Chart, manuelles Schließen, Margin-Anzeige, Konten je Markt + TF.
+* **Statistik:** Erwartungswert, Ø R, Serien, Kosten, Aufteilung nach Setup/Stärke/Session/Richtung.
+* **24/7-Runner:** zusätzlich 30m und 1W.
+* **Tests:** 57 Node-Tests (+30), E2E-Browsertest mit Live-Daten (`web/test/e2e/ui.e2e.js`).
+* „Demo“ heißt jetzt „Simulation – KEINE Marktdaten“ (nur über Einstellungen, rot markiert).
+
 ## 1.5.0 – 2026-11-29
 * Flüssiger: Berechnung im Hintergrund (Web Worker, mit Rückfall auf den Haupt-Thread); der Worker behält die Historie, pro Live-Update wird nur die laufende Kerze übertragen.
 * Projektion wird direkt auf die Zeichenfläche gemalt (kein Neuaufbau der Zeitachse) und folgt jedem Tick sofort; Form wird im Hintergrund nachgerechnet.

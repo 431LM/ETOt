@@ -53,3 +53,43 @@ Zusätzliche Beobachtungen aus dem Referenzmodell (synthetische Daten, **keine e
 | T11 | Alert „Beliebiger alert()-Aufruf“ | Detailmeldung mit Score/Entry/SL/TP | ☐ |
 | T12 | Alle Anzeigen ausschalten | keine Laufzeitfehler | ☐ |
 | T13 | Performance (Chart mit 20 000 1m-Bars) | kein „Script takes too long“-Fehler | ☐ |
+
+## TOI 2.0 – Tests (ausgeführt am 30.11.2026)
+
+**Ausführen:**
+```bash
+./run_tests.sh                                   # Lint + Python + alle Node-Tests (ohne Netz)
+node web/test/e2e/ui.e2e.js                      # Browser-E2E mit LIVE-Daten (Playwright + Chromium + Netz nötig)
+```
+
+| Suite | Inhalt | Ergebnis |
+|---|---|---|
+| Pine-Lint | Projektregeln Pine v6 | 0 Fehler, 0 Warnungen |
+| Python (32) | Referenzmodell, Lint-Regeln, Parität Python ↔ JS-Engine | OK |
+| `engine.test.js` (7) | HTF ohne Lookahead, Kausalität, Regeln, Projektion, echte PAXG-Kerzen, Gold-Zeiten | OK |
+| `paper.test.js` (9) | Buchhaltung, Same-Bar-Regel, Split, Hebel, Idempotenz, schrittweise = auf einmal | OK |
+| `patterns.test.js` (8) | Muster, Symmetrie/Kausalität mit Mustern, Profile, Wochen-HTF, Übernachtgebühren | OK |
+| `runner.test.js` (3) | 24/7-Runner: Start, viele Läufe = ein Lauf, nur geschlossene Kerzen | OK |
+| `intel.test.js` (12) | TP1–TP4, Signalstufen, Signale unverändert, Retest kausal, Begründung = Faktoren, Setup-Typen, Staffelausstieg, Slippage/Kommission, Positionsgröße/Hebel, manuelle Trades, Statistik, 30m/1W | OK |
+| `data.test.js` (14) | Validierung (OHLC, Duplikate, Reihenfolge, Lücken, Handelszeiten), Aktualität, Backoff, **eine** Verbindung, Reconnect, Watchdog, alte Verbindung ignoriert, SUBSCRIBE-Wechsel ohne Neuaufbau, Nachrichten-Parser, Retry/kein Retry bei 4xx, gebundenes fetch | OK |
+| `radar.test.js` (4) | Signalverfolgung (Stop vor Ziel), Status NEU/AKTIV/SETUP/BIAS/WAIT, hypothetische Level, Ranking/Filter | OK |
+| **Node gesamt** | | **57 / 57** |
+| E2E Desktop (1440×900) | echte Daten; Worker; Stufen; TP1–TP4; Kerzenprüfung; Datenstatus; Begründung; Indikator-Schalter; 1W; Radar ≥ 8 Einträge; Stop-Seite; Radar → Chart; keine Konsolenfehler | 13 / 13 |
+| E2E iPad hochkant, iPhone 13 | alle 6 Ansichten ohne horizontalen Überlauf, untere Navigation, keine Fehler | 4 / 4 |
+
+**Durch Tests gefundene und behobene Fehler:**
+* `fetch` und `setTimeout` als Objekteigenschaft aufgerufen → „Illegal invocation“ im Browser (Node-Tests hatten das nicht gezeigt).
+* Das Unterfenster überschrieb den Zoom des Hauptcharts.
+* Der Zoom ging verloren, wenn der Chart verborgen geladen wurde.
+* Die Fußzeile verdeckte Inhalte auf Tablet und Handy.
+* 404-Abruf nicht vorhandener Server-Konten.
+* WebSocket-Neuaufbau bei jedem Markt-/TF-Wechsel → jetzt SUBSCRIBE/UNSUBSCRIBE.
+
+**Performance (Chromium ohne GPU, CPU 4× gedrosselt, iPad-Viewport, 40 Ticks in 10 s, offener Live-Markt):**
+* Auslastung des Hauptthreads: 1m 43 %, 4h 36 %.
+* Ohne Unterfenster: 37 %.
+* Version 1.5 lag bei 28–32 %. Dort lief die Messung mit Simulationsdaten ohne echten Stream, die Werte sind also nicht direkt vergleichbar.
+* Der Großteil ist Zeichnen der Chart-Flächen; auf echten Geräten übernimmt das teilweise die GPU.
+* Die Berechnung läuft im Web Worker.
+
+**Nicht getestet:** Twelve Data (kein Schlüssel), echtes iPad-Gerät, Browser-Benachrichtigungen auf iOS, Langzeitbetrieb über Tage.

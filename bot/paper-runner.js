@@ -18,10 +18,10 @@ const fs = require("fs");
 const path = require("path");
 const TOI = require("../web/toi-engine.js");
 
-const RUNNER_VERSION = "1.0.0";
-const TF_LABEL = { 60: "1m", 300: "5m", 900: "15m", 3600: "1h", 14400: "4h", 86400: "1D" };
-const BIN_IV = { 60: "1m", 300: "5m", 900: "15m", 3600: "1h", 14400: "4h", 86400: "1d" };
-const HISTORY_BARS = { 60: 7500, 300: 3500, 900: 6000, 3600: 4000, 14400: 3000, 86400: 2500 };
+const RUNNER_VERSION = "2.0.0";
+const TF_LABEL = { 60: "1m", 300: "5m", 900: "15m", 1800: "30m", 3600: "1h", 14400: "4h", 86400: "1D", 604800: "1W" };
+const BIN_IV = { 60: "1m", 300: "5m", 900: "15m", 1800: "30m", 3600: "1h", 14400: "4h", 86400: "1d", 604800: "1w" };
+const HISTORY_BARS = { 60: 7500, 300: 3500, 900: 6000, 1800: 4000, 3600: 4000, 14400: 3000, 86400: 2500, 604800: 600 };
 const API = "https://data-api.binance.vision/api/v3";
 
 /** Parameter wie in der App mit Standard-Einstellungen (Gold-Handelszeiten an, Muster nur Anzeige). */
@@ -94,7 +94,7 @@ function summarize(acct) {
 async function main() {
   const dir = path.resolve(process.argv[2] || "state");
   fs.mkdirSync(dir, { recursive: true });
-  const tfs = (process.env.TOI_TFS || "60,300,900,3600,14400,86400").split(",").map(Number).filter((x) => TF_LABEL[x]);
+  const tfs = (process.env.TOI_TFS || "60,300,900,1800,3600,14400,86400,604800").split(",").map(Number).filter((x) => TF_LABEL[x]);
   const now = Math.floor(Date.now() / 1000);
   let eurusd = 1.09;
   try { const d = await getJSON(`${API}/ticker/price?symbol=EURUSDT`); if (+d.price > 0.5 && +d.price < 2) eurusd = +d.price; } catch (e) { console.warn("EUR/USD nicht abrufbar, nutze 1,09"); }

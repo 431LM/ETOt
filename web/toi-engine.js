@@ -24,7 +24,8 @@
     rsiLen: 14, rsiOB: 70, rsiOS: 30,
     macdFast: 12, macdSlow: 26, macdSig: 9,
     atrLen: 14, useVola: true, atrBaseLen: 100, atrMin: 0.6, atrMax: 2.8, extAtr: 2.5,
-    slAtr: 1.5, slBufAtr: 0.2, slMinAtr: 0.75, slMaxAtr: 3.0, tp1R: 1.0, tp2R: 2.0,
+    slAtr: 1.5, slBufAtr: 0.2, slMinAtr: 0.75, slMaxAtr: 3.0, tp1R: 1.0, tp2R: 2.0, tp3R: 3.0, tp4R: 4.0,
+    strongScore: 80, strongMinRoomR: 1.5, strongNeedHtf: true, trigRetest: false, retestBars: 12, retestTolAtr: 0.3,
     volLen: 20, relVolThr: 1.3, volValidPct: 90,
     swingL: 8, swingR: 4, cooldown: 10,
     zoneWidth: 0.6, maxZones: 4, breakAtr: 0.25, flipZones: true, minRoom: 1.0,
@@ -45,6 +46,8 @@
     else if (tfSec === 900) Object.assign(p, { swingL: 5, swingR: 3, cooldown: 3, htfSec: 14400, evalBars: 48 });
     else if (tfSec === 3600) Object.assign(p, { swingL: 5, swingR: 3, cooldown: 3, htfSec: 14400, evalBars: 48 });
     else if (tfSec === 14400) Object.assign(p, { swingL: 4, swingR: 2, cooldown: 2, htfSec: 86400, evalBars: 30 });
+    else if (tfSec === 1800) Object.assign(p, { swingL: 5, swingR: 3, cooldown: 3, htfSec: 14400, evalBars: 48 });
+    else if (tfSec === 604800) Object.assign(p, { swingL: 3, swingR: 2, cooldown: 1, htfSec: 2419200, htfOffset: WEEK_OFFSET, htfFast: 6, htfSlow: 12, evalBars: 12 });
     else if (tfSec === 86400) Object.assign(p, { swingL: 3, swingR: 2, cooldown: 2, htfSec: 604800, htfOffset: WEEK_OFFSET, htfFast: 10, htfSlow: 40, evalBars: 20 });
     else if (tfSec === 60) Object.assign(p, { swingL: 8, swingR: 4, cooldown: 10, htfSec: 900 });
     return Object.assign(p, overrides || {});
@@ -292,6 +295,7 @@
     const htf = p.useHtf ? htfDirection(bars, p.htfSec, p.htfFast, p.htfSlow, p.htfOffset) : new Array(n).fill(NA);
     const cpat = candlePatterns(bars, a);
     let lastSHTimePrev = null, lastSLTimePrev = null, dbArm = null, dtArm = null, lastPatBull = -1e9, lastPatBear = -1e9;
+    let brkUp = null, brkDn = null, lastBosUp = -1e9, lastBosDn = -1e9, lastFlipUp = -1e9, lastFlipDn = -1e9;
 
     let lastSH = NA, prevSH = NA, lastSL = NA, prevSL = NA, lastSHTime = null, lastSLTime = null;
     let structState = 0, prevLastSH = NA, prevLastSL = NA;
@@ -321,8 +325,27 @@
       }
       const xUp = i > 0 && crossover(c[i], lastSH, c[i - 1], prevLastSH);
       const xDn = i > 0 && crossunder(c[i], lastSL, c[i - 1], prevLastSL);
+      const structBefore = structState;
       if (xUp) structState = 1;
       if (xDn) structState = -1;
+
+      // Breakout → Retest: nach einem BOS kehrt der Kurs an das gebrochene Niveau zurück und hält es (Schluss)
+      let retestUp = false, retestDn = false;
+      if (xUp) { lastBosUp = i; brkUp = { level: prevLastSH, bar: i }; }
+      if (xDn) { lastBosDn = i; brkDn = { level: prevLastSL, bar: i }; }
+      if (!na(atrI)) {
+        if (brkUp && i > brkUp.bar) {
+          if (i - brkUp.bar > p.retestBars || c[i] < brkUp.level - p.retestTolAtr * atrI) brkUp = null;
+          else if (lo[i] <= brkUp.level + p.retestTolAtr * atrI && c[i] > brkUp.level) { retestUp = true; brkUp = null; }
+        }
+        if (brkDn && i > brkDn.bar) {
+          if (i - brkDn.bar > p.retestBars || c[i] > brkDn.level + p.retestTolAtr * atrI) brkDn = null;
+          else if (h[i] >= brkDn.level - p.retestTolAtr * atrI && c[i] < brkDn.level) { retestDn = true; brkDn = null; }
+        }
+      }
+      if (structState === 1 && structBefore === -1) lastFlipUp = i;
+      if (structState === -1 && structBefore === 1) lastFlipDn = i;
+      if (newPH || newPL) { /* Trendwechsel auch über Swing-Folge */ }
 
       // Chartmuster Doppelboden / Doppeltop (aus bestätigten Swings, Bestätigung per Nackenlinien-Bruch)
       const patBull = cpat[i].bull.slice(), patBear = cpat[i].bear.slice();
@@ -412,7 +435,8 @@
       const locS = (!na(mid) && Math.max(h[i], i > 0 ? h[i - 1] : h[i]) >= mid) || nearRes;
       const tPatL = p.usePatterns && p.trigPattern && ((isDir(patBull, REVERSAL_BULL) && locL) || patBull.includes("Doppelboden"));
       const tPatS = p.usePatterns && p.trigPattern && ((isDir(patBear, REVERSAL_BEAR) && locS) || patBear.includes("Doppeltop"));
-      const trigL = tPbL || tBosL || tMacdL || tPatL, trigS = tPbS || tBosS || tMacdS || tPatS;
+      const tRtL = p.trigRetest && retestUp, tRtS = p.trigRetest && retestDn;
+      const trigL = tPbL || tBosL || tMacdL || tPatL || tRtL, trigS = tPbS || tBosS || tMacdS || tPatS || tRtS;
       const sessOk = !p.goldHours || goldOpen(bars[i].time);
       const rawBuy = warm && sessOk && volaOk && trigL && !extL && scL >= p.threshold && scL - scS >= p.minEdge;
       const rawSell = warm && sessOk && volaOk && trigS && !extS && scS >= p.threshold && scS - scL >= p.minEdge && !rawBuy;
@@ -423,9 +447,9 @@
       if (sell) lastSell = i;
 
       let why;
-      const trigTxt = (pb, bos, mc, pt, pats) => [pb && "Pullback", bos && "BOS", mc && "MACD", pt && pats.join("/")].filter(Boolean).join(" + ");
-      if (rawBuy) why = "Trigger: " + trigTxt(tPbL, tBosL, tMacdL, tPatL, patBull);
-      else if (rawSell) why = "Trigger: " + trigTxt(tPbS, tBosS, tMacdS, tPatS, patBear);
+      const trigTxt = (pb, bos, mc, pt, pats, rt) => [pb && "Pullback", bos && "BOS", mc && "MACD", pt && pats.join("/"), rt && "Retest"].filter(Boolean).join(" + ");
+      if (rawBuy) why = "Trigger: " + trigTxt(tPbL, tBosL, tMacdL, tPatL, patBull, tRtL);
+      else if (rawSell) why = "Trigger: " + trigTxt(tPbS, tBosS, tMacdS, tPatS, patBear, tRtS);
       else if (!warm) why = "Warm-up (zu wenig Historie)";
       else if (!sessOk) why = "Gold-Markt geschlossen (Wochenende/Tagespause)";
       else if (!volaOk) why = "Volatilität außerhalb Bereich";
@@ -438,15 +462,33 @@
 
       // Levels
       const levels = (d) => {
-        if (na(atrI)) return { entry: c[i], sl: NA, tp1: NA, tp2: NA };
+        if (na(atrI)) return { entry: c[i], sl: NA, tp1: NA, tp2: NA, tp3: NA, tp4: NA, risk: NA, roomR: NA };
         const entry = c[i], swing = d === 1 ? lastSL : lastSH;
         const stopS = na(swing) ? NA : swing - d * p.slBufAtr * atrI;
         const sValid = !na(stopS) && (d === 1 ? stopS < entry : stopS > entry);
         let risk = sValid ? Math.abs(entry - stopS) : p.slAtr * atrI;
         risk = Math.min(Math.max(risk, p.slMinAtr * atrI), p.slMaxAtr * atrI);
-        return { entry, sl: entry - d * risk, tp1: entry + d * risk * p.tp1R, tp2: entry + d * risk * p.tp2R };
+        const room = d === 1 ? distRes : distSup;
+        return { entry, sl: entry - d * risk, tp1: entry + d * risk * p.tp1R, tp2: entry + d * risk * p.tp2R,
+          tp3: entry + d * risk * p.tp3R, tp4: entry + d * risk * p.tp4R, risk, roomR: na(room) ? Infinity : room / risk };
       };
       const lvL = levels(1), lvS = levels(-1);
+
+      // Setup-Typ (Beschreibung, beeinflusst die Signalregeln nicht) und Signalstufe
+      const setupOf = (d) => {
+        const t = [];
+        if (d === 1 ? (tBosL || i - lastBosUp <= 2) : (tBosS || i - lastBosDn <= 2)) t.push("Breakout");
+        if (d === 1 ? retestUp : retestDn) t.push("Retest");
+        if (d === 1 ? tPbL : tPbS) t.push("Pullback");
+        if ((d === 1 ? mxUp : mxDn) && (d === 1 ? eFast[i] > eMid[i] && eMid[i] > eSlow[i] : eFast[i] < eMid[i] && eMid[i] < eSlow[i])) t.push("Momentum");
+        if (d === 1 ? i - lastFlipUp <= 5 : i - lastFlipDn <= 5) t.push("Trendwechsel");
+        if (d === 1 ? tPatL : tPatS) t.push("Muster");
+        if (!t.length) t.push(structState === d ? "Trend" : "Range");
+        return t;
+      };
+      const setupL = setupOf(1), setupS = setupOf(-1);
+      const isStrong = (d, sc) => sc >= p.strongScore && (!p.strongNeedHtf || (htfActive && htfDir === d)) && (d === 1 ? lvL : lvS).roomR >= p.strongMinRoomR;
+      const grade = rawBuy ? (isStrong(1, scL) ? "STRONG BUY" : "BUY") : rawSell ? (isStrong(-1, scS) ? "STRONG SELL" : "SELL") : "WAIT";
 
       // Statistik (Auswertung ab Folgebar, SL zuerst = konservativ)
       for (let k = trades.length - 1; k >= 0; k--) {
@@ -458,14 +500,16 @@
           else if (i - t.bar >= p.evalBars) { stats.timeouts++; t.result = "Timeout"; t.closeTime = bars[i].time; closedTrades.push(t); trades.splice(k, 1); }
         }
       }
-      if (buy && !na(atrI)) { trades.push({ dir: 1, time: bars[i].time, bar: i, score: scL, ...lvL, result: "offen" }); stats.signals++; }
-      if (sell && !na(atrI)) { trades.push({ dir: -1, time: bars[i].time, bar: i, score: scS, ...lvS, result: "offen" }); stats.signals++; }
+      if (buy && !na(atrI)) { trades.push({ dir: 1, time: bars[i].time, bar: i, score: scL, grade, setup: setupL.join("+"), trigger: why, ...lvL, result: "offen" }); stats.signals++; }
+      if (sell && !na(atrI)) { trades.push({ dir: -1, time: bars[i].time, bar: i, score: scS, grade, setup: setupS.join("+"), trigger: why, ...lvS, result: "offen" }); stats.signals++; }
       while (trades.length > 200) { const t = trades.shift(); t.result = "Timeout"; closedTrades.push(t); stats.timeouts++; }
 
       rows[i] = {
         time: bars[i].time, scoreL: scL, scoreS: scS, factorsL: sL.factors, factorsS: sS.factors,
         rawBuy, rawSell, buy, sell, why, structState, htfDir, htfActive,
         newPH, newPL, phTime: newPH ? lastSHTime : null, plTime: newPL ? lastSLTime : null, lastSH, lastSL, prevSH, prevSL,
+        close: c[i], grade, setupL, setupS, retestUp, retestDn, lastSHv: lastSH, lastSLv: lastSL,
+        macdLine: mLine[i], macdSignal: mSig[i], extL, extS, sessOk, warm,
         bosUp: xUp, bosDn: xDn, patBull, patBear, patNeutral: cpat[i].neutral, resBot, resTop, supTop, supBot, distRes, distSup,
         levelsL: lvL, levelsS: lvS, atr: atrI, atrRatio, volaOk, rsi: r[i], macdHist: mHist[i], macdHistPrev: i > 0 ? mHist[i - 1] : NA,
         volValid, relVol, vwap: vw[i], vwapValid, slope: slope[i],
@@ -488,7 +532,7 @@
    *  · Geprüft wird ab der Kerze NACH dem Einstieg. SL und Ziel in derselben Kerze ⇒ SL (konservativ).
    *  · Jede Kerze wird genau einmal verarbeitet (lastBarTime) ⇒ wiederholte Aufrufe ändern nichts.
    */
-  const PAPER_DEFAULTS = Object.freeze({ startBalance: 100, riskPct: 2, exitMode: "split", spread: 0.45, leverage: 20, maxOpen: 1, minBalance: 5, overnightPct: 0.02 });
+  const PAPER_DEFAULTS = Object.freeze({ startBalance: 100, riskPct: 2, exitMode: "split", spread: 0.45, leverage: 20, maxOpen: 1, minBalance: 5, overnightPct: 0.02, slippage: 0, commissionPct: 0 });
 
   /** Anzahl Übernacht-Abrechnungen (22:00 UTC) in (t1, t2]; Freitag zählt dreifach (Wochenende), Sa/So keine. */
   function rolloverUnits(t1, t2) {
@@ -513,6 +557,10 @@
   }
 
   function paperClose(acct, pos, time, price, units, reason, eurusd) {
+    const cfg = acct.cfg;
+    // Ausstiegskosten: Slippage bei Stop/Timeout (ungünstig), Kommission auf den Ausstiegswert
+    if (/SL|Einstand|Stop|Timeout|Manuell/.test(reason) && cfg.slippage) pos.costUsd += cfg.slippage * units;
+    if (cfg.commissionPct) pos.costUsd += cfg.commissionPct / 100 * price * units;
     const pnlUsd = pos.dir * (price - pos.entry) * units;
     pos.legs.push({ time, price, units, pnlUsd, reason });
     pos.unitsLeft -= units;
@@ -524,7 +572,7 @@
     const exitPrice = pos.legs.reduce((s, l) => s + l.price * l.units, 0) / pos.units;
     const result = pnlEur > 0.005 ? "W" : pnlEur < -0.005 ? "L" : "BE";
     acct.closed.push({ id: pos.id, dir: pos.dir, time: pos.time, entry: pos.entry, sl: pos.sl, tp1: pos.tp1, tp2: pos.tp2, score: pos.score,
-      units: pos.units, exitTime: time, exitPrice, reason: pos.legs.map((l) => l.reason).join(" + "), costEur: pos.costUsd / eurusd, feeEur: (pos.feeUsd || 0) / eurusd,
+      units: pos.units, exitTime: time, exitPrice, setup: pos.setup || "", grade: pos.grade || "", manual: !!pos.manual, tp3: pos.tp3, tp4: pos.tp4, reason: pos.legs.map((l) => l.reason).join(" + "), costEur: pos.costUsd / eurusd, feeEur: (pos.feeUsd || 0) / eurusd,
       pnlEur, result, balanceAfter: acct.balance, riskEur: pos.riskEur });
     return true;
   }
@@ -564,9 +612,21 @@
         const hit1 = d === 1 ? b.high >= pos.tp1 : b.low <= pos.tp1;
         const hit2 = d === 1 ? b.high >= pos.tp2 : b.low <= pos.tp2;
         let done = false;
-        if (hitSL) done = paperClose(acct, pos, b.time, pos.slCur, pos.unitsLeft, pos.tp1Done ? "Einstand" : "SL", eurusd);
+        if (hitSL) done = paperClose(acct, pos, b.time, pos.slCur, pos.unitsLeft, !pos.tp1Done ? "SL" : (pos.tpHit || 1) <= 1 ? "Einstand" : "Stop TP" + ((pos.tpHit || 1) - 1), eurusd);
         else if (cfg.exitMode === "tp1" && hit1) done = paperClose(acct, pos, b.time, pos.tp1, pos.unitsLeft, "TP1", eurusd);
         else if (cfg.exitMode === "tp2" && hit2) done = paperClose(acct, pos, b.time, pos.tp2, pos.unitsLeft, "TP2", eurusd);
+        else if (cfg.exitMode === "scale4" && !na(pos.tp4)) {
+          // ¼ je TP1–TP4; nach TP1 Stop auf Einstand, nach TP2 auf TP1, nach TP3 auf TP2
+          const tps = [pos.tp1, pos.tp2, pos.tp3, pos.tp4];
+          for (let q = pos.tpHit || 0; q < 4 && !done; q++) {
+            const hit = d === 1 ? b.high >= tps[q] : b.low <= tps[q];
+            if (!hit) break;
+            const u = q === 3 ? pos.unitsLeft : pos.units / 4;
+            done = paperClose(acct, pos, b.time, tps[q], u, "TP" + (q + 1), eurusd);
+            pos.tpHit = q + 1; pos.tp1Done = true;
+            pos.slCur = q === 0 ? pos.entry : tps[q - 1];
+          }
+        }
         else if (cfg.exitMode === "split") {
           if (!pos.tp1Done && hit1) { paperClose(acct, pos, b.time, pos.tp1, pos.units / 2, "TP1 ½", eurusd); pos.tp1Done = true; pos.slCur = pos.entry; }
           if (pos.tp1Done && hit2) done = paperClose(acct, pos, b.time, pos.tp2, pos.unitsLeft, "TP2", eurusd);
@@ -584,14 +644,79 @@
           let units = dist > 0 ? riskEur * eurusd / dist : 0;
           units = Math.min(units, acct.balance * eurusd * cfg.leverage / s.entry);
           if (units > 0) {
-            acct.open.push({ id: acct.nextId++, dir: s.dir, time: s.time, entry: s.entry, sl: s.sl, tp1: s.tp1, tp2: s.tp2, score: s.score,
-              units, unitsLeft: units, slCur: s.sl, tp1Done: false, barsHeld: 0, costUsd: cfg.spread * units, feeUsd: 0, feeT: b.time + tfSec, riskEur, legs: [] });
+            acct.open.push(newPos(acct, s, units, riskEur, b.time + tfSec, false));
           }
         }
       }
       acct.lastBarTime = b.time;
     }
     return acct;
+  }
+
+  function newPos(acct, s, units, riskEur, feeT, manual) {
+    const cfg = acct.cfg;
+    const entryCost = cfg.spread * units + (cfg.slippage || 0) * units + (cfg.commissionPct || 0) / 100 * s.entry * units;
+    return { id: acct.nextId++, dir: s.dir, time: s.time, entry: s.entry, sl: s.sl, tp1: s.tp1, tp2: s.tp2, tp3: s.tp3, tp4: s.tp4, score: s.score,
+      setup: s.setup || "", grade: s.grade || "", manual, units, unitsLeft: units, slCur: s.sl, tp1Done: false, tpHit: 0, barsHeld: 0,
+      costUsd: entryCost, feeUsd: 0, feeT, riskEur, legs: [] };
+  }
+  /** Positionsgröße aus Risiko (Stop-Abstand), begrenzt durch den Hebel. Der Hebel erhöht nie das Risiko. */
+  function paperSize(acct, entry, sl, eurusd) {
+    const dist = Math.abs(entry - sl), riskEur = acct.balance * acct.cfg.riskPct / 100;
+    let units = dist > 0 ? riskEur * eurusd / dist : 0;
+    const maxUnits = acct.balance * eurusd * acct.cfg.leverage / entry;
+    const capped = units > maxUnits; units = Math.min(units, maxUnits);
+    return { units, riskEur: capped ? units * dist / eurusd : riskEur, notionalEur: units * entry / eurusd, marginEur: units * entry / eurusd / acct.cfg.leverage, capped };
+  }
+  /** Manueller Paper-Trade (z. B. aus der Setup-Detailansicht). Ausgewertet ab der nächsten Kerze nach `time`. */
+  function paperOpenManual(acct, s, time, eurusd) {
+    if (acct.open.length >= acct.cfg.maxOpen) return { ok: false, reason: "Maximale Anzahl offener Positionen erreicht" };
+    if (na(s.sl) || !(s.dir === 1 ? s.sl < s.entry : s.sl > s.entry)) return { ok: false, reason: "Stop liegt auf der falschen Seite" };
+    const z = paperSize(acct, s.entry, s.sl, eurusd > 0 ? eurusd : 1.09);
+    if (!(z.units > 0)) return { ok: false, reason: "Positionsgröße 0" };
+    const pos = newPos(acct, Object.assign({}, s, { time }), z.units, z.riskEur, time, true);
+    acct.open.push(pos);
+    return { ok: true, pos, size: z };
+  }
+  /** Manuelles Schließen einer offenen Position zum angegebenen Kurs. */
+  function paperCloseManual(acct, id, price, time, eurusd) {
+    const k = acct.open.findIndex((x) => x.id === id); if (k < 0) return false;
+    const pos = acct.open[k];
+    paperClose(acct, pos, time, price, pos.unitsLeft, "Manuell", eurusd > 0 ? eurusd : 1.09);
+    acct.open.splice(k, 1); return true;
+  }
+
+  /** Auswertung nur aus tatsächlich gespeicherten Trades (keine Annahmen). */
+  function paperStats(acct) {
+    const c = acct.closed, n = c.length;
+    const sum = (a) => a.reduce((x, t) => x + t.pnlEur, 0);
+    const w = c.filter((t) => t.result === "W"), l = c.filter((t) => t.result === "L");
+    let curW = 0, curL = 0, maxW = 0, maxL = 0;
+    for (const t of c) { if (t.result === "W") { curW++; curL = 0; } else if (t.result === "L") { curL++; curW = 0; } else { curW = 0; curL = 0; } maxW = Math.max(maxW, curW); maxL = Math.max(maxL, curL); }
+    const rs = c.filter((t) => t.riskEur > 0).map((t) => t.pnlEur / t.riskEur);
+    const group = (keyFn) => {
+      const m = new Map();
+      for (const t of c) { const k = keyFn(t); if (!m.has(k)) m.set(k, []); m.get(k).push(t); }
+      return [...m.entries()].map(([k, a]) => {
+        const ww = a.filter((t) => t.result === "W").length, ll = a.filter((t) => t.result === "L").length;
+        const gw = a.filter((t) => t.pnlEur > 0).reduce((x, t) => x + t.pnlEur, 0), gl = -a.filter((t) => t.pnlEur < 0).reduce((x, t) => x + t.pnlEur, 0);
+        return { key: k, trades: a.length, wins: ww, losses: ll, winRate: ww + ll ? ww / (ww + ll) * 100 : NaN, net: sum(a), profitFactor: gl > 0 ? gw / gl : (gw > 0 ? Infinity : NaN) };
+      }).sort((x, y) => y.trades - x.trades);
+    };
+    const session = (t) => { const h = new Date(t.time * 1000).getUTCHours(); return h < 7 ? "Asien (0–7 UTC)" : h < 13 ? "London (7–13 UTC)" : h < 21 ? "New York (13–21 UTC)" : "Spät (21–24 UTC)"; };
+    const strength = (t) => (t.grade && t.grade.startsWith("STRONG") ? "STRONG" : t.score >= 80 ? "Score ≥ 80" : t.score >= 70 ? "Score 70–79" : "Score 60–69");
+    const grossWin = sum(c.filter((t) => t.pnlEur > 0)), grossLoss = -sum(c.filter((t) => t.pnlEur < 0));
+    return {
+      trades: n, wins: w.length, losses: l.length, be: n - w.length - l.length,
+      winRate: w.length + l.length ? w.length / (w.length + l.length) * 100 : NaN,
+      net: sum(c), grossWin, grossLoss, profitFactor: grossLoss > 0 ? grossWin / grossLoss : (grossWin > 0 ? Infinity : NaN),
+      expectancyEur: n ? sum(c) / n : NaN, avgR: rs.length ? rs.reduce((a, b) => a + b, 0) / rs.length : NaN,
+      avgWin: w.length ? sum(w) / w.length : NaN, avgLoss: l.length ? sum(l) / l.length : NaN,
+      maxWinStreak: maxW, maxLossStreak: maxL,
+      costs: c.reduce((x, t) => x + (t.costEur || 0) + (t.feeEur || 0), 0),
+      bySetup: group((t) => (t.setup || "unbekannt").split("+")[0]), byStrength: group(strength), bySession: group(session),
+      byDirection: group((t) => (t.dir === 1 ? "Long" : "Short")),
+    };
   }
 
   /** Kennzahlen + offene P/L zum aktuellen Preis (nur Anzeige). */
@@ -608,10 +733,46 @@
       avgWin: w.length ? gw / w.length : NaN, avgLoss: l.length ? -gl / l.length : NaN, maxDrawdownPct: maxDd, skipped: acct.skipped };
   }
 
+  /**
+   * Nachvollziehbare Begründung für eine Richtung (dir = 1 Long, -1 Short) aus einer VOLLSTÄNDIGEN Zeile.
+   * Keine Wahrscheinlichkeiten – nur, welche Kriterien erfüllt sind, welche nicht, und welche Risiken bestehen.
+   */
+  function explain(r, dir, p) {
+    p = Object.assign({}, DEFAULTS, p || {});
+    const f = dir === 1 ? r.factorsL : r.factorsS, lv = dir === 1 ? r.levelsL : r.levelsS;
+    const pro = [], contra = [], risks = [], missing = [];
+    for (const x of f || []) {
+      if (x.state === "ok") pro.push(x.name);
+      else if (x.state === "half") { pro.push(x.name + " (teilweise)"); }
+      else if (x.state === "no") contra.push(x.name);
+      else missing.push(x.name);
+    }
+    const fx = (v) => (na(v) ? "—" : v.toFixed(2));
+    if (!na(r.rsi) && (dir === 1 ? r.rsi >= p.rsiOB : r.rsi <= p.rsiOS)) risks.push(`RSI ${r.rsi.toFixed(0)} – ${dir === 1 ? "überkauft" : "überverkauft"}, Rücksetzer wahrscheinlicher`);
+    const room = lv && lv.roomR;
+    if (Number.isFinite(room) && room < 1) risks.push(`Gegenzone nur ${room.toFixed(1)} R entfernt (${dir === 1 ? "Widerstand" : "Unterstützung"} ${fx(dir === 1 ? r.resBot : r.supTop)})`);
+    if (!na(r.atrRatio) && r.atrRatio > 1.8) risks.push(`Volatilität erhöht (ATR ×${r.atrRatio.toFixed(2)} vom Mittel) – Stops werden leichter erreicht`);
+    if (!na(r.atrRatio) && r.atrRatio < 0.8) risks.push(`Volatilität niedrig (ATR ×${r.atrRatio.toFixed(2)}) – Ziele werden evtl. nicht erreicht`);
+    if (r.htfActive && r.htfDir === -dir) risks.push("Höherer Timeframe zeigt in die Gegenrichtung");
+    if (!r.htfActive) risks.push("HTF-Trend nicht verfügbar (zu wenig Historie)");
+    if (!r.vwapValid) risks.push("Keine validen Volumendaten – VWAP/Volumen fließen nicht ein");
+    if (!na(r.atr) && !na(r.emaMid) && !na(r.close) && Math.abs(r.close - r.emaMid) > 0.7 * p.extAtr * r.atr) risks.push(`Kurs ${(Math.abs(r.close - r.emaMid) / r.atr).toFixed(1)} ATR von der EMA 20 entfernt – überdehnt`);
+    if (r.sessOk === false) risks.push("Gold-Markt geschlossen – kein Einstieg möglich");
+    const swing = dir === 1 ? r.lastSLv : r.lastSHv;
+    const invalidation = lv && !na(lv.sl)
+      ? `Ungültig bei Schlusskurs ${dir === 1 ? "unter" : "über"} ${fx(lv.sl)} (Stop)` + (!na(swing) ? `; Struktur bricht ${dir === 1 ? "unter" : "über"} dem letzten Swing ${fx(swing)}` : "")
+      : "Keine Level (ATR noch nicht berechnet)";
+    const raw = dir === 1 ? r.rawBuy : r.rawSell;
+    const trigger = raw ? r.why : "Noch kein Trigger (Pullback-Reclaim EMA 20, BOS oder MACD-Kreuzung)";
+    const waitReason = raw ? null : r.why;
+    return { dir, grade: r.grade, score: dir === 1 ? r.scoreL : r.scoreS, pro, contra, missing, risks, invalidation, trigger, waitReason,
+      setup: dir === 1 ? r.setupL : r.setupS, levels: lv };
+  }
+
   /** Verkleinert ein run()-Ergebnis für die Übertragung (Worker → Oberfläche): alle Zeilen schlank, die letzte vollständig. */
   const SLIM_KEYS = ["time", "scoreL", "scoreS", "buy", "sell", "rawBuy", "rawSell", "why", "patBull", "patBear", "patNeutral", "rsi", "structState",
     "htfDir", "htfActive", "newPH", "newPL", "phTime", "plTime", "lastSH", "prevSH", "lastSL", "prevSL", "emaFast", "emaMid", "emaSlow", "emaTrend",
-    "vwap", "vwapValid", "atr", "slope", "resBot", "supTop"];
+    "vwap", "vwapValid", "atr", "slope", "resBot", "supTop", "grade", "bosUp", "bosDn", "retestUp", "retestDn", "macdLine", "macdSignal", "macdHist", "close"];
   function slimResult(out) {
     const n = out.rows.length;
     const rows = out.rows.map((r, i) => { if (i === n - 1) return r; const o = {}; for (const k of SLIM_KEYS) o[k] = r[k]; return o; });
@@ -642,6 +803,6 @@
   }
 
   return { NA, na, DEFAULTS, profileFor, goldOpen, sessionBar, candlePatterns, rolloverUnits, BULL_PATTERNS, BEAR_PATTERNS, run, project, scenarioWeights, htfDirection, evalTrade, demoBars,
-           PAPER_DEFAULTS, paperNew, paperUpdate, paperSummary, slimResult,
+           PAPER_DEFAULTS, paperNew, paperUpdate, paperSummary, slimResult, explain, paperSize, paperOpenManual, paperCloseManual, paperStats,
            _internals: { sma, ema, rma, rsi, atr, linreg, pivot, vwapDaily, crossover, crossunder } };
 });

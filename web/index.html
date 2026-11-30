@@ -2,1140 +2,386 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TOI Gold-Analyse</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e13">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>TOI Trading Intelligence</title>
 <style>
   :root {
-    --bg: #0f1218; --panel: #161a22; --panel-2: #1d222c; --line: #2a303c; --text: #d7dbe3; --muted: #8b93a3;
-    --buy: #22b07d; --sell: #ef5350; --wait: #9aa3b2; --warn: #ffa726; --accent: #4f8cff;
-    --buy-bg: rgba(34,176,125,.14); --sell-bg: rgba(239,83,80,.14); --wait-bg: rgba(154,163,178,.10);
+    --bg: #0b0e13; --bg2: #0f131a; --panel: #121721; --panel2: #171d29; --line: #1f2633; --line2: #2a3344;
+    --text: #dde2ea; --muted: #7f899b; --dim: #5b6475;
+    --accent: #3d8bfd; --buy: #1fbf8f; --sell: #f0585c; --warn: #f2a33a; --info: #8ab4ff;
+    --buy-bg: rgba(31,191,143,.12); --sell-bg: rgba(240,88,92,.12); --warn-bg: rgba(242,163,58,.12);
+    --r: 10px; --nav-h: 0px;
   }
   * { box-sizing: border-box; }
-  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+  body { display: flex; flex-direction: column; min-height: 100vh; }
   button, select, input { font: inherit; color: inherit; }
-  header { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: .2px; }
-  header h1 span { color: var(--muted); font-weight: 400; }
-  .ctrl { display: flex; gap: 6px; align-items: center; }
-  .ctrl label { color: var(--muted); font-size: 12px; }
-  select, input[type=text], input[type=number], input[type=password] { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; }
-  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-  .seg button { background: var(--panel-2); border: 0; padding: 5px 12px; cursor: pointer; }
-  .seg button[aria-pressed=true] { background: var(--accent); color: #fff; }
-  .btn { background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
-  .btn:hover { border-color: var(--accent); }
-  .status { margin-left: auto; display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); display: inline-block; }
-  .dot.live { background: var(--buy); box-shadow: 0 0 0 3px rgba(34,176,125,.2); }
-  .dot.err { background: var(--sell); }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; min-height: calc(100vh - 56px); }
-  #chartWrap { position: relative; min-height: 420px; border-right: 1px solid var(--line); }
-  #chart { position: absolute; inset: 0; }
-  #srcNote { position: absolute; left: 10px; top: 8px; z-index: 3; font-size: 12px; color: var(--muted); background: rgba(15,18,24,.75); padding: 3px 8px; border-radius: 4px; pointer-events: none; }
-  #inspect { position: absolute; left: 10px; bottom: 34px; z-index: 4; background: rgba(22,26,34,.94); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; min-width: 210px; max-width: 290px; pointer-events: none; display: none; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
-  #inspect b { font-weight: 650; } #inspect .row { display: flex; justify-content: space-between; gap: 10px; } #inspect .muted { color: var(--muted); }
-  .seg button { min-width: 38px; }
-  #legend { position: absolute; left: 10px; top: 32px; z-index: 3; font-size: 11px; color: var(--muted); pointer-events: none; display: flex; gap: 10px; flex-wrap: wrap; }
-  #legend i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 4px; }
-  aside { background: var(--panel); overflow-y: auto; max-height: calc(100vh - 56px); }
-  .card { padding: 14px 16px; border-bottom: 1px solid var(--line); }
-  .card h2 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 600; }
-  .liverow { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
-  #livePx { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; border-radius: 6px; padding: 0 6px; margin-left: -6px; transition: background-color .6s ease, color .6s ease; }
-  #livePx { display: inline-block; min-width: 7ch; will-change: background-color; }
-  /* Bereiche voneinander isolieren: ein Live-Update rechnet nicht das Layout der ganzen Seite neu */
-  .card, #memory, #history, header .status, #chartWrap { contain: layout paint; }
-  #countdown { display: inline-block; min-width: 19ch; text-align: right; }
-  #countdown { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
-  .cdtrack { height: 3px; background: var(--panel-2); border-radius: 2px; overflow: hidden; margin-bottom: 12px; }
-  #cdFill { height: 100%; width: 100%; background: var(--accent); transform-origin: left center; transform: scaleX(0); transition: transform 1s linear; will-change: transform; }
-  .fill { transition: width .5s ease; }
-  #signalBox { transition: background-color .4s ease, border-color .4s ease; }
-  #signalBox { border-radius: 10px; padding: 14px; text-align: center; background: var(--wait-bg); border: 1px solid var(--line); }
-  #signalBox.buy { background: var(--buy-bg); border-color: var(--buy); }
-  #signalBox.sell { background: var(--sell-bg); border-color: var(--sell); }
-  #signalState { font-size: 30px; font-weight: 750; letter-spacing: 1px; }
-  #signalBox.buy #signalState { color: var(--buy); } #signalBox.sell #signalState { color: var(--sell); } #signalBox.wait #signalState { color: var(--wait); }
-  #signalWhy { color: var(--muted); font-size: 13px; margin-top: 2px; }
-  #signalSub { font-size: 11px; color: var(--warn); margin-top: 4px; min-height: 1em; }
-  .bars { display: grid; gap: 6px; margin-top: 12px; }
-  .barrow { display: grid; grid-template-columns: 54px 1fr 32px; gap: 8px; align-items: center; font-size: 12px; }
-  .track { height: 8px; background: var(--panel-2); border-radius: 4px; position: relative; overflow: hidden; }
-  .fill { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
-  .thr { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); opacity: .55; }
-  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 13px; }
+  .num { font-variant-numeric: tabular-nums; }
+  .ok { color: var(--buy); } .no { color: var(--sell); } .wa { color: var(--warn); } .mu { color: var(--muted); } .dim { color: var(--dim); }
+
+  /* ── Marktleiste ── */
+  #mbar { display: flex; align-items: center; gap: 10px 22px; flex-wrap: wrap; padding: 10px 16px; background: var(--bg2); border-bottom: 1px solid var(--line); padding-top: max(10px, env(safe-area-inset-top)); }
+  .brand { font-weight: 750; letter-spacing: .4px; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .brand i { width: 9px; height: 9px; border-radius: 2px; background: var(--accent); display: inline-block; transform: rotate(45deg); }
+  .mkts { display: flex; gap: 4px; flex-wrap: wrap; }
+  .mkt { background: transparent; border: 1px solid var(--line2); border-radius: 7px; padding: 5px 10px; cursor: pointer; color: var(--muted); }
+  .mkt[aria-pressed=true] { color: var(--text); border-color: var(--accent); background: rgba(61,139,253,.12); }
+  .quote { display: flex; align-items: baseline; gap: 10px; }
+  #qPx { font-size: 24px; font-weight: 700; letter-spacing: .2px; border-radius: 6px; padding: 0 4px; margin-left: -4px; }
+  #qChg { font-weight: 600; }
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; }
+  .stat { display: flex; flex-direction: column; line-height: 1.2; }
+  .stat .k { font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .6px; }
+  .stat .v { font-weight: 600; }
+  .mright { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line2); font-size: 12px; color: var(--muted); background: var(--panel); cursor: pointer; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; }
+  .dot.live { background: var(--buy); box-shadow: 0 0 0 3px rgba(31,191,143,.18); }
+  .dot.delayed { background: var(--warn); } .dot.stale, .dot.err, .dot.none { background: var(--sell); } .dot.closed { background: var(--info); }
+  .ibtn { background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  .ibtn:hover { border-color: var(--accent); }
+
+  /* ── Navigation ── */
+  #nav { display: flex; gap: 2px; padding: 0 12px; background: var(--bg2); border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; }
+  #nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 14px; color: var(--muted); cursor: pointer; font-weight: 550; white-space: nowrap; display: flex; gap: 6px; align-items: center; }
+  #nav button[aria-current=page] { color: var(--text); border-bottom-color: var(--accent); }
+  #nav .badge { background: var(--accent); color: #fff; border-radius: 999px; font-size: 10.5px; padding: 0 6px; line-height: 16px; }
+  main { flex: 1; display: flex; min-height: 0; }
+  .view { display: none; flex: 1; min-width: 0; }
+  .view.on { display: flex; }
+  .scroll { overflow-y: auto; padding: 16px; flex: 1; padding-bottom: calc(24px + var(--nav-h)); }
+  .grid { display: grid; gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; min-width: 0; contain: layout paint; }
+  .card h3 { margin: 0 0 10px; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 650; display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .card h3 a { color: var(--accent); cursor: pointer; text-transform: none; letter-spacing: 0; font-weight: 550; font-size: 12px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
   .kv dt { color: var(--muted); } .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-  .factors { list-style: none; margin: 0; padding: 0; font-size: 13px; display: grid; gap: 3px; }
-  .factors li { display: flex; gap: 8px; } .factors .st { width: 16px; text-align: center; }
-  .ok { color: var(--buy); } .no { color: var(--sell); } .half { color: var(--warn); } .na { color: var(--muted); }
-  .lv { display: grid; grid-template-columns: 52px 1fr 1fr 28px; gap: 4px 8px; font-size: 13px; align-items: center; font-variant-numeric: tabular-nums; }
-  .lv .h { color: var(--muted); font-size: 11px; }
-  .lv button { background: none; border: 1px solid var(--line); border-radius: 4px; cursor: pointer; padding: 0 4px; font-size: 11px; color: var(--muted); }
-  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
-  .warnbox { font-size: 12px; color: var(--warn); border: 1px solid rgba(255,167,38,.35); background: rgba(255,167,38,.08); border-radius: 6px; padding: 6px 8px; margin-top: 8px; }
-  #memory { grid-column: 1 / -1; border-top: 1px solid var(--line); padding: 14px 16px 18px; background: var(--panel); }
-  #memory .head { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 12px; }
-  #memOverview { margin-bottom: 12px; }
-  #memOverview table td, #memOverview table th { padding: 4px 8px; }
-  #memOverview tr.cur td { background: rgba(79,140,255,.10); }
-  #memory .head h2 { margin: 0; font-size: 13px; font-weight: 650; letter-spacing: .3px; text-transform: none; color: var(--text); }
-  .chip { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
-  .chip.on { color: var(--buy); border-color: rgba(34,176,125,.5); } .chip.off { color: var(--warn); border-color: rgba(255,167,38,.5); }
-  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
-  .tile { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
-  .tile .k { font-size: 11px; color: var(--muted); } .tile .v { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
-  .memgrid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; margin-top: 12px; }
-  #equity { height: 200px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; position: relative; }
-  #equityEmpty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; pointer-events: none; }
-  .box { background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; }
-  .box h3 { margin: 0 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 600; }
-  .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-  .cfgline { font-size: 12px; color: var(--muted); margin-top: 8px; }
-  #journalWrap { margin-top: 12px; max-height: 360px; overflow: auto; }
-  @media (max-width: 900px) { .memgrid { grid-template-columns: minmax(0, 1fr); } }
-  #history { grid-column: 1 / -1; border-top: 1px solid var(--line); padding: 12px 16px 24px; background: var(--bg); }
-  #history h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); margin: 0 0 8px; }
-  .tablewrap { overflow-x: auto; }
-  table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
-  th, td { text-align: right; padding: 5px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th:first-child, td:first-child, th:nth-child(2), td:nth-child(2) { text-align: left; }
-  th { color: var(--muted); font-weight: 500; font-size: 12px; }
-  footer { grid-column: 1 / -1; font-size: 11px; color: var(--muted); padding: 10px 16px 18px; }
-  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; max-width: 520px; width: calc(100% - 32px); padding: 0; }
-  dialog::backdrop { background: rgba(0,0,0,.55); }
-  dialog form { padding: 16px 18px; display: grid; gap: 10px; }
-  dialog h3 { margin: 0 0 4px; font-size: 15px; }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
-  .grid2 label, .chk { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
-  .chk { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 13px; }
-  .row-end { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
-  #toast { position: fixed; right: 16px; bottom: 16px; z-index: 50; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; max-width: 320px; display: none; box-shadow: 0 6px 24px rgba(0,0,0,.4); }
-  #toast.show { display: block; }
-  main > * { min-width: 0; }
-  @media (max-width: 900px) {
-    main { grid-template-columns: minmax(0, 1fr); }
-    #chartWrap { height: 62vh; border-right: 0; border-bottom: 1px solid var(--line); }
-    aside { max-height: none; }
-    .status { margin-left: 0; width: 100%; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+  .tile { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .tile .k { font-size: 11px; color: var(--muted); } .tile .v { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .hint { font-size: 12px; color: var(--muted); }
+  .warnbox { font-size: 12px; color: var(--warn); border: 1px solid rgba(242,163,58,.35); background: var(--warn-bg); border-radius: 8px; padding: 7px 10px; }
+  .errbox { font-size: 12px; color: var(--sell); border: 1px solid rgba(240,88,92,.35); background: var(--sell-bg); border-radius: 8px; padding: 7px 10px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 9px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 550; font-size: 11.5px; position: sticky; top: 0; background: var(--panel); z-index: 1; }
+  th.l, td.l { text-align: left; }
+  tbody tr.click { cursor: pointer; } tbody tr.click:hover td { background: rgba(61,139,253,.07); }
+  .tw { overflow: auto; }
+  .tag { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 650; letter-spacing: .3px; border: 1px solid transparent; white-space: nowrap; }
+  .g-sbuy { background: var(--buy); color: #04140e; } .g-buy { color: var(--buy); border-color: rgba(31,191,143,.5); background: var(--buy-bg); }
+  .g-ssell { background: var(--sell); color: #1a0405; } .g-sell { color: var(--sell); border-color: rgba(240,88,92,.5); background: var(--sell-bg); }
+  .g-wait { color: var(--muted); border-color: var(--line2); } .g-bias { color: var(--info); border-color: rgba(138,180,255,.4); }
+  .st-NEU { color: #fff; background: var(--accent); } .st-AKTIV { color: var(--accent); border-color: rgba(61,139,253,.5); }
+  .st-SETUP { color: var(--warn); border-color: rgba(242,163,58,.5); } .st-BIAS { color: var(--info); border-color: rgba(138,180,255,.35); } .st-WAIT { color: var(--dim); border-color: var(--line2); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { background: var(--panel2); border: 1px solid var(--line2); border-radius: 999px; padding: 4px 11px; cursor: pointer; color: var(--muted); font-size: 12px; user-select: none; -webkit-user-select: none; }
+  .chip[aria-pressed=true] { color: var(--text); border-color: var(--accent); background: rgba(61,139,253,.14); }
+  .seg { display: inline-flex; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; flex-wrap: nowrap; }
+  .seg button { background: var(--panel); border: 0; padding: 6px 10px; cursor: pointer; color: var(--muted); min-width: 38px; }
+  .seg button[aria-pressed=true] { background: var(--accent); color: #fff; }
+  select, input[type=text], input[type=number], input[type=password] { background: var(--panel2); border: 1px solid var(--line2); border-radius: 7px; padding: 6px 8px; min-width: 0; }
+  .bar { height: 6px; background: var(--panel2); border-radius: 3px; position: relative; overflow: hidden; }
+  .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 3px; transition: width .4s ease; }
+  .thr { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--text); opacity: .5; }
+
+  /* ── Übersicht ── */
+  #v-dash .grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  .hero { grid-column: span 7; } .now { grid-column: span 5; } .topr { grid-column: span 7; } .acc { grid-column: span 5; } .dq { grid-column: span 12; }
+  .heroGrade { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+  .heroGrade .big { font-size: 24px; font-weight: 800; letter-spacing: .5px; }
+  .lvls { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; margin: 10px 0; }
+  .lv { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+  .lv .k { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; } .lv .v { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .lv.sl { border-color: rgba(240,88,92,.4); } .lv.tp { border-color: rgba(31,191,143,.3); } .lv.en { border-color: rgba(61,139,253,.4); }
+  .reasons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 6px; }
+  .reasons ul { margin: 4px 0 0; padding-left: 16px; } .reasons li { margin: 2px 0; }
+  .reasons h4 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); }
+
+  /* ── Chart ── */
+  #v-chart { flex-direction: column; min-height: 0; }
+  #ctool { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--bg2); }
+  #cbody { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 370px; min-height: 0; }
+  #cbody.collapsed { grid-template-columns: minmax(0, 1fr) 0; } #cbody.collapsed #side { display: none; }
+  #charts { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); position: relative; }
+  #chartMain { position: relative; flex: 1; min-height: 300px; }
+  #chartSub { position: relative; height: 24%; min-height: 110px; border-top: 1px solid var(--line); }
+  #chartSub.off { display: none; }
+  #subLabel { position: absolute; left: 10px; top: 4px; z-index: 3; font-size: 11px; color: var(--muted); pointer-events: none; }
+  .cnote { position: absolute; left: 10px; top: 8px; z-index: 3; font-size: 11.5px; color: var(--muted); pointer-events: none; display: flex; gap: 10px; flex-wrap: wrap; max-width: 75%; }
+  .cnote b { color: var(--text); font-weight: 600; }
+  #banner { position: absolute; left: 50%; transform: translateX(-50%); top: 34px; z-index: 4; font-size: 12px; padding: 4px 12px; border-radius: 999px; display: none; pointer-events: none; }
+  #banner.on { display: block; }
+  #inspect { position: absolute; left: 10px; bottom: 30px; z-index: 5; background: rgba(18,23,33,.96); border: 1px solid var(--line2); border-radius: 9px; padding: 8px 10px; font-size: 12px; min-width: 220px; max-width: 300px; pointer-events: none; display: none; box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+  #inspect .row { display: flex; justify-content: space-between; gap: 10px; }
+  #side { overflow-y: auto; background: var(--panel); contain: layout paint; }
+  #side section { padding: 13px 16px; border-bottom: 1px solid var(--line); }
+  #side h3 { margin: 0 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 650; display: flex; justify-content: space-between; gap: 8px; }
+  .liverow { display: flex; justify-content: space-between; align-items: baseline; }
+  #sPx { font-size: 24px; font-weight: 700; border-radius: 6px; padding: 0 5px; margin-left: -5px; }
+  #countdown { font-size: 12px; color: var(--muted); min-width: 19ch; text-align: right; }
+  .cdtrack { height: 3px; background: var(--panel2); border-radius: 2px; overflow: hidden; margin-top: 6px; }
+  #cdFill { height: 100%; width: 100%; background: var(--accent); transform-origin: left; transform: scaleX(0); transition: transform 1s linear; }
+  #gradeBox { border-radius: 10px; padding: 12px; text-align: center; border: 1px solid var(--line2); background: var(--panel2); transition: background-color .35s, border-color .35s; }
+  #gradeBox.buy { background: var(--buy-bg); border-color: rgba(31,191,143,.6); } #gradeBox.sell { background: var(--sell-bg); border-color: rgba(240,88,92,.6); }
+  #gradeTxt { font-size: 25px; font-weight: 800; letter-spacing: .8px; }
+  #gradeBox.buy #gradeTxt { color: var(--buy); } #gradeBox.sell #gradeTxt { color: var(--sell); } #gradeBox.wait #gradeTxt { color: var(--muted); }
+  #gradeWhy { color: var(--muted); font-size: 12.5px; }
+  .scorerow { display: grid; grid-template-columns: 46px 1fr 28px; gap: 8px; align-items: center; font-size: 12px; margin-top: 7px; }
+  #prov { font-size: 12px; margin-top: 8px; }
+  .lvtab { display: grid; grid-template-columns: 46px 1fr 1fr 40px 26px; gap: 3px 8px; align-items: center; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+  .lvtab .h { color: var(--dim); font-size: 11px; }
+  .lvtab button { background: none; border: 1px solid var(--line2); border-radius: 5px; color: var(--muted); cursor: pointer; padding: 0 4px; font-size: 11px; }
+  .xl { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 3px; }
+  .xl li { display: flex; gap: 8px; } .xl .s { width: 14px; text-align: center; flex: none; }
+  .xh { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; margin-top: 6px; }
+  .btnrow { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; align-items: center; }
+  .btn { background: var(--panel2); border: 1px solid var(--line2); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  .btn:hover { border-color: var(--accent); } .btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  /* ── Radar ── */
+  #rtool { display: flex; gap: 10px 14px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+  .rprog { height: 2px; background: var(--panel2); margin: 0 0 10px; border-radius: 2px; overflow: hidden; } .rprog i { display: block; height: 100%; background: var(--accent); width: 0; transition: width .3s; }
+
+  /* ── Dialoge, Toasts ── */
+  dialog { background: var(--panel); color: var(--text); border: 1px solid var(--line2); border-radius: 12px; max-width: 660px; width: calc(100% - 24px); padding: 0; }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog form { padding: 16px 18px; display: grid; gap: 10px; max-height: 85vh; overflow-y: auto; }
+  dialog h3 { margin: 0; font-size: 15px; } dialog h4 { margin: 8px 0 0; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .7px; }
+  .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+  .g2 label, .fl { display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+  .chk { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+  .rowend { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+  #toasts { position: fixed; right: 14px; bottom: calc(14px + var(--nav-h)); z-index: 60; display: grid; gap: 8px; max-width: 340px; }
+  .toast { background: var(--panel2); border: 1px solid var(--line2); border-radius: 9px; padding: 9px 12px; box-shadow: 0 8px 24px rgba(0,0,0,.45); font-size: 12.5px; animation: tin .25s ease; }
+  @keyframes tin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  footer { font-size: 11px; color: var(--dim); padding: 4px 16px 10px; flex: none; }
+
+  /* ── Responsiv ── */
+  @media (max-width: 1100px) { .hero, .now, .topr, .acc { grid-column: span 12; } }
+  @media (max-width: 1000px) {
+    :root { --nav-h: calc(58px + env(safe-area-inset-bottom)); }
+    #nav { position: fixed; bottom: 0; left: 0; right: 0; border-top: 1px solid var(--line); border-bottom: 0; justify-content: space-around; padding: 0 0 env(safe-area-inset-bottom); z-index: 30; }
+    #nav button { flex-direction: column; gap: 1px; font-size: 10.5px; padding: 7px 2px 6px; border-bottom: 0; border-top: 2px solid transparent; flex: 1; }
+    #nav button[aria-current=page] { border-top-color: var(--accent); }
+    #nav .ico { font-size: 17px; line-height: 1; }
+    #nav .badge { position: absolute; margin-left: 26px; margin-top: -2px; }
+    #cbody { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(400px, 64vh) auto; }
+    #cbody.collapsed { grid-template-columns: minmax(0, 1fr); }
+    #charts { border-right: 0; border-bottom: 1px solid var(--line); }
+    #v-chart { overflow-y: auto; padding-bottom: var(--nav-h); }
+    .stats .hide-s { display: none; }
+    .reasons { grid-template-columns: 1fr; }
+    footer { display: none; }
+    .disc { display: block !important; }
+    .memgrid { grid-template-columns: minmax(0, 1fr) !important; }
+  }
+  @media (min-width: 1001px) { #nav .ico { display: none; } }
+  @media (max-width: 600px) {
+    #mbar { gap: 8px 14px; padding: 8px 12px; } .stats { gap: 12px; } #qPx { font-size: 21px; } .mright .lbl { display: none; }
+    table.radar .opt { display: none; } .scroll { padding: 12px; }
   }
 </style>
 </head>
 <body>
-<header>
-  <h1>TOI <span>· Gold-Analyse</span></h1>
-  <div class="ctrl">
-    <label for="source">Daten</label>
-    <select id="source">
-      <option value="binance">PAXG/USDT · Binance (ohne Schlüssel)</option>
-      <option value="twelve">XAU/USD · Twelve Data (API-Schlüssel)</option>
-      <option value="demo">Demo (synthetisch)</option>
-    </select>
+<header id="mbar">
+  <div class="brand"><i></i>TOI</div>
+  <div class="mkts" id="mkts" role="group" aria-label="Markt"></div>
+  <div class="quote"><span id="qPx" class="num">—</span><span id="qChg" class="num mu">—</span></div>
+  <div class="stats">
+    <div class="stat"><span class="k">24h Hoch</span><span class="v num" id="qHi">—</span></div>
+    <div class="stat"><span class="k">24h Tief</span><span class="v num" id="qLo">—</span></div>
+    <div class="stat hide-s"><span class="k">Volatilität (ATR)</span><span class="v num" id="qVol">—</span></div>
+    <div class="stat"><span class="k">Markt</span><span class="v" id="qMkt">—</span></div>
   </div>
-  <div class="ctrl"><span class="seg" role="group" aria-label="Timeframe">
-    <button type="button" data-tf="60" aria-pressed="false">1m</button>
-    <button type="button" data-tf="300" aria-pressed="false">5m</button>
-    <button type="button" data-tf="900" aria-pressed="false">15m</button>
-    <button type="button" data-tf="3600" aria-pressed="false">1h</button>
-    <button type="button" data-tf="14400" aria-pressed="false">4h</button>
-    <button type="button" data-tf="86400" aria-pressed="false">1D</button>
-  </span></div>
-  <button class="btn" id="btnSettings" type="button">Einstellungen</button>
-  <button class="btn" id="btnNotify" type="button" title="Browser-Benachrichtigung und Ton bei neuem Signal">🔔 Alarm aus</button>
-  <div class="status"><span class="dot" id="dot"></span><span id="statusText">Lade …</span></div>
+  <div class="mright">
+    <span class="pill" id="dataPill" title="Datenlage öffnen"><span class="dot" id="dataDot"></span><span id="dataTxt">Verbinde …</span></span>
+    <button class="ibtn" id="btnNotify" type="button" title="Ton und Benachrichtigung bei neuem Signal">🔕</button>
+    <button class="ibtn" id="btnSettings" type="button" title="Einstellungen">⚙︎<span class="lbl"> Einstellungen</span></button>
+  </div>
 </header>
 
+<nav id="nav" aria-label="Bereiche">
+  <button data-view="dash" aria-current="page"><span class="ico">◧</span>Übersicht</button>
+  <button data-view="radar"><span class="ico">◎</span>Radar<span class="badge" id="radarBadge" hidden>0</span></button>
+  <button data-view="chart"><span class="ico">▤</span>Chart</button>
+  <button data-view="konto"><span class="ico">€</span>Konto</button>
+  <button data-view="stats"><span class="ico">∑</span>Statistik</button>
+  <button data-view="data"><span class="ico">⇄</span>Daten</button>
+</nav>
+
 <main>
-  <div id="chartWrap">
-    <div id="chart"></div>
-    <div id="srcNote"></div>
-    <div id="inspect"></div>
-    <div id="legend">
-      <span><i style="background:#00BCD4"></i>EMA 9</span><span><i style="background:#FFEB3B"></i>EMA 20</span>
-      <span><i style="background:#AB47BC"></i>EMA 50</span><span><i style="background:#E0E0E0"></i>EMA 200</span>
-      <span><i style="background:#FF9800"></i>VWAP</span><span><i style="background:#787B86"></i>Szenarien</span>
-    </div>
-  </div>
+  <section class="view on" id="v-dash"><div class="scroll"><div class="grid">
+    <div class="card hero" id="dHero"><h3>Stärkstes Setup <a data-go="radar">Radar öffnen →</a></h3><div class="hint">Radar wird geladen …</div></div>
+    <div class="card now" id="dNow"><h3>Aktueller Chart <a data-go="chart">Chart öffnen →</a></h3><div class="hint">Lade …</div></div>
+    <div class="card topr"><h3>Top-Setups <a data-go="radar">alle →</a></h3><div class="tw"><table class="radar"><thead><tr><th class="l">Markt</th><th class="l">TF</th><th class="l">Status</th><th class="l">Signal</th><th>Score</th><th>Entry</th><th class="opt">Stop</th><th class="opt">Raum</th></tr></thead><tbody id="dTop"></tbody></table></div></div>
+    <div class="card acc" id="dAcc"><h3>24/7-Demo-Konten <a data-go="konto">Konto →</a></h3><div class="hint">Lade …</div></div>
+    <div class="card dq" id="dDq"><h3>Datenlage <a data-go="data">Details →</a></h3><div class="hint">Lade …</div></div>
+  <p class="hint disc" style="display:none;grid-column:1/-1">TOI ist ein Analysewerkzeug – kein Trading-Bot, keine Anlageberatung, keine Orderausführung. Kurse: Binance-Marktdaten (Gold-Token PAXG/XAUT als XAUUSD-Proxy, BTC, ETH); eToro-Kurse weichen ab. Charts: TradingView Lightweight Charts™ (Apache-2.0).</p>
+  </div></div></section>
 
-  <aside>
-    <section class="card">
-      <div class="liverow"><span id="livePx">—</span><span id="countdown"></span></div>
-      <div class="cdtrack"><div id="cdFill"></div></div>
-      <h2>Signal (geschlossene Kerze)</h2>
-      <div id="signalBox" class="wait">
-        <div id="signalState">—</div>
-        <div id="signalWhy">Lade Daten …</div>
-        <div id="signalSub"></div>
+  <section class="view" id="v-radar"><div class="scroll">
+    <div id="rtool">
+      <div class="chips" id="rCats"></div>
+      <label class="hint">Sortierung <select id="rSort"><option value="beste">Beste zuerst</option><option value="score">Score</option><option value="risiko">Risiko (klein zuerst)</option><option value="markt">Markt</option><option value="timeframe">Timeframe</option></select></label>
+      <label class="hint">Markt <select id="rMkt"><option value="">alle</option></select></label>
+      <label class="hint">TF <select id="rTf"><option value="">alle</option></select></label>
+      <span class="hint" id="rInfo"></span>
+    </div>
+    <div class="rprog"><i id="rProg"></i></div>
+    <div class="card" style="padding:0"><div class="tw"><table class="radar">
+      <thead><tr><th class="l">Markt</th><th class="l">TF</th><th class="l">Status</th><th class="l">Signal</th><th>Score</th><th>Kurs</th><th>Entry-Zone</th><th>Stop</th><th class="opt">TP1 · TP2<br>TP3 · TP4</th><th>Risiko</th><th class="opt">Raum</th><th class="l opt">Trend</th><th class="l opt">Setup / Trigger</th><th class="opt">Stand</th></tr></thead>
+      <tbody id="rBody"></tbody>
+    </table></div></div>
+    <p class="hint">Score = Anteil erfüllter Kriterien (0–100), <b>keine</b> Trefferwahrscheinlichkeit. „Raum“ = Abstand bis zur nächsten Gegenzone in Vielfachen des Risikos (R). Level bei BIAS/WAIT sind hypothetisch. Antippen öffnet Chart und Detailanalyse.</p>
+  </div></section>
+
+  <section class="view" id="v-chart">
+    <div id="ctool">
+      <span class="seg" id="tfSeg" role="group" aria-label="Timeframe"></span>
+      <div class="chips" id="indChips"></div>
+      <label class="hint">Unten <select id="subSel"><option value="rsi">RSI</option><option value="macd">MACD</option><option value="atr">ATR</option><option value="off">aus</option></select></label>
+      <button class="ibtn" id="btnPanel" type="button" title="Analyse-Panel ein/aus">◫ Panel</button>
+    </div>
+    <div id="cbody">
+      <div id="charts">
+        <div id="chartMain"><div class="cnote" id="cnote"></div><div id="banner"></div><div id="inspect"></div></div>
+        <div id="chartSub"><span id="subLabel"></span></div>
       </div>
-      <div class="bars">
-        <div class="barrow"><span>Long</span><div class="track"><div class="fill" id="fillL" style="background:var(--buy)"></div><div class="thr" id="thrL"></div></div><b id="valL">–</b></div>
-        <div class="barrow"><span>Short</span><div class="track"><div class="fill" id="fillS" style="background:var(--sell)"></div><div class="thr" id="thrS"></div></div><b id="valS">–</b></div>
-      </div>
-      <div class="hint" id="liveHint"></div>
-    </section>
-
-    <section class="card">
-      <h2 id="lvTitle">Level (Vorschlag)</h2>
-      <div class="lv" id="levels"></div>
-      <div class="hint" id="lvHint">Stop hinter dem letzten bestätigten Swing (oder ATR-Fallback), Ziele als R-Vielfache.</div>
-    </section>
-
-    <section class="card">
-      <h2>eToro-Abgleich</h2>
-      <div class="ctrl" style="flex-wrap:wrap">
-        <label for="etoroPx">eToro-Kurs jetzt</label>
-        <input id="etoroPx" type="number" step="0.01" inputmode="decimal" placeholder="z. B. 3652.40" style="width:120px">
-        <button class="btn" id="btnOffset" type="button">Übernehmen</button>
-        <button class="btn" id="btnOffsetReset" type="button">Zurücksetzen</button>
-      </div>
-      <div class="hint" id="offsetInfo">Trage den aktuellen eToro-Preis ein. Die App verschiebt alle Level um die Differenz zur Datenquelle (Spalte „eToro“).</div>
-    </section>
-
-    <section class="card">
-      <h2 id="facTitle">Faktoren</h2>
-      <ul class="factors" id="factors"></ul>
-    </section>
-
-    <section class="card">
-      <h2>Markt</h2>
-      <dl class="kv" id="market"></dl>
-      <div id="ctxWarn"></div>
-    </section>
-  </aside>
-
-  <section id="memory">
-    <div class="head">
-      <h2>🧠 Gedächtnis-Zentrum · Demo-Konto</h2>
-      <span class="seg" id="memMode" role="group" aria-label="Konto-Quelle">
-        <button type="button" data-m="server" aria-pressed="true" title="Läuft rund um die Uhr auf GitHub, auch wenn die App geschlossen ist">24/7-Server</button>
-        <button type="button" data-m="local" aria-pressed="false" title="Läuft nur, solange die App offen ist">Browser</button>
-      </span>
-      <span class="chip" id="memChip">kein Konto</span>
-      <span class="hint" style="margin:0">Virtuelles Geld. Das Konto handelt jedes App-Signal automatisch nach festen Regeln und merkt sich jeden Trade.</span>
+      <aside id="side">
+        <section>
+          <div class="liverow"><span id="sPx" class="num">—</span><span id="countdown" class="num"></span></div>
+          <div class="cdtrack"><div id="cdFill"></div></div>
+        </section>
+        <section>
+          <h3><span>Signal · geschlossene Kerze</span><span id="sigTime" class="mu"></span></h3>
+          <div id="gradeBox" class="wait"><div id="gradeTxt">—</div><div id="gradeWhy">Lade …</div></div>
+          <div class="scorerow"><span>Long</span><div class="bar"><i id="fL" style="background:var(--buy)"></i><span class="thr" id="tL"></span></div><b id="vL" class="num">–</b></div>
+          <div class="scorerow"><span>Short</span><div class="bar"><i id="fS" style="background:var(--sell)"></i><span class="thr" id="tS"></span></div><b id="vS" class="num">–</b></div>
+          <div id="prov"></div>
+        </section>
+        <section>
+          <h3><span id="lvTitle">Level</span><span id="rrInfo" class="mu"></span></h3>
+          <div class="lvtab" id="lvTab"></div>
+          <div class="hint" id="lvHint" style="margin-top:6px"></div>
+          <div class="btnrow"><button class="btn pri" id="btnPaper" type="button">Als Paper-Trade öffnen</button><span class="hint" id="paperHint"></span></div>
+        </section>
+        <section><h3>Begründung</h3><div id="explain"></div></section>
+        <section><h3>Indikatoren & Struktur</h3><dl class="kv" id="ind"></dl></section>
+      </aside>
     </div>
-    <div id="memOverview"></div>
-    <div class="tiles" id="memTiles"></div>
-    <div class="memgrid">
-      <div><div id="equity"><div id="equityEmpty">Noch keine abgeschlossenen Trades</div></div></div>
-      <div class="box" id="memOpen"><h3>Offene Position</h3><div class="na">keine</div></div>
-    </div>
-    <div id="memGaps"></div>
-    <div class="actions">
-      <button class="btn" id="memNew" type="button">Neues Konto ab jetzt (100 €)</button>
-      <button class="btn" id="memBacktest" type="button">Konto rückwirkend ab Historie</button>
-      <button class="btn" id="memCfgBtn" type="button">Konto-Regeln</button>
-      <button class="btn" id="memCsv" type="button">Journal als CSV</button>
-      <button class="btn" id="memBackup" type="button">Backup speichern</button>
-      <label class="btn" style="cursor:pointer">Backup laden<input type="file" id="memRestore" accept="application/json,.json" hidden></label>
-    </div>
-    <div class="cfgline" id="memCfg"></div>
-    <div class="tablewrap" id="journalWrap"><table>
-      <thead><tr><th>#</th><th>Einstieg</th><th>Seite</th><th>Score</th><th>Entry</th><th>SL</th><th>TP1</th><th>TP2</th><th>Ausstieg</th><th>Kurs</th><th>Grund</th><th>Kosten+Geb. €</th><th>G/V €</th><th>Konto €</th></tr></thead>
-      <tbody id="journalBody"></tbody>
-    </table></div>
   </section>
 
-  <section id="history">
-    <h2>Signal-Historie (Auswertung TP1 vs. SL, ohne Spread/Gebühren)</h2>
-    <div class="kv" id="statsLine" style="grid-template-columns:repeat(auto-fit,minmax(120px,auto));justify-content:start;margin-bottom:8px"></div>
-    <div class="tablewrap"><table>
-      <thead><tr><th>Zeit</th><th>Signal</th><th>Score</th><th>Entry</th><th>SL</th><th>TP1</th><th>TP2</th><th>Ergebnis</th></tr></thead>
-      <tbody id="histBody"></tbody>
-    </table></div>
-  </section>
+  <section class="view" id="v-konto"><div class="scroll"><div class="grid">
+    <div class="card">
+      <h3><span>Demo-Konto · virtuelles Geld, keine echten Orders</span>
+        <span class="seg" id="memMode"><button type="button" data-m="server" aria-pressed="true">24/7-Server</button><button type="button" data-m="local" aria-pressed="false">Browser</button></span></h3>
+      <div id="memChip" class="hint"></div>
+      <div id="memOverview" style="margin-top:10px"></div>
+      <div class="tiles" id="memTiles" style="margin-top:10px"></div>
+      <div class="grid memgrid" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr);margin-top:12px">
+        <div id="equity" style="height:210px;position:relative;border:1px solid var(--line);border-radius:8px;background:var(--bg)"><div id="equityEmpty" class="hint" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center">Noch keine abgeschlossenen Trades</div></div>
+        <div class="card" id="memOpen" style="background:var(--panel2)"><h3>Offene Positionen</h3><div class="hint">keine</div></div>
+      </div>
+      <div id="memGaps" style="margin-top:8px"></div>
+      <div class="btnrow">
+        <button class="btn" id="memNew" type="button">Neues Browser-Konto (100 €)</button>
+        <button class="btn" id="memBacktest" type="button">Browser-Konto rückwirkend</button>
+        <button class="btn" id="memCfgBtn" type="button">Konto-Regeln</button>
+        <button class="btn" id="memCsv" type="button">Journal als CSV</button>
+        <button class="btn" id="memBackup" type="button">Backup speichern</button>
+        <label class="btn" id="memRestoreL">Backup laden<input type="file" id="memRestore" accept="application/json,.json" hidden></label>
+      </div>
+      <div class="hint" id="memCfg" style="margin-top:8px"></div>
+    </div>
+    <div class="card"><h3>Trade-Journal</h3><div class="tw" style="max-height:420px">
+      <table><thead><tr><th>#</th><th class="l">Einstieg</th><th class="l">Seite</th><th class="l">Setup</th><th>Score</th><th>Entry</th><th>SL</th><th>TP1</th><th>TP2</th><th class="l">Ausstieg</th><th>Kurs</th><th class="l">Grund</th><th>Kosten €</th><th>G/V €</th><th>Konto €</th></tr></thead><tbody id="journalBody"></tbody></table></div></div>
+    <div class="card"><h3>Signal-Historie des aktuellen Charts (TP1 vs. SL)</h3><div class="tiles" id="histStats"></div><div class="tw" style="max-height:320px;margin-top:8px">
+      <table><thead><tr><th class="l">Zeit</th><th class="l">Signal</th><th class="l">Setup</th><th>Score</th><th>Entry</th><th>SL</th><th>TP1</th><th>TP2</th><th class="l">Ergebnis</th></tr></thead><tbody id="histBody"></tbody></table></div></div>
+  </div></div></section>
 
-  <footer>
-    TOI ist ein Analysewerkzeug, kein Trading-Bot und keine Anlageberatung. Es werden keine Orders ausgeführt.
-    Kurse der Datenquelle weichen von eToro ab (PAXG ist ein Gold-Token, kein Spot-XAUUSD; Spreads/Gebühren sind nicht enthalten).
-    Charts: TradingView Lightweight Charts™ (Apache-2.0).
-  </footer>
+  <section class="view" id="v-stats"><div class="scroll"><div class="grid">
+    <div class="card"><h3><span>Performance</span><select id="stSel"></select></h3>
+      <div class="tiles" id="stTiles"></div>
+      <p class="hint">Nur aus tatsächlich gespeicherten Trades dieses Kontos, nach Spread, Slippage, Kommission und Übernachtgebühren. Keine Hochrechnung.</p></div>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))" id="stGroups"></div>
+    <div class="card"><h3>Performance nach Timeframe (24/7-Server-Konten)</h3><div class="tw" id="stByTf"></div></div>
+  </div></div></section>
+
+  <section class="view" id="v-data"><div class="scroll"><div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr))">
+    <div class="card"><h3>Verbindung & Aktualität</h3><dl class="kv" id="dqConn"></dl></div>
+    <div class="card"><h3>Kerzen-Prüfung (aktueller Chart)</h3><dl class="kv" id="dqBars"></dl></div>
+    <div class="card"><h3>Gold-Quellen im Vergleich</h3><dl class="kv" id="dqCross"></dl><p class="hint">Zwei unabhängige Gold-Token (PAXG, XAUT) aus den Binance-Marktdaten. Große Abweichungen deuten auf Liquiditäts- oder Datenprobleme hin.</p></div>
+    <div class="card"><h3>eToro-Referenz (manuell)</h3>
+      <div class="hint">Es gibt keine Schnittstelle zu eToro. Trage den aktuellen eToro-Kurs von „Gold (Non Expiry)“ ein; die App verschiebt alle Level um die Differenz. Der Wert veraltet mit der Zeit.</div>
+      <div class="btnrow"><input id="refPx" type="number" step="0.01" inputmode="decimal" placeholder="eToro-Kurs" style="width:130px"><button class="btn pri" id="refSet" type="button">Übernehmen</button><button class="btn" id="refClr" type="button">Zurücksetzen</button></div>
+      <dl class="kv" id="dqRef" style="margin-top:10px"></dl></div>
+    <div class="card" style="grid-column:1/-1"><h3>Fehlerprotokoll</h3><div class="tw" style="max-height:220px"><table><thead><tr><th class="l">Zeit</th><th class="l">Bereich</th><th class="l">Meldung</th></tr></thead><tbody id="dqLog"></tbody></table></div></div>
+  </div></div></section>
 </main>
+<footer>TOI ist ein Analysewerkzeug – kein Trading-Bot, keine Anlageberatung, keine Orderausführung. Kurse: Binance-Marktdaten (Gold-Token PAXG/XAUT als XAUUSD-Proxy, BTC, ETH); eToro-Kurse weichen ab. Charts: TradingView Lightweight Charts™ (Apache-2.0).</footer>
 
-<dialog id="dlg">
-  <form method="dialog" id="settingsForm">
-    <h3>Einstellungen</h3>
-    <div class="grid2">
-      <label>Min. Score für Signal<input type="number" name="threshold" min="0" max="100" step="1"></label>
-      <label>Min. Vorsprung<input type="number" name="minEdge" min="0" max="100" step="1"></label>
-      <label>TP1 (× R)<input type="number" name="tp1R" min="0.1" step="0.1"></label>
-      <label>TP2 (× R)<input type="number" name="tp2R" min="0.1" step="0.1"></label>
-      <label>Projektion (Bars)<input type="number" name="projBars" min="5" max="200" step="1"></label>
-      <label>Min. Volumen-Abdeckung %<input type="number" name="volValidPct" min="0" max="100" step="1"></label>
-    </div>
-    <label class="chk"><input type="checkbox" name="useHtf"> HTF-Trendfilter (1m → 15m, 5m → 60m)</label>
-    <label class="chk"><input type="checkbox" name="useVola"> Volatilitätsfilter</label>
-    <label class="chk"><input type="checkbox" name="goldHours"> Nur Gold-Handelszeiten (kein Wochenende, keine Tagespause)</label>
-    <label class="chk"><input type="checkbox" name="showZones"> S/R-Zonen anzeigen</label>
-    <label class="chk"><input type="checkbox" name="showProj"> Szenario-Projektion anzeigen</label>
-    <label class="chk"><input type="checkbox" name="projLive"> Projektion live ab laufender Kerze (folgt jedem Tick)</label>
-    <label class="chk"><input type="checkbox" name="showSwings"> Swings / BOS anzeigen</label>
-    <label class="chk"><input type="checkbox" name="showPatterns"> Kerzen- und Chartmuster im Chart markieren</label>
-    <label class="chk"><input type="checkbox" name="showPatternNames"> Musternamen direkt im Chart beschriften (sonst nur Punkte, Name beim Antippen)</label>
-    <label class="chk"><input type="checkbox" name="usePatterns"> Muster in Score und Trigger einbeziehen (experimentell – im Test ohne messbaren Vorteil)</label>
-    <label class="grid2" style="grid-template-columns:1fr">Twelve-Data-API-Schlüssel (nur für XAU/USD, wird nur in diesem Browser gespeichert)
-      <input type="password" name="twelveKey" autocomplete="off" placeholder="kostenlos auf twelvedata.com">
-    </label>
-    <div class="row-end">
-      <button class="btn" value="reset" type="submit">Standard</button>
-      <button class="btn" value="cancel" type="submit">Abbrechen</button>
-      <button class="btn" value="ok" type="submit" style="border-color:var(--accent)">Speichern</button>
-    </div>
-  </form>
-</dialog>
+<dialog id="dlgSet"><form method="dialog" id="fSet">
+  <h3>Einstellungen</h3>
+  <h4>Datenquelle (Gold)</h4>
+  <div class="g2">
+    <label>Quelle<select name="source"><option value="binance">Binance-Marktdaten (live, ohne Schlüssel)</option><option value="twelve">Twelve Data XAU/USD (Schlüssel, Abfrage alle 2 min)</option><option value="sim">Simulation – KEINE Marktdaten (nur Test)</option></select></label>
+    <label>Twelve-Data-Schlüssel<input type="password" name="twelveKey" autocomplete="off" placeholder="nur für XAU/USD"></label>
+  </div>
+  <h4>Signal-Engine</h4>
+  <div class="g2">
+    <label>Min. Score für Signal<input type="number" name="threshold" min="0" max="100"></label>
+    <label>Min. Vorsprung vor Gegenrichtung<input type="number" name="minEdge" min="0" max="100"></label>
+    <label>STRONG ab Score<input type="number" name="strongScore" min="0" max="100"></label>
+    <label>STRONG: min. Raum bis Gegenzone (R)<input type="number" name="strongMinRoomR" min="0" step="0.1"></label>
+    <label>TP1 (R)<input type="number" name="tp1R" min="0.1" step="0.1"></label>
+    <label>TP2 (R)<input type="number" name="tp2R" min="0.1" step="0.1"></label>
+    <label>TP3 (R)<input type="number" name="tp3R" min="0.1" step="0.1"></label>
+    <label>TP4 (R)<input type="number" name="tp4R" min="0.1" step="0.1"></label>
+    <label>Projektion (Kerzen)<input type="number" name="projBars" min="5" max="200"></label>
+    <label>Volumen gültig ab (%)<input type="number" name="volValidPct" min="0" max="100"></label>
+  </div>
+  <label class="chk"><input type="checkbox" name="strongNeedHtf"> STRONG nur, wenn der höhere Timeframe in Signalrichtung zeigt</label>
+  <label class="chk"><input type="checkbox" name="useHtf"> HTF-Trendfilter</label>
+  <label class="chk"><input type="checkbox" name="useVola"> Volatilitätsfilter</label>
+  <label class="chk"><input type="checkbox" name="goldHours"> Gold: nur Handelszeiten (Wochenende/Tagespause ausgeblendet)</label>
+  <label class="chk"><input type="checkbox" name="usePatterns"> Kerzenmuster in Score/Trigger (experimentell – im Test ohne Vorteil)</label>
+  <label class="chk"><input type="checkbox" name="trigRetest"> Retest als zusätzlicher Trigger (experimentell)</label>
+  <label class="chk"><input type="checkbox" name="projLive"> Projektion live ab laufender Kerze</label>
+  <label class="chk"><input type="checkbox" name="patternNames"> Musternamen im Chart beschriften</label>
+  <h4>Radar</h4>
+  <div class="fl">Märkte<div class="chips" id="fWatch"></div></div>
+  <div class="fl">Timeframes<div class="chips" id="fRtf"></div></div>
+  <div class="rowend"><button class="btn" value="reset" type="submit">Standard</button><button class="btn" value="cancel" type="submit">Abbrechen</button><button class="btn pri" value="ok" type="submit">Speichern</button></div>
+</form></dialog>
 
-<dialog id="memDlg">
-  <form method="dialog" id="memForm">
-    <h3>Regeln für das nächste Demo-Konto</h3>
-    <div class="grid2">
-      <label>Startkapital €<input type="number" name="startBalance" min="10" step="10"></label>
-      <label>Risiko je Trade (% vom Konto)<input type="number" name="riskPct" min="0.1" max="20" step="0.1"></label>
-      <label>Ausstieg<select name="exitMode"><option value="split">½ bei TP1, Rest TP2 (Stop auf Einstand)</option><option value="tp1">alles bei TP1</option><option value="tp2">alles bei TP2</option></select></label>
-      <label>Spread je Unze (USD)<input type="number" name="spread" min="0" step="0.05"></label>
-      <label>Max. Hebel<input type="number" name="leverage" min="1" max="100" step="1"></label>
-      <label>Max. gleichzeitige Positionen<input type="number" name="maxOpen" min="1" max="5" step="1"></label>
-      <label>Übernachtgebühr % je Nacht<input type="number" name="overnightPct" min="0" max="1" step="0.005"></label>
-    </div>
-    <div class="hint">Gilt ab dem nächsten neuen Konto. eToro-Gold: Spread typischerweise um 0,4–0,5 USD, Hebel für Privatkunden max. 1:20. Übernachtgebühr: Abrechnung 22:00 UTC, freitags dreifach – den genauen Satz findest du auf eToro unter den Gold-Instrumentdetails.</div>
-    <div class="row-end">
-      <button class="btn" value="cancel" type="submit">Abbrechen</button>
-      <button class="btn" value="ok" type="submit" style="border-color:var(--accent)">Übernehmen</button>
-    </div>
-  </form>
-</dialog>
+<dialog id="dlgMem"><form method="dialog" id="fMem">
+  <h3>Regeln für das nächste Browser-Konto</h3>
+  <div class="g2">
+    <label>Startkapital €<input type="number" name="startBalance" min="10" step="10"></label>
+    <label>Risiko je Trade (% vom Konto)<input type="number" name="riskPct" min="0.1" max="20" step="0.1"></label>
+    <label>Ausstieg<select name="exitMode"><option value="split">½ TP1, Rest TP2 (Stop → Einstand)</option><option value="scale4">¼ je TP1–TP4 (Stop nachziehen)</option><option value="tp1">alles bei TP1</option><option value="tp2">alles bei TP2</option></select></label>
+    <label>Max. Hebel<input type="number" name="leverage" min="1" max="100" step="1"></label>
+    <label>Spread je Einheit (USD)<input type="number" name="spread" min="0" step="0.05"></label>
+    <label>Slippage je Einheit (USD)<input type="number" name="slippage" min="0" step="0.05"></label>
+    <label>Kommission % je Seite<input type="number" name="commissionPct" min="0" step="0.01"></label>
+    <label>Übernachtgebühr % je Nacht<input type="number" name="overnightPct" min="0" max="1" step="0.005"></label>
+    <label>Max. gleichzeitige Positionen<input type="number" name="maxOpen" min="1" max="5" step="1"></label>
+  </div>
+  <div class="hint">Positionsgröße = Risiko ÷ Stop-Abstand. Der Hebel begrenzt die Größe nur nach oben und erhöht nie das Risiko. Gilt ab dem nächsten neuen Konto.</div>
+  <div class="rowend"><button class="btn" value="cancel" type="submit">Abbrechen</button><button class="btn pri" value="ok" type="submit">Übernehmen</button></div>
+</form></dialog>
 
-<div id="toast" role="status" aria-live="polite"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
 
 <script src="vendor/lightweight-charts.standalone.production.js"></script>
 <script src="toi-engine.js"></script>
-<script>
-(function () {
-  "use strict";
-  const LWC = window.LightweightCharts;
-  const $ = (id) => document.getElementById(id);
-  const na = TOI.na;
-
-  // ───────────── Einstellungen (localStorage nur als Komfort, Fehler werden ignoriert) ─────────────
-  const UI_DEFAULTS = { source: "binance", tf: 60, threshold: 60, minEdge: 20, tp1R: 1, tp2R: 2, projBars: 30, volValidPct: 90,
-    useHtf: true, useVola: true, goldHours: true, showZones: true, showProj: true, showSwings: true, showPatterns: true, showPatternNames: false, memMode: "server", projLive: true, usePatterns: false, twelveKey: "", notify: false, etoroOffset: null, etoroOffsetAt: null };
-  const store = {
-    load() { try { return Object.assign({}, UI_DEFAULTS, JSON.parse(localStorage.getItem("toi.settings") || "{}")); } catch (e) { return Object.assign({}, UI_DEFAULTS); } },
-    save(s) { try { localStorage.setItem("toi.settings", JSON.stringify(s)); } catch (e) { /* privat/gesperrt */ } },
-  };
-  let S = store.load();
-
-  // ───────────── Datenquellen ─────────────
-  const TZ_SHIFT = -new Date().getTimezoneOffset() * 60; // Anzeige in Ortszeit
-  const chartTime = (t) => t + TZ_SHIFT;
-  const fmtTime = (t) => new Date(t * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-  const px = (v) => na(v) ? "—" : v.toFixed(2);
-
-  const HISTORY_BARS = { 60: 7500, 300: 3500, 900: 6000, 3600: 4000, 14400: 3000, 86400: 2500 };
-  const TF_LABEL = { 60: "1m", 300: "5m", 900: "15m", 3600: "1h", 14400: "4h", 86400: "1D" };
-  const BIN_IV = { 60: "1m", 300: "5m", 900: "15m", 3600: "1h", 14400: "4h", 86400: "1d" };
-  const TW_IV = { 60: "1min", 300: "5min", 900: "15min", 3600: "1h", 14400: "4h", 86400: "1day" };
-  if (!TF_LABEL[S.tf]) S.tf = 60;
-  const SOURCES = {
-    binance: {
-      label: "PAXG/USDT (Binance) · Gold-Token als XAUUSD-Proxy", validated: "proxy", pollMs: 10000,
-      async fetchRange(tfSec, limit, endTimeMs) {
-        const iv = BIN_IV[tfSec];
-        const url = `https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=${iv}&limit=${limit}` + (endTimeMs ? `&endTime=${endTimeMs}` : "");
-        const r = await fetch(url, { cache: "no-store" });
-        if (!r.ok) throw new Error(`Binance HTTP ${r.status}`);
-        const d = await r.json();
-        return d.map((k) => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
-      },
-      async history(tfSec) {
-        const need = HISTORY_BARS[tfSec]; let out = []; let end = null;
-        while (out.length < need) {
-          const chunk = await this.fetchRange(tfSec, 1000, end);
-          if (!chunk.length) break;
-          out = chunk.concat(out.filter((b) => b.time > chunk[chunk.length - 1].time));
-          end = chunk[0].time * 1000 - 1;
-          if (chunk.length < 1000) break;
-        }
-        return out;
-      },
-      async latest(tfSec) { return this.fetchRange(tfSec, 5, null); },
-      // Live-Stream: Binance sendet bei jedem Handel ein Kerzen-Update (k.x = Kerze geschlossen)
-      stream(tfSec, onBar, onState) {
-        let ws = null, stopped = false, retry = 1000;
-        const open = () => {
-          if (stopped) return;
-          try { ws = new WebSocket(`wss://data-stream.binance.vision/ws/paxgusdt@kline_${BIN_IV[tfSec]}`); } catch (e) { onState(false); return; }
-          ws.onopen = () => { retry = 1000; onState(true); };
-          ws.onmessage = (ev) => { try { const k = JSON.parse(ev.data).k; onBar({ time: Math.floor(k.t / 1000), open: +k.o, high: +k.h, low: +k.l, close: +k.c, volume: +k.v }, !!k.x); } catch (e) { /* ignorieren */ } };
-          ws.onclose = () => { onState(false); if (!stopped) { setTimeout(open, retry); retry = Math.min(retry * 2, 30000); } };
-          ws.onerror = () => { try { ws.close(); } catch (e) { /* */ } };
-        };
-        open();
-        return () => { stopped = true; try { ws && ws.close(); } catch (e) { /* */ } };
-      },
-    },
-    twelve: {
-      label: "XAU/USD (Twelve Data) · Spot-Gold", validated: "yes", pollMs: 120000,
-      async fetchN(tfSec, n) {
-        if (!S.twelveKey) throw new Error("Kein Twelve-Data-Schlüssel (Einstellungen)");
-        const iv = TW_IV[tfSec];
-        const url = `https://api.twelvedata.com/time_series?symbol=XAU/USD&interval=${iv}&outputsize=${n}&timezone=UTC&order=asc&apikey=${encodeURIComponent(S.twelveKey)}`;
-        const r = await fetch(url, { cache: "no-store" });
-        const d = await r.json();
-        if (d.status !== "ok" || !Array.isArray(d.values)) throw new Error("Twelve Data: " + (d.message || "unbekannter Fehler"));
-        return d.values.map((v) => ({ time: Math.floor(Date.parse(v.datetime.replace(" ", "T") + "Z") / 1000), open: +v.open, high: +v.high, low: +v.low, close: +v.close, volume: v.volume !== undefined ? +v.volume : NaN }))
-          .sort((a, b) => a.time - b.time);
-      },
-      async history(tfSec) { return this.fetchN(tfSec, 5000); },
-      async latest(tfSec) { return this.fetchN(tfSec, 5); },
-    },
-    demo: {
-      label: "Demo · synthetische Daten (nicht handeln!)", validated: "no", pollMs: 2000,
-      bars: null, tick: 0,
-      async history(tfSec) {
-        const now = Math.floor(Date.now() / 1000);
-        this.bars = TOI.demoBars(HISTORY_BARS[tfSec], tfSec, 42, Math.floor(now / tfSec) * tfSec - (HISTORY_BARS[tfSec] - 1) * tfSec);
-        this.tick = 0; return this.bars.slice();
-      },
-      async latest(tfSec) {
-        // simuliert: jede Abfrage bewegt die laufende Kerze, alle 6 Abfragen schließt sie
-        const b = this.bars, last = b[b.length - 1];
-        this.tick++;
-        if (this.tick % 6 === 0) {
-          const nb = TOI.demoBars(1, tfSec, 1000 + this.tick, last.time + tfSec, last.close)[0];
-          b.push(nb); if (b.length > 6000) b.shift();
-        } else {
-          const step = TOI.demoBars(2, tfSec, 5000 + this.tick, last.time, last.close)[1];
-          last.close = step.close; last.high = Math.max(last.high, step.close); last.low = Math.min(last.low, step.close); last.volume += 20;
-        }
-        return b.slice(-5).map((x) => Object.assign({}, x));
-      },
-    },
-  };
-
-  // ───────────── Chart ─────────────
-  const chart = LWC.createChart($("chart"), {
-    autoSize: true,
-    layout: { background: { type: "solid", color: "#0f1218" }, textColor: "#8b93a3", fontSize: 11 },
-    grid: { vertLines: { color: "#1b2029" }, horzLines: { color: "#1b2029" } },
-    rightPriceScale: { borderColor: "#2a303c", scaleMargins: { top: 0.12, bottom: 0.08 } },
-    timeScale: { borderColor: "#2a303c", timeVisible: true, secondsVisible: false, rightOffset: 36 },
-    crosshair: { mode: LWC.CrosshairMode.Normal },
-    localization: { locale: "de-DE", priceFormatter: (p) => p.toFixed(2) },
-  });
-  const candles = chart.addCandlestickSeries({ upColor: "#22b07d", downColor: "#ef5350", borderVisible: false, wickUpColor: "#22b07d", wickDownColor: "#ef5350" });
-  const lineOpts = (color, w) => ({ color, lineWidth: w || 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false });
-  const sEma = [chart.addLineSeries(lineOpts("#00BCD4")), chart.addLineSeries(lineOpts("#FFEB3B")), chart.addLineSeries(lineOpts("#AB47BC")), chart.addLineSeries(lineOpts("#E0E0E0", 2))];
-  const sVwap = chart.addLineSeries(Object.assign(lineOpts("#FF9800", 2), { lineStyle: LWC.LineStyle.Solid }));
-
-  // Primitive: S/R-Zonen als Rechtecke + Szenario-Kegel als gefüllte Fläche
-  const overlay = {
-    zones: [], proj: null, _chart: null, _series: null, _req: null,
-    attached(p) { this._chart = p.chart; this._series = p.series; this._req = p.requestUpdate; },
-    detached() {},
-    update() { if (this._req) this._req(); },
-    updateAllViews() {},
-    paneViews() {
-      const self = this;
-      return [{
-        zOrder() { return "bottom"; },
-        renderer() {
-          return {
-            draw(target) {
-              const ts = self._chart.timeScale(), s = self._series;
-              target.useBitmapCoordinateSpace((scope) => {
-                const ctx = scope.context, hr = scope.horizontalPixelRatio, vr = scope.verticalPixelRatio, W = scope.bitmapSize.width;
-                for (const z of self.zones) {
-                  const y1 = s.priceToCoordinate(z.top), y2 = s.priceToCoordinate(z.bottom);
-                  if (y1 === null || y2 === null) continue;
-                  let x = ts.timeToCoordinate(z.left); x = x === null ? 0 : Math.max(0, x);
-                  ctx.fillStyle = z.isRes ? "rgba(239,83,80,0.13)" : "rgba(34,176,125,0.13)";
-                  ctx.strokeStyle = z.isRes ? "rgba(239,83,80,0.45)" : "rgba(34,176,125,0.45)";
-                  const top = Math.min(y1, y2) * vr, h = Math.max(1, Math.abs(y2 - y1) * vr);
-                  ctx.fillRect(x * hr, top, W - x * hr, h);
-                  ctx.lineWidth = 1; ctx.strokeRect(x * hr + .5, top + .5, W - x * hr, h);
-                  ctx.fillStyle = z.isRes ? "rgba(239,83,80,0.9)" : "rgba(34,176,125,0.9)";
-                  ctx.font = `${10 * vr}px system-ui, sans-serif`;
-                  ctx.fillText((z.isRes ? "R" : "S") + " ×" + z.touches, x * hr + 4 * hr, top + h / 2 + 3.5 * vr);
-                }
-                const c = self.proj;
-                if (c && c.up.length > 1) {
-                  const d = c.delta || 0;
-                  const pt = (k, v) => { const x = ts.logicalToCoordinate(c.logical0 + k), y = s.priceToCoordinate(v + d); return (x === null || y === null) ? null : [x * hr, y * vr]; };
-                  const path = (arr) => { ctx.beginPath(); let st = false; for (let k = 0; k < arr.length; k++) { const q = pt(k, arr[k]); if (!q) continue; if (!st) { ctx.moveTo(q[0], q[1]); st = true; } else ctx.lineTo(q[0], q[1]); } return st; };
-                  // Kegel
-                  ctx.beginPath(); let started = false;
-                  for (let k = 0; k < c.up.length; k++) { const q = pt(k, c.up[k]); if (!q) continue; if (!started) { ctx.moveTo(q[0], q[1]); started = true; } else ctx.lineTo(q[0], q[1]); }
-                  for (let k = c.dn.length - 1; k >= 0; k--) { const q = pt(k, c.dn[k]); if (q) ctx.lineTo(q[0], q[1]); }
-                  ctx.closePath(); ctx.fillStyle = "rgba(120,123,134,0.12)"; if (started) ctx.fill();
-                  // Pfade + Beschriftung am Ende
-                  const lines = [[c.up, "rgba(34,176,125,0.95)", c.wU, [6, 4], `Bull ${Math.round(c.pU)}%`], [c.base, "rgba(178,181,190,0.9)", c.wN, [2, 4], `Basis ${Math.round(c.pN)}%`], [c.dn, "rgba(239,83,80,0.95)", c.wD, [6, 4], `Bear ${Math.round(c.pD)}%`]];
-                  ctx.font = `${11 * vr}px system-ui, sans-serif`;
-                  for (const [arr, col, w, dash, label] of lines) {
-                    ctx.setLineDash(dash.map((v) => v * hr)); ctx.lineWidth = w * hr; ctx.strokeStyle = col;
-                    if (path(arr)) ctx.stroke();
-                    const e = pt(arr.length - 1, arr[arr.length - 1]);
-                    if (e) {
-                      const tw = ctx.measureText(label).width + 8 * hr, H = scope.bitmapSize.height;
-                      const x = Math.min(e[0] + 4 * hr, W - tw - 2 * hr), y = Math.max(8 * vr, Math.min(H - 8 * vr, e[1]));
-                      ctx.setLineDash([]); ctx.fillStyle = col; ctx.fillRect(x, y - 8 * vr, tw, 16 * vr); ctx.fillStyle = "#0f1218"; ctx.fillText(label, x + 4 * hr, y + 4 * vr);
-                    }
-                  }
-                  ctx.setLineDash([]);
-                }
-              });
-            },
-          };
-        },
-      }];
-    },
-  };
-  candles.attachPrimitive(overlay);
-  let levelLines = [];
-
-  // ───────────── Zustand ─────────────
-  let bars = [];            // alle Kerzen inkl. laufender
-  let lastRun = null;       // Ergebnis auf geschlossenen Kerzen
-  let provisional = null;   // letzte Zeile inkl. laufender Kerze
-  let pollTimer = null, loadToken = 0, notifiedTime = null, firstRender = true;
-  let stopStream = null, streamLive = false, liveTimer = null, lastLiveRun = 0, lastTick = 0;
-  const histCache = new Map();   // Quelle+TF → Kerzen (sofortiger Wechsel)
-  const cacheKey = () => S.source + "|" + S.tf;
-
-  function params() {
-    return TOI.profileFor(S.tf, { threshold: +S.threshold, minEdge: +S.minEdge, tp1R: +S.tp1R, tp2R: +S.tp2R, projBars: +S.projBars,
-      volValidPct: +S.volValidPct, useHtf: !!S.useHtf, useVola: !!S.useVola, goldHours: S.goldHours !== false, usePatterns: !!S.usePatterns });
-  }
-  const isClosed = (b) => b.time + S.tf <= Math.floor(Date.now() / 1000);
-  // Bei aktivem Gold-Zeiten-Filter werden Wochenend-/Pausen-Kerzen ausgeblendet (wie ein XAUUSD-Chart)
-  const viewBars = () => S.goldHours !== false ? bars.filter((b) => TOI.sessionBar(b.time, S.tf)) : bars;
-
-  function setStatus(kind, text) { const d = $("dot"), t = $("statusText"), c = "dot " + (kind || ""); if (d.className !== c) d.className = c; if (t.textContent !== text) t.textContent = text; }
-  function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 6000); }
-
-  async function load() {
-    const token = ++loadToken; clearInterval(pollTimer); clearInterval(liveTimer);
-    if (stopStream) { stopStream(); stopStream = null; } streamLive = false;
-    const src = SOURCES[S.source];
-    $("srcNote").textContent = src.label + " · " + TF_LABEL[S.tf];
-    acct = paperStore.load(); firstPaperRender = true; loadServer(false);
-    const cached = histCache.get(cacheKey());
-    try {
-      if (cached && S.source !== "demo") {
-        bars = cached; firstRender = true; notifiedTime = null; recompute();
-        setStatus("", "Aktualisiere …"); await poll(true);
-      } else {
-        setStatus("", "Lade Historie …");
-        const h = await src.history(S.tf);
-        if (token !== loadToken) return;
-        if (h.length < 300) throw new Error(`zu wenig Historie (${h.length} Kerzen)`);
-        bars = h; firstRender = true; notifiedTime = null;
-        recompute();
-      }
-      if (token !== loadToken) return;
-      histCache.set(cacheKey(), bars);
-      if (src.stream) {
-        stopStream = src.stream(S.tf, onLiveBar, (ok) => { streamLive = ok; updateStatus(); });
-        pollTimer = setInterval(poll, 30000);   // Sicherheitsnetz, falls der Stream hängt
-      } else pollTimer = setInterval(poll, src.pollMs);
-      liveTimer = setInterval(checkBoundary, 1000);
-      updateStatus();
-    } catch (e) {
-      if (token !== loadToken) return;
-      setStatus("err", "Fehler: " + e.message);
-      $("signalWhy").textContent = "Keine Daten: " + e.message; $("signalState").textContent = "—";
-    }
-  }
-
-  function mergeBar(b) {
-    const i = bars.length - 1;
-    if (i >= 0 && bars[i].time === b.time) { bars[i] = b; return; }
-    if (i < 0 || b.time > bars[i].time) { bars.push(b); return; }
-    for (let k = i - 1; k >= 0 && bars[k].time >= b.time; k--) if (bars[k].time === b.time) { bars[k] = b; return; }
-  }
-  async function poll(fullGap) {
-    const token = loadToken;
-    try {
-      const src = SOURCES[S.source];
-      let fresh = await src.latest(S.tf);
-      if (token !== loadToken || !fresh.length) return;
-      // Nach längerer Pause (zwischengespeicherte Historie) fehlende Kerzen nachladen
-      if (fullGap && bars.length && fresh[0].time > bars.at(-1).time + S.tf && src.history) {
-        const h = await src.history(S.tf); if (token !== loadToken) return; bars = h; recompute(); return;
-      }
-      for (const b of fresh) mergeBar(b);
-      if (bars.length > HISTORY_BARS[S.tf] + 500) bars = bars.slice(-HISTORY_BARS[S.tf]);
-      histCache.set(cacheKey(), bars);
-      lastTick = Date.now();
-      const lc = lastClosedView();
-      if (!lastRun || (lc !== null && lc !== lastRun.rows.at(-1).time)) recompute();
-      else { const f = bars.at(-1); if (f && !isClosed(f)) { candles.update({ time: chartTime(f.time), open: f.open, high: f.high, low: f.low, close: f.close }); liveProvisional(); } }
-      updateStatus();
-    } catch (e) { setStatus("err", "Abruf fehlgeschlagen: " + e.message + " (neuer Versuch läuft)"); }
-  }
-  // ───────────── Rechenkern im Hintergrund (Web Worker) – die Oberfläche blockiert nie ─────────────
-  const ENGINE_SRC = (document.getElementById("toi-engine-src") || {}).textContent || "";
-  let worker = null, reqId = 0; const pending = new Map();
-  const computeLocal = (d) => { const out = TOI.run(d.forming ? d.bars.concat([d.forming]) : d.bars, d.p); return d.kind === "prov" ? { last: out.rows.at(-1) } : TOI.slimResult(out); };
-  if (ENGINE_SRC && window.Worker && !/noworker/.test(location.search)) {
-    try {
-      const tail = "\nvar CLOSED=[];self.onmessage=function(e){var d=e.data;try{if(d.bars)CLOSED=d.bars;var out=TOI.run(d.forming?CLOSED.concat([d.forming]):CLOSED,d.p);" +
-        "self.postMessage({id:d.id,ok:true,res:d.kind==='prov'?{last:out.rows[out.rows.length-1]}:TOI.slimResult(out)});}catch(err){self.postMessage({id:d.id,ok:false,err:String(err)});}};";
-      worker = new Worker(URL.createObjectURL(new Blob([ENGINE_SRC, tail], { type: "text/javascript" })));
-      worker.onmessage = (e) => { const c = pending.get(e.data.id); if (!c) return; pending.delete(e.data.id); e.data.ok ? c.res(e.data.res) : c.rej(new Error(e.data.err)); };
-      worker.onerror = (ev) => { // Rückfall: im Haupt-Thread weiterrechnen
-        worker = null; if (ev && ev.preventDefault) ev.preventDefault();
-        for (const [id, c] of pending) { pending.delete(id); try { c.res(computeLocal(c.d)); } catch (err) { c.rej(err); } }
-      };
-    } catch (e) { worker = null; }
-  }
-  let workerClosed = null; // zuletzt an den Worker gesendete Historie (Referenz)
-  function compute(kind, bars, p, forming) {
-    const d = { kind, bars, p, forming: forming || null };
-    if (!worker) return new Promise((res, rej) => setTimeout(() => { try { res(computeLocal(d)); } catch (e) { rej(e); } }, 0));
-    const id = ++reqId; d.id = id;
-    // Historie nur übertragen, wenn sie sich geändert hat (sonst nutzt der Worker seine Kopie)
-    const msg = { id, kind, p, forming: d.forming, bars: kind === "full" || workerClosed !== bars ? bars : null };
-    if (msg.bars) workerClosed = bars;
-    return new Promise((res, rej) => { pending.set(id, { res, rej, d }); worker.postMessage(msg); });
-  }
-  const inView = (b) => S.goldHours === false || TOI.sessionBar(b.time, S.tf);
-  function lastClosedView() { for (let i = bars.length - 1; i >= Math.max(0, bars.length - 6); i--) { const b = bars[i]; if (isClosed(b) && inView(b)) return b.time; } return null; }
-  function formingBar() { const b = bars.at(-1); return b && !isClosed(b) && inView(b) ? b : null; }
-
-  // Live-Tick: Kerze + Projektion folgen sofort; Bewertung der laufenden Kerze im Hintergrund (~1×/s)
-  function onLiveBar(b, closedFlag) {
-    mergeBar(b); lastTick = Date.now();
-    if (closedFlag) { recompute(); updateStatus(); return; }
-    if (inView(b)) scheduleLivePaint(b);
-    if (Date.now() - lastLiveRun > 700) { lastLiveRun = Date.now(); liveProvisional(); }
-    updateStatus();
-  }
-  // Viele Ticks pro Sekunde → höchstens ein Neuzeichnen pro Bildschirm-Frame (max. ~8/s)
-  let livePending = null, liveRaf = 0, lastPaint = 0;
-  function scheduleLivePaint(b) {
-    livePending = b;
-    if (liveRaf) return;
-    const run = () => {
-      liveRaf = 0; const x = livePending; livePending = null; if (!x) return;
-      if (performance.now() - lastPaint < 120) { liveRaf = requestAnimationFrame(run); livePending = livePending || x; return; }
-      lastPaint = performance.now();
-      candles.update({ time: chartTime(x.time), open: x.open, high: x.high, low: x.low, close: x.close });
-      shiftProjection(x.close); flashPrice(x.close);
-    };
-    liveRaf = requestAnimationFrame(run);
-  }
-  let provBusy = false, provAgain = false;
-  async function liveProvisional() {
-    if (!lastRun) return;
-    if (provBusy) { provAgain = true; return; }
-    provBusy = true;
-    try {
-      do {
-        provAgain = false;
-        const forming = formingBar();
-        if (!forming) { provisional = null; renderLive(); break; }
-        const token = loadToken, closed = lastClosedArr || viewBars().filter(isClosed);
-        const r = await compute("prov", closed, params(), Object.assign({}, forming));
-        if (token !== loadToken) break;
-        provisional = r.last; provisional._forming = Object.assign({}, forming); provisional._logical = closed.length;
-        renderLive();
-        renderPanel(lastRun.rows.at(-1), params());
-      } while (provAgain);
-    } catch (e) { console.warn(e); } finally { provBusy = false; }
-  }
-  // Kerzenschluss auch ohne Stream-Nachricht erkennen (ruhiger Markt) + Countdown
-  function checkBoundary() {
-    updateCountdown();
-    if (!lastRun || !lastRun.rows.length) return;
-    const lc = lastClosedView();
-    if (lc !== null && lc > lastRun.rows.at(-1).time) recompute();
-  }
-  function updateCountdown() {
-    const el = $("countdown"); if (!el) return;
-    const f = formingBar();
-    if (!f) { el.textContent = S.goldHours !== false && !TOI.goldOpen(Math.floor(Date.now() / 1000)) ? "Markt geschlossen" : ""; return; }
-    let sec = Math.max(0, f.time + S.tf - Math.floor(Date.now() / 1000));
-    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), ss = sec % 60;
-    el.textContent = "Kerze schließt in " + (h ? `${h} h ${String(m).padStart(2, "0")} min` : `${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")}`);
-    $("cdFill").style.transform = `scaleX(${(1 - sec / S.tf).toFixed(4)})`;
-  }
-  let lastFlashPx = null;
-  function flashPrice(v) {
-    const el = $("livePx"); if (!el) return;
-    el.textContent = px(v);
-    if (lastFlashPx !== null && v !== lastFlashPx && el.animate) {
-      const up = v > lastFlashPx;
-      el.animate([{ backgroundColor: up ? "rgba(34,176,125,.35)" : "rgba(239,83,80,.35)" }, { backgroundColor: "rgba(0,0,0,0)" }], { duration: 800, easing: "ease-out" });
-    }
-    lastFlashPx = v;
-  }
-  function updateStatus() {
-    const last = bars.at(-1), price = last ? " · " + px(last.close) : "";
-    const age = lastTick ? Math.round((Date.now() - lastTick) / 1000) : null;
-    const closedMkt = S.goldHours !== false && last && !TOI.goldOpen(Math.floor(Date.now() / 1000));
-    if (closedMkt) setStatus("", "Gold-Markt geschlossen" + price);
-    else if (streamLive) setStatus("live", "Live" + price + (age !== null && age > 5 ? ` · vor ${age}s` : ""));
-    else setStatus("live", "Abfrage" + price + " · " + new Date().toLocaleTimeString("de-DE"));
-    if (last && $("livePx").textContent === "—") flashPrice(last.close);
-  }
-  let fullBusy = false, fullAgain = false, lastClosedArr = null;
-  async function recompute() {
-    if (fullBusy) { fullAgain = true; return; }
-    fullBusy = true;
-    try {
-      do {
-        fullAgain = false;
-        const p = params(), vb = viewBars();
-        const closed = vb.filter(isClosed);
-        const forming = vb.length && !isClosed(vb[vb.length - 1]) ? vb[vb.length - 1] : null;
-        if (closed.length < 50) { setStatus("err", "Zu wenige Kerzen in Gold-Handelszeiten"); break; }
-        const token = loadToken;
-        const res = await compute("full", closed, p);
-        if (token !== loadToken) { fullAgain = true; continue; }
-        lastRun = res; lastClosedArr = closed;
-        render(closed, forming, p);
-        checkNewSignal();
-        paperStep(closed, p);
-        if (forming) liveProvisional(); else { provisional = null; renderLive(); }
-      } while (fullAgain);
-    } catch (e) { console.warn(e); setStatus("err", "Rechenfehler: " + e.message); } finally { fullBusy = false; }
-  }
-
-  function checkNewSignal() {
-    const last = lastRun.rows.at(-1); if (!last) return;
-    if (notifiedTime === null) { notifiedTime = last.time; return; }  // nur Signale nach dem Laden melden
-    if (last.time <= notifiedTime) return;
-    notifiedTime = last.time;
-    if (last.buy || last.sell) {
-      const side = last.buy ? "BUY" : "SELL", lv = last.buy ? last.levelsL : last.levelsS;
-      const msg = `TOI ${side} · Score ${Math.round(last.buy ? last.scoreL : last.scoreS)} · Entry ${px(withOffset(lv.entry))} · SL ${px(withOffset(lv.sl))} · TP1 ${px(withOffset(lv.tp1))}` + (S.etoroOffset !== null ? " (eToro-angepasst)" : "");
-      toast(msg); document.title = `● ${side} – TOI`;
-      if (S.notify) {
-        beep(side === "BUY" ? 880 : 440);
-        try { if ("Notification" in window && Notification.permission === "granted") new Notification("TOI " + side, { body: msg }); } catch (e) { /* ignorieren */ }
-      }
-    }
-  }
-  function beep(freq) {
-    try { const ac = new (window.AudioContext || window.webkitAudioContext)(); const o = ac.createOscillator(), g = ac.createGain();
-      o.frequency.value = freq; o.connect(g); g.connect(ac.destination); g.gain.setValueAtTime(0.15, ac.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + 0.5); o.start(); o.stop(ac.currentTime + 0.5); } catch (e) { /* kein Audio */ }
-  }
-  const withOffset = (v) => (na(v) || S.etoroOffset === null) ? v : v + S.etoroOffset;
-
-  // ───────────── Darstellung ─────────────
-  function render(closed, forming, p) {
-    const rows = lastRun.rows, all = forming ? closed.concat([forming]) : closed;
-    candles.setData(all.map((b) => ({ time: chartTime(b.time), open: b.open, high: b.high, low: b.low, close: b.close })));
-    const line = (key) => rows.map((r) => na(r[key]) ? { time: chartTime(r.time) } : { time: chartTime(r.time), value: r[key] });
-    sEma[0].setData(line("emaFast")); sEma[1].setData(line("emaMid")); sEma[2].setData(line("emaSlow")); sEma[3].setData(line("emaTrend"));
-    sVwap.setData(rows.map((r) => (r.vwapValid ? { time: chartTime(r.time), value: r.vwap } : { time: chartTime(r.time) })));
-
-    // Marker
-    const mk = [], recent = rows.length > 800 ? rows.slice(-800) : rows;
-    if (S.showSwings) {
-      for (const r of recent) {
-        if (r.newPH && r.phTime !== null) mk.push({ time: chartTime(r.phTime), position: "aboveBar", color: "rgba(239,83,80,.75)", shape: "arrowDown", size: 0.5, text: na(r.prevSH) ? "" : (r.lastSH > r.prevSH ? "HH" : "LH") });
-        if (r.newPL && r.plTime !== null) mk.push({ time: chartTime(r.plTime), position: "belowBar", color: "rgba(34,176,125,.75)", shape: "arrowUp", size: 0.5, text: na(r.prevSL) ? "" : (r.lastSL > r.prevSL ? "HL" : "LL") });
-      }
-    }
-    for (const r of rows) {
-      if (r.buy) mk.push({ time: chartTime(r.time), position: "belowBar", color: "#22b07d", shape: "arrowUp", size: 1.6, text: "BUY " + Math.round(r.scoreL) });
-      if (r.sell) mk.push({ time: chartTime(r.time), position: "aboveBar", color: "#ef5350", shape: "arrowDown", size: 1.6, text: "SELL " + Math.round(r.scoreS) });
-    }
-    if (S.showPatterns) {
-      const SHORT = { "Bullish Engulfing": "Engulf", "Bearish Engulfing": "Engulf", "Hammer": "Hammer", "Shooting Star": "S-Star",
-        "Morning Star": "M-Star", "Evening Star": "E-Star", "Three White Soldiers": "3 Soldiers", "Three Black Crows": "3 Crows", "Doppelboden": "Doppelboden", "Doppeltop": "Doppeltop" };
-      for (const r of recent) {
-        if (r.patBull.length) mk.push({ time: chartTime(r.time), position: "belowBar", color: "rgba(77,208,160,.95)", shape: "circle", size: 0.4, text: S.showPatternNames ? r.patBull.map((x) => SHORT[x] || x).join(" · ") : "" });
-        if (r.patBear.length) mk.push({ time: chartTime(r.time), position: "aboveBar", color: "rgba(255,128,124,.95)", shape: "circle", size: 0.4, text: S.showPatternNames ? r.patBear.map((x) => SHORT[x] || x).join(" · ") : "" });
-      }
-    }
-    mk.sort((a, b) => a.time - b.time);
-    baseMarkers = mk;
-    lastMarkerSig = "";
-    candles.setMarkers(mk);
-    rowByTime = new Map(rows.map((r) => [chartTime(r.time), r]));
-    barByTime = new Map(all.map((b) => [chartTime(b.time), b]));
-
-    // Zonen
-    overlay.zones = S.showZones ? lastRun.zones.res.map((z) => ({ ...z, left: chartTime(z.left), isRes: true })).concat(lastRun.zones.sup.map((z) => ({ ...z, left: chartTime(z.left), isRes: false }))) : [];
-
-    // Level-Linien des letzten Signals
-    for (const l of levelLines) candles.removePriceLine(l); levelLines = [];
-    const lastSig = lastRun.signals.at(-1);
-    if (lastSig) {
-      const add = (price, color, title, style) => levelLines.push(candles.createPriceLine({ price, color, lineWidth: 1, lineStyle: style, axisLabelVisible: true, title }));
-      add(lastSig.entry, "#9aa3b2", "Entry", LWC.LineStyle.Dashed);
-      add(lastSig.sl, "#ef5350", "SL", LWC.LineStyle.Solid);
-      add(lastSig.tp1, "#22b07d", "TP1", LWC.LineStyle.Dotted);
-      add(lastSig.tp2, "#22b07d", "TP2", LWC.LineStyle.Solid);
-    }
-
-    // Projektion: bis die Live-Bewertung da ist, ab letzter geschlossener Kerze
-    const last = rows.at(-1);
-    drawProjection(last, closed.at(-1).time, closed.at(-1).close, closed.length - 1, p);
-    if (firstRender) { const span = window.innerWidth < 600 ? 60 : 140; chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, all.length - span), to: all.length + (S.showProj ? p.projBars + 4 : 8) }); firstRender = false; }
-
-    renderPanel(last, p);
-    renderHistory();
-  }
-
-  // ───────────── Projektion & Live-Vorschau ─────────────
-  let projCache = null, baseMarkers = [];
-  function drawProjection(r, t0, p0, logical0, p) {
-    if (!S.showProj || !r || na(r.atr) || na(r.slope)) { overlay.proj = null; projCache = null; overlay.update(); return; }
-    const pp = p || params();
-    const pr = TOI.project(p0, r.atr, r.slope, pp, r.resBot, r.supTop);
-    const w = TOI.scenarioWeights(r.scoreL, r.scoreS);
-    projCache = { t0, p0, logical0, up: pr.up, base: pr.base, dn: pr.dn, pU: w.bull, pD: w.bear, pN: w.base,
-      wU: w.bull >= w.bear && w.bull >= w.base ? 2 : 1, wD: w.bear > w.bull && w.bear >= w.base ? 2 : 1, wN: 1, delta: 0 };
-    const ro = pp.projBars + 6; if (chart.timeScale().options().rightOffset < ro) chart.timeScale().applyOptions({ rightOffset: ro });
-    paintProjection(0);
-  }
-  // Nur die Verschiebung ändern und neu malen – kein setData, keine Neuberechnung der Zeitachse
-  function paintProjection(delta) { if (!projCache) return; projCache.delta = delta; overlay.proj = projCache; overlay.update(); }
-  // Bei jedem Tick verschiebt sich die Projektion sofort mit dem Kurs (die Form rechnet der Hintergrund nach)
-  function shiftProjection(price) { if (projCache && formingBar() && projCache.t0 === formingBar().time) paintProjection(price - projCache.p0); }
-  function renderLive() {
-    const pv = provisional, f = pv && pv._forming;
-    const mk = baseMarkers.slice();
-    if (pv && f) {
-      const t = chartTime(f.time);
-      if (S.showPatterns && pv.patBull.length) mk.push({ time: t, position: "belowBar", color: "rgba(77,208,160,.55)", shape: "circle", size: 0.6, text: pv.patBull[0] + "?" });
-      if (S.showPatterns && pv.patBear.length) mk.push({ time: t, position: "aboveBar", color: "rgba(255,128,124,.55)", shape: "circle", size: 0.6, text: pv.patBear[0] + "?" });
-      if (pv.rawBuy) mk.push({ time: t, position: "belowBar", color: "rgba(34,176,125,.6)", shape: "arrowUp", size: 1.2, text: "BUY?" });
-      if (pv.rawSell) mk.push({ time: t, position: "aboveBar", color: "rgba(239,83,80,.6)", shape: "arrowDown", size: 1.2, text: "SELL?" });
-      if (S.projLive !== false) drawProjection(pv, f.time, bars.at(-1).close, pv._logical);
-      rowByTime.set(t, Object.assign({}, pv, { _prov: true }));
-    }
-    const sig = mk.length + "|" + mk.slice(-4).map((m) => m.time + m.text).join(",");
-    if (sig !== lastMarkerSig) { lastMarkerSig = sig; candles.setMarkers(mk); }
-  }
-  let lastMarkerSig = "";
-
-  function renderPanel(r, p) {
-    if (!r) return;
-    const state = r.rawBuy ? "buy" : r.rawSell ? "sell" : "wait";
-    $("signalBox").className = state;
-    $("signalState").textContent = state === "buy" ? "BUY" : state === "sell" ? "SELL" : "WAIT";
-    $("signalWhy").textContent = r.why;
-    const cooled = (r.rawBuy && !r.buy) || (r.rawSell && !r.sell);
-    $("signalSub").textContent = cooled ? "Setup aktiv, aber Cooldown nach letztem Signal" : (r.buy || r.sell) ? "Neues Signal auf dieser Kerze" : "";
-    const setBar = (id, v) => { $("fill" + id).style.width = Math.max(0, Math.min(100, v)) + "%"; $("val" + id).textContent = Math.round(v); };
-    setBar("L", r.scoreL); setBar("S", r.scoreS);
-    $("thrL").style.left = p.threshold + "%"; $("thrS").style.left = p.threshold + "%";
-    if (provisional) {
-      const pv = provisional, pats = pv.patBull.concat(pv.patBear);
-      const head = pv.rawBuy ? '<b class="ok">⏳ Mögliches BUY bei Kerzenschluss</b>' : pv.rawSell ? '<b class="no">⏳ Mögliches SELL bei Kerzenschluss</b>' : '<span>Laufende Kerze: WAIT</span>';
-      $("liveHint").innerHTML = `${head} · L ${Math.round(pv.scoreL)} / S ${Math.round(pv.scoreS)}${pats.length ? " · Muster in Bildung: " + pats.join(", ") : ""}<br><span class="na">${pv.why} – vorläufig, zählt erst bei Kerzenschluss</span>`;
-    } else $("liveHint").textContent = S.goldHours !== false && !TOI.goldOpen(Math.floor(Date.now() / 1000)) ? "Gold-Markt geschlossen – Bewertung der letzten Handelskerze." : "";
-
-    // Level: aktive Seite (Signal/Bias)
-    const side = r.rawSell || (!r.rawBuy && r.scoreS > r.scoreL) ? -1 : 1;
-    const lv = side === 1 ? r.levelsL : r.levelsS;
-    $("lvTitle").textContent = `Level (Vorschlag ${side === 1 ? "Long" : "Short"}${state === "wait" ? ", nur Orientierung" : ""})`;
-    const rowsLv = [["Entry", lv.entry], ["SL", lv.sl], ["TP1", lv.tp1], ["TP2", lv.tp2]];
-    $("levels").innerHTML = `<span class="h"></span><span class="h">Quelle</span><span class="h">eToro${S.etoroOffset === null ? " (–)" : ""}</span><span></span>` +
-      rowsLv.map(([k, v]) => `<span>${k}</span><span>${px(v)}</span><span>${S.etoroOffset === null ? "—" : px(withOffset(v))}</span><button type="button" data-copy="${px(withOffset(v))}" title="Kopieren">⧉</button>`).join("");
-    const risk = Math.abs(lv.entry - lv.sl);
-    $("lvHint").textContent = na(risk) ? "" : `Risiko ${px(risk)} USD je Unze (${(risk / r.atr).toFixed(2)} ATR). Stop hinter letztem bestätigten Swing bzw. ATR-Fallback.`;
-
-    // Faktoren der führenden Seite
-    const fac = side === 1 ? r.factorsL : r.factorsS;
-    $("facTitle").textContent = `Faktoren ${side === 1 ? "Long" : "Short"}`;
-    const sym = { ok: "✓", half: "◐", no: "✗", na: "–" };
-    $("factors").innerHTML = fac.map((f) => `<li><span class="st ${f.state}">${sym[f.state]}</span><span class="${f.state === "na" ? "na" : ""}">${f.name}${f.state === "na" ? " (keine Daten)" : ""}</span></li>`).join("");
-
-    const dirTxt = (d) => d === 1 ? '<span class="ok">bullisch</span>' : d === -1 ? '<span class="no">bärisch</span>' : "neutral";
-    const emaDir = r.emaFast > r.emaMid && r.emaMid > r.emaSlow ? 1 : r.emaFast < r.emaMid && r.emaMid < r.emaSlow ? -1 : 0;
-    const kv = [
-      ["Kurs", px(bars.at(-1).close)], ["EMA-Trend", dirTxt(emaDir)], ["Struktur", dirTxt(r.structState)],
-      ["HTF (" + (p.htfSec / 60) + "m)", r.htfActive ? dirTxt(r.htfDir) : '<span class="na">n. v.</span>'],
-      ["RSI", na(r.rsi) ? "—" : r.rsi.toFixed(1)], ["MACD-Hist.", na(r.macdHist) ? "—" : r.macdHist.toFixed(3) + (r.macdHist > r.macdHistPrev ? " ↑" : " ↓")],
-      ["ATR", px(r.atr) + (na(r.atrRatio) ? "" : " · ×" + r.atrRatio.toFixed(2))], ["VWAP", r.vwapValid ? px(r.vwap) : '<span class="na">n. v.</span>'],
-      ["Rel. Volumen", r.volValid && !na(r.relVol) ? r.relVol.toFixed(2) : '<span class="na">n. v.</span>'],
-      ["Widerstand", na(r.resBot) ? "—" : `${px(r.resBot)} <span class="na">(${(r.distRes / r.atr).toFixed(1)} ATR)</span>`],
-      ["Unterstützung", na(r.supTop) ? "—" : `${px(r.supTop)} <span class="na">(${(r.distSup / r.atr).toFixed(1)} ATR)</span>`],
-      ["Letzte Kerze", fmtTime(r.time)],
-    ];
-    $("market").innerHTML = kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
-    const src = SOURCES[S.source];
-    $("ctxWarn").innerHTML = src.validated === "yes" ? "" : src.validated === "proxy"
-      ? '<div class="warnbox">PAXG ist ein Gold-Token (1 Token = 1 Feinunze), der rund um die Uhr gehandelt wird. Er folgt dem Goldpreis eng, ist aber kein Spot-XAUUSD: am Wochenende läuft PAXG weiter, Gold nicht. Nutze den eToro-Abgleich.</div>'
-      : '<div class="warnbox">Demo-Daten sind zufällig erzeugt – nur zum Ausprobieren der Oberfläche.</div>';
-    if (S.etoroOffset !== null) {
-      const ageMin = Math.round((Date.now() - S.etoroOffsetAt) / 60000);
-      $("offsetInfo").innerHTML = `Aktive Differenz: <b>${S.etoroOffset >= 0 ? "+" : ""}${S.etoroOffset.toFixed(2)}</b> (vor ${ageMin} min gesetzt)` + (ageMin > 60 ? ' <span class="half">– bitte neu abgleichen</span>' : "");
-    }
-  }
-
-  function renderHistory() {
-    const sigs = lastRun.signals.slice(-40).reverse();
-    const st = lastRun.rows.at(-1).stats, dec = st.wins + st.losses;
-    $("statsLine").innerHTML = `<dt>Signale</dt><dd>${st.signals}</dd><dt>TP1 zuerst</dt><dd class="ok">${st.wins}</dd><dt>SL zuerst</dt><dd class="no">${st.losses}</dd><dt>Timeout</dt><dd>${st.timeouts}</dd><dt>Trefferquote</dt><dd>${dec ? Math.round(st.wins / dec * 100) + " %" : "—"}</dd>`;
-    $("histBody").innerHTML = sigs.length ? sigs.map((s) => `<tr><td>${fmtTime(s.time)}</td><td class="${s.dir === 1 ? "ok" : "no"}">${s.dir === 1 ? "BUY" : "SELL"}</td><td>${Math.round(s.score)}</td><td>${px(s.entry)}</td><td>${px(s.sl)}</td><td>${px(s.tp1)}</td><td>${px(s.tp2)}</td><td class="${s.result === "TP1" ? "ok" : s.result === "SL" ? "no" : "na"}">${s.result}</td></tr>`).join("")
-      : '<tr><td colspan="8" style="text-align:left;color:var(--muted)">Noch keine Signale in der geladenen Historie.</td></tr>';
-  }
-
-  // ───────────── Inspektor: Analyse jeder Kerze beim Darüberfahren / Antippen ─────────────
-  let rowByTime = new Map(), barByTime = new Map();
-  chart.subscribeCrosshairMove((param) => {
-    const box = $("inspect");
-    if (!param || param.time === undefined || !param.point) { box.style.display = "none"; return; }
-    const r = rowByTime.get(param.time), b = barByTime.get(param.time);
-    if (!b) { box.style.display = "none"; return; }
-    const t = param.time - TZ_SHIFT;
-    let h = `<div class="row"><b>${fmtTime(t)}</b><span class="muted">${TF_LABEL[S.tf]}</span></div>`;
-    h += `<div class="muted">O ${px(b.open)} · H ${px(b.high)} · T ${px(b.low)} · S ${px(b.close)}</div>`;
-    if (!r) { h += '<div class="half">laufende Kerze – Bewertung folgt</div>'; }
-    else {
-      if (r._prov) h += '<div class="half">laufende Kerze · vorläufig</div>';
-      const st = r._prov ? (r.rawBuy ? '<b class="ok">BUY?</b>' : r.rawSell ? '<b class="no">SELL?</b>' : '<span class="muted">WAIT</span>') : r.buy ? '<b class="ok">BUY-Signal</b>' : r.sell ? '<b class="no">SELL-Signal</b>' : r.rawBuy || r.rawSell ? '<span class="half">Setup (Cooldown)</span>' : '<span class="muted">WAIT</span>';
-      h += `<div class="row" style="margin-top:4px">${st}<span>L <b class="ok">${Math.round(r.scoreL)}</b> · S <b class="no">${Math.round(r.scoreS)}</b></span></div>`;
-      h += `<div class="muted">${r.why}</div>`;
-      const pats = [...r.patBull.map((x) => `<span class="ok">${x}</span>`), ...r.patBear.map((x) => `<span class="no">${x}</span>`), ...r.patNeutral.map((x) => `<span class="muted">${x}</span>`)];
-      if (pats.length) h += `<div style="margin-top:4px">Muster: ${pats.join(", ")}</div>`;
-      h += `<div class="muted" style="margin-top:4px">RSI ${na(r.rsi) ? "—" : r.rsi.toFixed(0)} · Struktur ${r.structState === 1 ? "↑" : r.structState === -1 ? "↓" : "–"} · HTF ${r.htfActive ? (r.htfDir === 1 ? "↑" : r.htfDir === -1 ? "↓" : "–") : "n. v."}</div>`;
-    }
-    box.innerHTML = h; box.style.display = "block";
-  });
-
-  // ───────────── Bedienelemente ─────────────
-  $("source").value = S.source;
-  document.querySelectorAll(".seg button[data-tf]").forEach((b) => b.setAttribute("aria-pressed", String(+b.dataset.tf === S.tf)));
-  const updNotifyBtn = () => { $("btnNotify").textContent = S.notify ? "🔔 Alarm an" : "🔕 Alarm aus"; };
-  updNotifyBtn();
-
-  $("source").addEventListener("change", (e) => {
-    S.source = e.target.value; store.save(S);
-    if (S.source === "twelve" && !S.twelveKey) { openSettings(); toast("Für XAU/USD wird ein kostenloser Twelve-Data-Schlüssel benötigt."); }
-    load();
-  });
-  document.querySelectorAll(".seg button[data-tf]").forEach((b) => b.addEventListener("click", () => {
-    S.tf = +b.dataset.tf; store.save(S);
-    document.querySelectorAll(".seg button[data-tf]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
-    load();
-  }));
-  $("btnNotify").addEventListener("click", async () => {
-    S.notify = !S.notify; store.save(S); updNotifyBtn();
-    if (S.notify) { beep(660); try { if ("Notification" in window && Notification.permission === "default") await Notification.requestPermission(); } catch (e) { /* ignorieren */ } }
-  });
-  $("btnOffset").addEventListener("click", () => {
-    const v = parseFloat(String($("etoroPx").value).replace(",", "."));
-    if (!Number.isFinite(v) || !bars.length) { toast("Bitte einen gültigen eToro-Kurs eingeben."); return; }
-    S.etoroOffset = v - bars.at(-1).close; S.etoroOffsetAt = Date.now(); store.save(S);
-    if (Math.abs(S.etoroOffset) > 50) toast("Achtung: Differenz über 50 USD – richtiges Instrument?");
-    renderPanel(lastRun.rows.at(-1), params());
-  });
-  $("btnOffsetReset").addEventListener("click", () => { S.etoroOffset = null; S.etoroOffsetAt = null; store.save(S); $("offsetInfo").textContent = "Kein Abgleich aktiv."; renderPanel(lastRun.rows.at(-1), params()); });
-  $("levels").addEventListener("click", async (e) => {
-    const b = e.target.closest("button[data-copy]"); if (!b) return;
-    try { await navigator.clipboard.writeText(b.dataset.copy); toast("Kopiert: " + b.dataset.copy); } catch (err) { toast("Kopieren nicht möglich: " + b.dataset.copy); }
-  });
-
-  const form = $("settingsForm");
-  function openSettings() {
-    for (const el of form.elements) { if (!el.name) continue; if (el.type === "checkbox") el.checked = !!S[el.name]; else el.value = S[el.name] ?? ""; }
-    $("dlg").showModal();
-  }
-  $("btnSettings").addEventListener("click", openSettings);
-  $("dlg").addEventListener("close", () => {
-    const rv = $("dlg").returnValue;
-    if (rv === "reset") { const keep = { source: S.source, tf: S.tf, twelveKey: S.twelveKey, notify: S.notify, etoroOffset: S.etoroOffset, etoroOffsetAt: S.etoroOffsetAt }; S = Object.assign({}, UI_DEFAULTS, keep); }
-    else if (rv === "ok") {
-      for (const el of form.elements) { if (!el.name) continue; S[el.name] = el.type === "checkbox" ? el.checked : el.type === "number" ? +el.value : el.value.trim(); }
-    } else return;
-    store.save(S);
-    if (bars.length) { firstRender = true; recompute(); }
-    if (S.source === "twelve") load();
-  });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = "TOI Gold-Analyse"; });
-
-
-  // ───────────── Gedächtnis-Zentrum: virtuelles Demo-Konto ─────────────
-  let EURUSD = 1.09;
-  async function loadEurUsd() {
-    try { const r = await fetch("https://data-api.binance.vision/api/v3/ticker/price?symbol=EURUSDT", { cache: "no-store" }); const d = await r.json(); if (+d.price > 0.5 && +d.price < 2) EURUSD = +d.price; } catch (e) { /* Fallback 1,09 */ }
-  }
-  // Ein eigenes Konto je Datenquelle + Timeframe (z. B. 4h-Konto und 5m-Konto laufen getrennt)
-  const paperKey = () => `toi.paper.${S.source}.${S.tf}`;
-  try { // Migration der Version 1.2 (ein gemeinsames Konto)
-    const old = JSON.parse(localStorage.getItem("toi.paper") || "null");
-    if (old && old.version === 1 && !localStorage.getItem(`toi.paper.${old.source}.${old.tf}`)) localStorage.setItem(`toi.paper.${old.source}.${old.tf}`, JSON.stringify(old));
-    localStorage.removeItem("toi.paper");
-  } catch (e) { /* */ }
-  const paperStore = {
-    load() { try { const a = JSON.parse(localStorage.getItem(paperKey()) || "null"); return a && a.version === 1 ? a : null; } catch (e) { return null; } },
-    save(a) { try { localStorage.setItem(`toi.paper.${a.source}.${a.tf}`, JSON.stringify(a)); } catch (e) { toast("Speichern im Browser nicht möglich – bitte Backup nutzen."); } },
-  };
-  let acct = null;
-  let paperCfg = (() => { try { return Object.assign({}, TOI.PAPER_DEFAULTS, JSON.parse(localStorage.getItem("toi.paperCfg") || "{}")); } catch (e) { return Object.assign({}, TOI.PAPER_DEFAULTS); } })();
-  let eqChart = null, eqSeries = null;
-  const eur = (v, sign) => na(v) ? "—" : (sign && v > 0 ? "+" : "") + v.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
-  const srcName = (k) => ({ binance: "PAXG Binance", twelve: "XAU/USD Twelve", demo: "Demo-Daten" })[k] || k;
-
-  function paperStep(closed, p) {
-    if (!acct) { renderPaper(); return; }
-    if (acct.source !== S.source || acct.tf !== S.tf) { renderPaper(); return; }
-    const before = acct.closed.length, openBefore = acct.open.map((x) => x.id).join();
-    TOI.paperUpdate(acct, closed, lastRun.signals, { tfSec: S.tf, evalBars: p.evalBars, eurusd: EURUSD });
-    paperStore.save(acct);
-    const newClosed = acct.closed.slice(before);
-    if (!firstPaperRender && !isServer()) {
-      for (const t of newClosed) toast(`Demo-Konto: ${t.dir === 1 ? "BUY" : "SELL"} geschlossen (${t.reason}) ${eur(t.pnlEur, true)} · Konto ${eur(t.balanceAfter)}`);
-      const opened = acct.open.filter((x) => !openBefore.split(",").includes(String(x.id)));
-      for (const o of opened) toast(`Demo-Konto: ${o.dir === 1 ? "BUY" : "SELL"} eröffnet @ ${px(o.entry)} · ${o.units.toFixed(4)} Unzen`);
-    }
-    firstPaperRender = false;
-    renderPaper();
-  }
-  let firstPaperRender = true;
-
-  const SERVER_REPO = "431LM/ETOt", SERVER_BRANCH = "demo-konto-daten";
-  const serverUrl = (file) => `https://raw.githubusercontent.com/${SERVER_REPO}/${SERVER_BRANCH}/${file}?t=${Math.floor(Date.now() / 60000)}`;
-  const serverAccts = new Map(); let serverOverview = null, serverErr = null, serverTimer = null;
-  const isServer = () => S.memMode !== "local" && S.source === "binance";
-  const viewAcct = () => isServer() ? serverAccts.get(S.tf) || null : acct;
-
-  async function loadServer(quiet) {
-    if (S.source !== "binance") return;
-    try {
-      const [ov, a] = await Promise.all([
-        fetch(serverUrl("uebersicht.json"), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-        fetch(serverUrl(`konto-${TF_LABEL[S.tf]}.json`), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
-      ]);
-      const prev = serverAccts.get(S.tf);
-      serverOverview = ov; serverErr = ov ? null : "noch keine Daten";
-      if (a && a.version === 1) {
-        if (prev && quiet && isServer()) {
-          for (const t of a.closed.slice(prev.closed.length)) toast(`24/7-Konto ${TF_LABEL[S.tf]}: ${t.dir === 1 ? "BUY" : "SELL"} geschlossen (${t.reason}) ${eur(t.pnlEur, true)} · Konto ${eur(t.balanceAfter)}`);
-          const was = new Set(prev.open.map((o) => o.id));
-          for (const o of a.open.filter((o) => !was.has(o.id))) toast(`24/7-Konto ${TF_LABEL[S.tf]}: ${o.dir === 1 ? "BUY" : "SELL"} eröffnet @ ${px(o.entry)}`);
-        }
-        serverAccts.set(S.tf, a);
-      }
-    } catch (e) { serverErr = "nicht erreichbar"; }
-    renderPaper();
-  }
-
-  function renderOverview() {
-    const box = $("memOverview");
-    if (!isServer()) { box.innerHTML = ""; return; }
-    if (!serverOverview) { box.innerHTML = `<div class="warnbox">24/7-Konto: ${serverErr || "lade …"}. Es startet mit dem ersten Lauf des GitHub-Workflows „Demo-Konto 24/7“ (alle 15 Minuten).</div>`; return; }
-    const ago = Math.round((Date.now() / 1000 - serverOverview.updatedAt) / 60);
-    const col = (v) => v > 0 ? "ok" : v < 0 ? "no" : "";
-    box.innerHTML = `<div class="hint" style="margin:0 0 6px">Alle Server-Konten (je 100 € Start) · letzter Lauf vor ${ago} min${ago > 45 ? ' <span class="half">– verzögert</span>' : ""} · ${serverOverview.marketOpen ? "Gold-Markt offen" : "Gold-Markt geschlossen"} · tippe eine Zeile zum Wechseln</div>
-      <div class="tablewrap"><table><thead><tr><th>TF</th><th>Zustand</th><th>Konto</th><th>G/V</th><th>Trades</th><th>W/L</th><th>Quote</th><th>PF</th><th>Max DD</th><th>offen</th></tr></thead><tbody>` +
-      serverOverview.accounts.map((a) => `<tr data-tf="${a.tf}" class="${a.tf === S.tf ? "cur" : ""}" style="cursor:pointer"><td><b>${a.label}</b></td><td class="${a.state === "BUY" ? "ok" : a.state === "SELL" ? "no" : "na"}" title="${a.why || ""}">${a.lastError ? '<span class="half">Fehler</span>' : a.state}</td><td>${eur(a.balance)}</td><td class="${col(a.pnl)}">${eur(a.pnl, true)}</td><td>${a.trades}</td><td><span class="ok">${a.wins}</span>/<span class="no">${a.losses}</span></td><td>${a.winRate === null ? "—" : Math.round(a.winRate) + " %"}</td><td>${a.profitFactor === null ? "—" : a.profitFactor.toFixed(2)}</td><td>${a.maxDrawdownPct.toFixed(1)} %</td><td>${a.open}</td></tr>`).join("") +
-      "</tbody></table></div>";
-  }
-
-  function renderPaper() {
-    const acct = viewAcct(), server = isServer();
-    document.querySelectorAll("#memMode button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.m === "server") === server)));
-    $("memMode").style.display = S.source === "binance" ? "" : "none";
-    for (const id of ["memNew", "memBacktest", "memCfgBtn"]) $(id).style.display = server ? "none" : "";
-    $("memRestore").parentElement.style.display = server ? "none" : "";
-    renderOverview();
-    const chip = $("memChip");
-    $("memCfg").textContent = acct
-      ? `Regeln dieses Kontos: Risiko ${acct.cfg.riskPct} % je Trade · Ausstieg ${({ split: "½ TP1 + Rest TP2", tp1: "alles TP1", tp2: "alles TP2" })[acct.cfg.exitMode]} · Spread ${acct.cfg.spread} USD · Hebel max. 1:${acct.cfg.leverage} · Übernacht ${acct.cfg.overnightPct ?? 0} %/Nacht · max. ${acct.cfg.maxOpen} Position(en) · EUR/USD ${EURUSD.toFixed(4)}`
-      : "Noch kein Demo-Konto für " + TF_LABEL[S.tf] + ". Jeder Timeframe hat sein eigenes Konto. Starte eines mit „Neues Konto ab jetzt“ (sammelt ab sofort) oder „rückwirkend ab Historie“ (handelt sofort die geladenen letzten Tage nach).";
-    if (server && !acct) $("memCfg").textContent = "Das 24/7-Konto für " + TF_LABEL[S.tf] + " wird vom GitHub-Workflow geführt und startet mit 100 € beim ersten Lauf.";
-    if (!acct) { chip.className = "chip"; chip.textContent = server ? "24/7 · wartet auf ersten Lauf" : "kein Konto"; $("memTiles").innerHTML = ""; $("journalBody").innerHTML = ""; $("memGaps").innerHTML = ""; $("memOpen").innerHTML = '<h3>Offene Position</h3><div class="na">keine</div>'; drawEquity(null); return; }
-    const match = acct.source === S.source && acct.tf === S.tf;
-    chip.className = "chip " + (match ? "on" : "off");
-    if (server) {
-      const ago = acct.server && acct.server.updatedAt ? Math.round((Date.now() / 1000 - acct.server.updatedAt) / 60) : null;
-      chip.textContent = `24/7 · ${TF_LABEL[acct.tf]} · seit ${fmtTime(acct.createdAt)} · Stand vor ${ago ?? "?"} min`;
-    } else chip.textContent = match ? `Browser · ${srcName(acct.source)} ${TF_LABEL[acct.tf]} · seit ${fmtTime(acct.startTime ?? acct.createdAt)}`
-      : `pausiert – Konto läuft auf ${srcName(acct.source)} ${TF_LABEL[acct.tf]}`;
-    const last = bars.length ? bars.at(-1).close : NaN;
-    const sm = TOI.paperSummary(acct, last, EURUSD);
-    const col = (v) => v > 0 ? "ok" : v < 0 ? "no" : "";
-    const tiles = [
-      ["Kontostand", eur(sm.balance), ""], ["Equity (inkl. offen)", eur(sm.equity), col(sm.equity - sm.balance)],
-      ["Gewinn/Verlust", `${eur(sm.pnl, true)} <small>(${sm.pnlPct >= 0 ? "+" : ""}${sm.pnlPct.toFixed(1)} %)</small>`, col(sm.pnl)],
-      ["Trades", String(sm.trades), ""], ["W / L / BE", `<span class="ok">${sm.wins}</span> / <span class="no">${sm.losses}</span> / ${sm.be}`, ""],
-      ["Trefferquote", na(sm.winRate) ? "—" : sm.winRate.toFixed(0) + " %", ""],
-      ["Profit-Faktor", na(sm.profitFactor) ? "—" : sm.profitFactor === Infinity ? "∞" : sm.profitFactor.toFixed(2), sm.profitFactor >= 1 ? "ok" : sm.profitFactor < 1 ? "no" : ""],
-      ["Ø Gewinn / Ø Verlust", `${na(sm.avgWin) ? "—" : eur(sm.avgWin)} / ${na(sm.avgLoss) ? "—" : eur(sm.avgLoss)}`, ""],
-      ["Max. Drawdown", sm.maxDrawdownPct.toFixed(1) + " %", sm.maxDrawdownPct > 20 ? "no" : ""],
-      ["Übersprungen", String(sm.skipped), ""],
-    ];
-    $("memTiles").innerHTML = tiles.map(([k, v, c]) => `<div class="tile"><div class="k">${k}</div><div class="v ${c}">${v}</div></div>`).join("");
-    $("memOpen").innerHTML = "<h3>Offene Position</h3>" + (acct.open.length ? acct.open.map((o) => {
-      const u = (o.legs.reduce((a, g) => a + g.pnlUsd, 0) + o.dir * (last - o.entry) * o.unitsLeft - o.costUsd - (o.feeUsd || 0)) / EURUSD;
-      return `<dl class="kv"><dt>Seite</dt><dd class="${o.dir === 1 ? "ok" : "no"}">${o.dir === 1 ? "BUY" : "SELL"} · Score ${Math.round(o.score)}</dd><dt>Seit</dt><dd>${fmtTime(o.time)}</dd>
-        <dt>Entry</dt><dd>${px(o.entry)}</dd><dt>Stop aktuell</dt><dd>${px(o.slCur)}${o.tp1Done ? " (Einstand)" : ""}</dd><dt>TP1 / TP2</dt><dd>${px(o.tp1)} / ${px(o.tp2)}</dd>
-        <dt>Größe</dt><dd>${o.unitsLeft.toFixed(4)} Unzen</dd><dt>Risiko</dt><dd>${eur(o.riskEur)}</dd><dt>Offen G/V</dt><dd class="${col(u)}">${eur(u, true)}</dd></dl>`;
-    }).join("<hr style='border-color:var(--line)'>") : '<div class="na">keine – wartet auf nächstes Signal</div>');
-    $("memGaps").innerHTML = acct.gaps.length ? `<div class="warnbox">Lücken: ${server ? "Der Server-Lauf fiel" : "Die App war"} ${acct.gaps.length}× länger aus/geschlossen, als Historie nachgeladen werden kann (zuletzt ${fmtTime(acct.gaps.at(-1).from)} – ${fmtTime(acct.gaps.at(-1).to)}). Signale in diesen Zeiträumen fehlen im Konto.</div>` : "";
-    const rows = acct.closed.slice().reverse();
-    $("journalBody").innerHTML = rows.length ? rows.map((t) => `<tr><td>${t.id}</td><td>${fmtTime(t.time)}</td><td class="${t.dir === 1 ? "ok" : "no"}">${t.dir === 1 ? "BUY" : "SELL"}</td><td>${Math.round(t.score)}</td><td>${px(t.entry)}</td><td>${px(t.sl)}</td><td>${px(t.tp1)}</td><td>${px(t.tp2)}</td><td>${fmtTime(t.exitTime)}</td><td>${px(t.exitPrice)}</td><td>${t.reason}</td><td>${eur(t.costEur + (t.feeEur || 0))}</td><td class="${col(t.pnlEur)}">${eur(t.pnlEur, true)}</td><td>${eur(t.balanceAfter)}</td></tr>`).join("")
-      : '<tr><td colspan="14" style="text-align:left;color:var(--muted)">Noch keine abgeschlossenen Trades.</td></tr>';
-    drawEquity(acct);
-  }
-
-  function drawEquity(acct) {
-    if (!eqChart) {
-      eqChart = LWC.createChart($("equity"), { autoSize: true, layout: { background: { type: "solid", color: "#0f1218" }, textColor: "#8b93a3", fontSize: 11 },
-        grid: { vertLines: { visible: false }, horzLines: { color: "#1b2029" } }, rightPriceScale: { borderColor: "#2a303c" },
-        timeScale: { borderColor: "#2a303c", timeVisible: true }, localization: { locale: "de-DE", priceFormatter: (v) => v.toFixed(2) + " €" }, handleScroll: false, handleScale: false });
-      eqSeries = eqChart.addBaselineSeries({ baseValue: { type: "price", price: 100 }, topLineColor: "#22b07d", bottomLineColor: "#ef5350",
-        topFillColor1: "rgba(34,176,125,.25)", topFillColor2: "rgba(34,176,125,.02)", bottomFillColor1: "rgba(239,83,80,.02)", bottomFillColor2: "rgba(239,83,80,.25)", lineWidth: 2 });
-    }
-    if (!acct || !acct.closed.length) { eqSeries.setData([]); $("equityEmpty").style.display = "flex"; return; }
-    $("equityEmpty").style.display = "none";
-    eqSeries.applyOptions({ baseValue: { type: "price", price: acct.cfg.startBalance } });
-    const pts = []; let t0 = (acct.startTime ?? acct.createdAt);
-    const firstT = Math.min(t0, acct.closed[0].time);
-    pts.push({ time: chartTime(firstT), value: acct.cfg.startBalance });
-    for (const t of acct.closed) { const tt = chartTime(t.exitTime); if (tt <= pts.at(-1).time) pts.at(-1).value = t.balanceAfter; else pts.push({ time: tt, value: t.balanceAfter }); }
-    eqSeries.setData(pts); eqChart.timeScale().fitContent();
-  }
-
-  function newAccount(backtest) {
-    if (acct && acct.closed.length && !confirm("Das bestehende Demo-Konto mit " + acct.closed.length + " Trades wird ersetzt. Vorher ein Backup speichern?\n\nOK = trotzdem ersetzen, Abbrechen = behalten")) return;
-    const closed = viewBars().filter(isClosed);
-    if (!closed.length) { toast("Noch keine Kursdaten geladen."); return; }
-    acct = TOI.paperNew({ source: S.source, tf: S.tf, cfg: paperCfg, createdAt: closed.at(-1).time + 1, startTime: backtest ? closed[0].time : null });
-    firstPaperRender = true;
-    paperStep(closed, params());
-    toast(backtest ? `Konto rückwirkend gestartet: ${acct.closed.length} Trades aus der geladenen Historie.` : "Neues Demo-Konto mit " + eur(acct.cfg.startBalance) + " gestartet – handelt ab dem nächsten Signal.");
-  }
-  $("memNew").addEventListener("click", () => newAccount(false));
-  $("memBacktest").addEventListener("click", () => newAccount(true));
-  const download = (name, text, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
-  $("memCsv").addEventListener("click", () => {
-    const acct = viewAcct();
-    if (!acct) { toast("Kein Konto vorhanden."); return; }
-    const head = "Nr;Einstieg;Seite;Score;Entry;SL;TP1;TP2;Ausstieg;Ausstiegskurs;Grund;Unzen;Spread EUR;Übernacht EUR;G/V EUR;Kontostand EUR";
-    const n = (v) => na(v) ? "" : String(v.toFixed(4)).replace(".", ",");
-    const lines = acct.closed.map((t) => [t.id, new Date(t.time * 1000).toISOString(), t.dir === 1 ? "BUY" : "SELL", Math.round(t.score), n(t.entry), n(t.sl), n(t.tp1), n(t.tp2), new Date(t.exitTime * 1000).toISOString(), n(t.exitPrice), t.reason, n(t.units), n(t.costEur), n(t.feeEur || 0), n(t.pnlEur), n(t.balanceAfter)].join(";"));
-    download(`toi-demo-journal-${TF_LABEL[acct.tf]}.csv`, "﻿" + [head].concat(lines).join("\n"), "text/csv");
-  });
-  $("memBackup").addEventListener("click", () => { const acct = viewAcct(); if (!acct) { toast("Kein Konto vorhanden."); return; } download("toi-demo-konto-backup.json", JSON.stringify(acct), "application/json"); });
-  $("memRestore").addEventListener("change", async (e) => {
-    const f = e.target.files[0]; if (!f) return;
-    try { const a = JSON.parse(await f.text()); if (!a || a.version !== 1 || !Array.isArray(a.closed)) throw new Error("ungültige Datei");
-      acct = a; paperStore.save(acct); if (a.source !== S.source || a.tf !== S.tf) toast(`Backup gehört zu ${srcName(a.source)} ${TF_LABEL[a.tf]} – dort wechseln, um es zu sehen.`); firstPaperRender = true; renderPaper(); toast("Backup geladen: " + a.closed.length + " Trades."); if (bars.length) recompute();
-    } catch (err) { toast("Backup konnte nicht geladen werden: " + err.message); }
-    e.target.value = "";
-  });
-  const memForm = $("memForm");
-  $("memCfgBtn").addEventListener("click", () => { for (const el of memForm.elements) if (el.name) el.value = paperCfg[el.name]; $("memDlg").showModal(); });
-  $("memDlg").addEventListener("close", () => {
-    if ($("memDlg").returnValue !== "ok") return;
-    for (const el of memForm.elements) if (el.name) paperCfg[el.name] = el.tagName === "SELECT" ? el.value : +el.value;
-    try { localStorage.setItem("toi.paperCfg", JSON.stringify(paperCfg)); } catch (e) { /* ignorieren */ }
-    toast("Regeln gespeichert – gelten für das nächste neue Konto.");
-  });
-  loadEurUsd().then(() => renderPaper());
-  document.querySelectorAll("#memMode button").forEach((b) => b.addEventListener("click", () => { S.memMode = b.dataset.m; store.save(S); renderPaper(); if (isServer()) loadServer(false); }));
-  $("memOverview").addEventListener("click", (e) => { const tr = e.target.closest("tr[data-tf]"); if (tr) { const btn = document.querySelector(`.seg button[data-tf="${tr.dataset.tf}"]`); if (btn) btn.click(); } });
-  serverTimer = setInterval(() => loadServer(true), 60000);
-  window.__TOI_APP__ = { get worker() { return !!worker; }, get provisional() { return provisional; }, get acct() { return acct; }, simTick(dp) { const l = bars.at(-1); if (!l) return; const c = l.close + dp; onLiveBar({ time: l.time, open: l.open, high: Math.max(l.high, c), low: Math.min(l.low, c), close: c, volume: l.volume + 1 }, false); }, get bars() { return bars; }, get lastRun() { return lastRun; }, reload: load };
-  load();
-})();
-</script>
+<script src="js/data.js"></script>
+<script src="js/radar.js"></script>
+<script src="js/app.js"></script>
 </body>
 </html>
