@@ -1,1 +1,1 @@
-{"strategy":"turtle-donchian","version":"1.0","market":"GOLD","tf":14400,"startedAt":1796032232,"balance":100,"peak":100,"pos":null,"closed":[],"lastBar":1796126400,"log":[],"updatedAt":1796149962,"status":"PAPER_TEST","lastAction":"none"}
+{"strategy":"turtle-donchian","version":"1.0","market":"GOLD","tf":14400,"startedAt":1796032232,"balance":100,"peak":100,"pos":null,"closed":[],"lastBar":1796140800,"log":[],"updatedAt":1796157881,"status":"PAPER_TEST","lastAction":"none"}
