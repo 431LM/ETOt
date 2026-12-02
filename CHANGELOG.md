@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.1.0 – 2026-12-02
+* **Scalping-Bots im Dauerbetrieb** (Gold Trend Scalper, BTC Trend Scalper) mit **Eskalation**: 1. Scheitern → Lernen + Neustart, 2. Scheitern → Bot-Kill-Switch + nächste Strategie; alle Läufe archiviert, Gesamt-G/V sichtbar.
+* **Gold Trend Swing (4h, TOI-Core · 3R, validiert)** ersetzt „BTC VWAP Reversion“.
+* Installationsskript: Swap bei < 2 GB RAM. Worker: Betrieb ohne API möglich (GitHub-Variante vorbereitet, inaktiv).
+
 ## 4.0.0 – 2026-12-02 (Bots, Server, neue Oberfläche)
 * **Oberfläche:** Seitenleiste wie bei eToro (Handel / Forschung / Konto), neues Logo, Umschalter **GOLD | BITCOIN** – trennt Instrumente, Radar, Übersicht und Bots. Auf iPad hochkant/Handy als ausklappbares Menü. Alle bisherigen Ansichten bleiben.
 * **Bots:** bis zu 10 Bots mit je 1.000 € virtuellem Konto, Journal, Lernhistorie, Positionen und Risiko 1–3 % (Verlust am SL). Neue Ansicht **Bots** mit Karten, Journal, Hypothesen, Log und Steuerung (Token).

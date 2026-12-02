@@ -38,20 +38,33 @@ Der Hebel bestimmt nur die Margin. Der Verlust am SL bleibt bei 1–3 %. Gold 15
 
 | Bot | Instrument | TF | Strategie | Status beim Start |
 |---|---|---|---|---|
-| Gold Trend Scalper | PAXG/USDT | 5m (Chart 1m) | TOI-Core · 3R | handelt (positive Evidenz) |
+| Gold Trend Scalper | PAXG/USDT | 5m (Chart 1m) | TOI-Core · 3R | **Dauerbetrieb** + Eskalation |
 | Gold Breakout | PAXG/USDT | 4h | Turtle/Donchian · 3R | handelt (validiert) |
 | Gold Liquidity Sweep | PAXG/USDT | 4h | Turtle Soup · 3R | wartet: keine positive Evidenz |
 | Gold Momentum | PAXG/USDT | 4h | Momentum · 3R | handelt (positive Evidenz) |
-| BTC Trend Scalper | BTC/USDT | 1h | TOI-Core · 3R | wartet: klar negativ nach Kosten |
+| BTC Trend Scalper | BTC/USDT | 1h | TOI-Core · 3R | **Dauerbetrieb** + Eskalation – praktisch durch den Kostenfilter blockiert (1 % je Seite) |
 | BTC Breakout | BTC/USDT | 4h | Turtle/Donchian · 3R | wartet: klar negativ |
 | BTC Liquidity Sweep | BTC/USDT | 1h | Turtle Soup · 3R | wartet: klar negativ |
-| BTC VWAP Reversion | BTC/USDT | 1h | VWAP-Reversion · 3R | wartet: klar negativ |
+| Gold Trend Swing (ersetzt BTC VWAP Reversion, 2026-12-02) | PAXG/USDT | 4h | TOI-Core · 3R | handelt (validiert) |
 | BTC Momentum | BTC/USDT | 4h | Momentum · 3R | wartet: klar negativ |
 | Strategy Research Bot | – | – | validiert täglich alle Bot-Strategien auf frischen Daten | handelt nicht |
 
 **Empfehlung:**
 * Den validierten Einsatz **TOI-Core · 3R Gold 4h** einem eigenen Bot geben.
 * Ein BTC-Slot, der wegen der Gebühren nicht handeln kann, ließe sich dafür umwidmen. Das ist eine Zeile in `server/bots.json`.
+
+## Dauerbetrieb und Eskalation (Scalping-Bots, `mode: "always"`)
+
+Scalping-Bots handeln ohne Evidenz-Sperre. Es gilt weiter jede Regel der Risk Engine: Stop, 1–3 % am SL, 3 R netto, Kosten ≤ 0,25 R, Tagesverlust, Drawdown, Kill-Switch. Die Schwellen sind vorab festgelegt:
+
+| Ereignis | Bedingung | Folge |
+|---|---|---|
+| Scheitern | Drawdown im laufenden Lauf ≥ 10 % **oder** die Lern-Engine meldet „nachhaltige Verschlechterung“ (n ≥ 20, z ≤ −2,5 oder CUSUM); nur ohne offene Position | – |
+| 1. Scheitern | – | **Lernen + Neustart:** Lauf archivieren, neues Konto 1.000 €, Hypothesen und Lernfilter bleiben aktiv |
+| 2. Scheitern | – | **Bot-Kill-Switch** für diese Strategie → **nächste Kandidaten-Strategie** (Reihenfolge nach Lab-Evidenz), neues Konto |
+| keine Kandidaten mehr | – | Bot gestoppt, Begründung im Log |
+
+**Ehrlichkeit:** Archivierte Läufe werden nie gelöscht. Die Karte zeigt das **Gesamt-G/V über alle Läufe**. Ein Neustart verschiebt keine Verluste.
 
 ## Lernen
 

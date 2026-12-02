@@ -44,9 +44,55 @@ for (const b of CFG.bots.filter((x) => x.role !== "research")) {
   let s = null; try { s = MM.restore(fs.readFileSync(file, "utf8"), nowS()); } catch (e) { s = null; }
   if (!s) { s = MM.newState({ market: b.market, tf: b.tf, balance: CFG.startBalance || 1000, now: nowS() }); MM.control(s, "START", { now: nowS() }); }
   // Konfiguration ist maßgeblich (Strategie, TF, Markt) – bei Änderung Historie behalten, Hinweis loggen
-  if (s.only && s.only[0] !== b.strategy) s.log.push({ t: nowS(), step: "CONTROL", msg: `Strategie gewechselt: ${s.only[0]} → ${b.strategy} (Historie bleibt erhalten)`, level: "warn" });
-  Object.assign(s, { botId: b.id, botName: b.name, only: [b.strategy], book: "EVIDENCE", market: b.market, tf: b.tf, riskPct: Math.min(3, Math.max(0.1, s.riskPct || b.riskPct || 1)) });
+  s.esc = s.esc || { level: 0, runs: [], tried: [], killed: false };
+  // eine durch Eskalation gewählte Strategie hat Vorrang, solange sie zu den Kandidaten des Bots gehört
+  const cand = [b.strategy].concat(b.candidates || []);
+  const cur = s.esc.strategy && cand.includes(s.esc.strategy) ? s.esc.strategy : b.strategy;
+  if (s.only && s.only[0] !== cur) s.log.push({ t: nowS(), step: "CONTROL", msg: `Strategie gewechselt: ${s.only[0]} → ${cur} (Historie bleibt erhalten)`, level: "warn" });
+  if (!s.esc.tried.includes(cur)) s.esc.tried.push(cur);
+  Object.assign(s, { botId: b.id, botName: b.name, only: [cur], book: b.mode === "always" ? "ALWAYS" : "EVIDENCE", market: b.market, tf: b.tf, riskPct: Math.min(3, Math.max(0.1, s.riskPct || b.riskPct || 1)) });
   bots.set(b.id, { cfg: b, s, file, dirty: true });
+}
+
+// ───────────── Eskalation bei Scheitern (vorab festgelegt, docs/BOTS.md) ─────────────
+// Scheitern = Drawdown im laufenden Lauf ≥ failDdPct (Standard 10 %) ODER die Lern-Engine stuft die Strategie als
+// „nachhaltige Verschlechterung“ ein. Geprüft wird nur ohne offene Position.
+//   Stufe 1 (erstes Scheitern):  Lernen + Neustart – Lauf archivieren, neues 1.000-€-Konto, Lernfilter/Hypothesen bleiben.
+//   Stufe 2 (erneutes Scheitern): Bot-Kill-Switch für diese Strategie → nächste Kandidaten-Strategie, neues Konto.
+//   Keine Kandidaten mehr:        Bot gestoppt (Kill-Switch), mit Begründung.
+// Archivierte Läufe werden NIE gelöscht; Gesamt-G/V über alle Läufe bleibt sichtbar (keine Verlustverschiebung).
+function failureOf(b) {
+  const s = b.s, a = s.acct; if (a.pos || s.mode === "STOPPED") return null;
+  const lim = b.cfg.failDdPct || 10, dd = a.peak > 0 ? (a.peak - a.balance) / a.peak * 100 : 0;
+  if (dd >= lim) return `Drawdown ${dd.toFixed(1)} % ≥ ${lim} % im laufenden Lauf`;
+  const st = s.learn.states[s.only[0]];
+  if (st && st.state === "PAUSED" && /NACHHALTIGE VERSCHLECHTERUNG/.test(st.reason || "")) return "Lern-Engine: " + st.reason;
+  return null;
+}
+function archiveRun(s, reason, now) {
+  const a = s.acct, p = MM.performance(s);
+  s.esc.runs.push({ n: s.esc.runs.length + 1, strategy: s.only[0], from: a.closed.length ? a.closed[0].fillTime : s.created, to: now, start: a.start, end: a.balance, pnl: a.balance - a.start,
+    trades: a.closed.length, wins: p.wins, losses: p.losses, expR: p.windows.all.mean, reason, closed: a.closed });
+}
+function freshAccount(s, start) { s.acct = { start, balance: start, peak: start, pos: null, closed: [], seq: 0 }; s.lastBar = null; }
+function escalate(b, now) {
+  const s = b.s, why = failureOf(b); if (!why) return null;
+  const start = CFG.startBalance || 1000, strat = s.only[0];
+  if (s.esc.level === 0) {
+    archiveRun(s, "Stufe 1: " + why, now); freshAccount(s, start); s.esc.level = 1;
+    const st = s.learn.states[strat]; if (st) Object.assign(st, { state: "ACTIVE", since: now, reason: "Neustart nach Scheitern – Lernfilter bleiben aktiv" });
+    s.learn.adaptations.push({ t: now, kind: "NEUSTART", strategy: strat, reason: why });
+    s.log.push({ t: now, step: "ADAPTIVE LEARNING", msg: `SCHEITERN (Stufe 1): ${why} → Lernen + Neustart mit ${start} € (Lauf ${s.esc.runs.length} archiviert, Lernfilter: ${s.learn.filters.length})`, level: "warn" });
+    return "restart";
+  }
+  archiveRun(s, "Stufe 2: " + why, now);
+  const cand = [b.cfg.strategy].concat(b.cfg.candidates || []).filter((id) => Lab.STRATEGIES[id] && !s.esc.tried.includes(id));
+  s.log.push({ t: now, step: "CONTROL", msg: `SCHEITERN (Stufe 2): ${why} → Bot-Kill-Switch für ${strat}`, level: "bad" });
+  if (!cand.length) { MM.control(s, "STOP", { now, price: NaN }); s.esc.killed = true; s.log.push({ t: now, step: "CONTROL", msg: "Keine weitere Kandidaten-Strategie – Bot gestoppt (Kill-Switch). Historie bleibt erhalten.", level: "bad" }); return "killed"; }
+  const next = cand[0]; s.esc.tried.push(next); s.esc.strategy = next; s.esc.level = 0; s.only = [next]; freshAccount(s, start);
+  s.learn.adaptations.push({ t: now, kind: "STRATEGIEWECHSEL", strategy: next, reason: `${strat} zweimal gescheitert` });
+  s.log.push({ t: now, step: "STRATEGY SELECTION", msg: `Neue Strategie: ${Lab.STRATEGIES[next].name} (${next}) – neues Konto ${start} €`, level: "warn" });
+  return "switch";
 }
 
 // ───────────── Marktdaten ─────────────
@@ -109,8 +155,9 @@ async function cycle() {
       else if (s.acct.pos && Number.isFinite(price)) { MM.onTick(s, ctx); b.dirty = true; }
       for (const t of s.acct.closed.slice(before)) log(`${cfg.id}: Trade #${t.seq} ${t.reason} ${t.r.toFixed(2)} R ${t.pnlEur.toFixed(2)} €`);
       if (!had && s.acct.pos) log(`${cfg.id}: eröffnet #${s.acct.pos.seq} ${s.acct.pos.dir === 1 ? "Long" : "Short"} @ ${s.acct.pos.entry}`);
-      b.robot = MM.robotState(s, now); b.data = { status: ds.status, reasons: ds.reasons, ageS: ds.ageS };
-      if (b.dirty) { writeAtomic(b.file, MM.serialize(s)); b.dirty = false; }
+      const esc = escalate(b, now); if (esc) { b.dirty = true; log(`${cfg.id}: Eskalation → ${esc}`); }
+      b.robot = MM.robotState(b.s, now); b.data = { status: ds.status, reasons: ds.reasons, ageS: ds.ageS };
+      if (b.dirty) { writeAtomic(b.file, MM.serialize(b.s)); b.dirty = false; }
     }
     worker.lastCycle = nowS(); worker.cycleMs = Date.now() - t0; cycles++;
     if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview());
@@ -138,10 +185,12 @@ async function researchRun() {
 
 // ───────────── API ─────────────
 function botSummary(b) {
-  const s = b.s, p = MM.performance(s), ps = s.acct.pos, st = s.learn.ranking.find((r) => r.id === b.cfg.strategy) || {};
+  const s = b.s, p = MM.performance(s), ps = s.acct.pos, sid = s.only[0], st = s.learn.ranking.find((r) => r.id === sid) || {};
+  const runs = (s.esc && s.esc.runs) || [], archived = runs.reduce((x, r) => x + r.pnl, 0);
   const last = s.acct.closed[s.acct.closed.length - 1];
   const fx = feeds.get(`${b.cfg.market}|${b.cfg.tf}`), px = fx && fx.bars ? fx.bars[fx.bars.length - 1].close : NaN;
-  return { id: b.cfg.id, name: b.cfg.name, market: b.cfg.market, instrument: D.MARKETS[b.cfg.market].symbol, tf: b.cfg.tf, strategy: b.cfg.strategy, strategyName: (Lab.STRATEGIES[b.cfg.strategy] || {}).name, version: (Lab.STRATEGIES[b.cfg.strategy] || {}).version,
+  return { id: b.cfg.id, name: b.cfg.name, market: b.cfg.market, instrument: D.MARKETS[b.cfg.market].symbol, tf: b.cfg.tf, strategy: sid, strategyName: (Lab.STRATEGIES[sid] || {}).name, version: (Lab.STRATEGIES[sid] || {}).version, book: s.book,
+    run: runs.length + 1, escLevel: s.esc ? s.esc.level : 0, killed: !!(s.esc && s.esc.killed), totalPnl: archived + (s.acct.balance - s.acct.start), runs: runs.map(({ closed, ...r }) => r),
     mode: s.mode, robot: b.robot || "IDLE", riskPct: s.riskPct, evidenceState: st.state || null, evidenceReason: st.stateReason || null, evidence: { e: st.eHist, n: st.nHist, src: st.src },
     balance: s.acct.balance, start: s.acct.start, pnl: p.pnl, pnlPct: p.pnlPct, trades: p.trades, wins: p.wins, losses: p.losses, ddPct: p.ddPct, fees: p.fees, w: p.windows.all,
     pos: ps ? { seq: ps.seq, dir: ps.dir, entry: ps.entry, sl: ps.sl, stop: ps.stop, targets: ps.targets.map((t) => t.price), fillTime: ps.fillTime, riskEur: ps.riskEur, units: ps.units, unrealR: Number.isFinite(px) ? ps.realized + ps.left * ps.dir * (px - ps.entry) / ps.risk - ps.costR : null } : null,
@@ -200,4 +249,4 @@ if (require.main === module) {
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
   if (RUN_SECONDS > 0) setTimeout(() => { const wait = () => (busy ? setTimeout(wait, 500) : stop()); wait(); }, RUN_SECONDS * 1000);
 }
-module.exports = { cycle, botSummary, bots, server, worker, researchRun, evidenceFor };
+module.exports = { cycle, botSummary, bots, server, worker, researchRun, evidenceFor, escalate, failureOf };

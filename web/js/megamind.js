@@ -75,6 +75,7 @@
     if (s.only && s.only.length && !s.only.includes(id)) return { state: "EXCLUDED", reason: "nicht die Strategie dieses Bots" };
     if (strat.tfs && !strat.tfs.includes(s.tf)) return { state: "EXCLUDED", reason: "Timeframe in der Strategie nicht vorgesehen" };
     if (s.book === "VALIDATED" && !["PAPER_TEST", "PROVISIONAL"].includes(ev && ev.status)) return { state: "EXCLUDED", reason: `nicht validiert (${(ev && ev.status) || "ungetestet"})` };
+    if (s.book === "ALWAYS") return null; // Dauerbetrieb (Scalping-Bots): keine Evidenz-Sperre – Risk Engine und Eskalation entscheiden
     if (ev && ev.n >= 30 && ev.pMeanLE0 >= 0.95) return { state: "EXCLUDED", reason: `historisch klar negativ nach Kosten (E ${f2(ev.expR)} R, P(E≤0) ${f2(ev.pMeanLE0)}, n=${ev.n})` };
     // Gewinnorientierter Bot-Modus: nur freigegebene Einsätze oder belegt positive Evidenz nach (doppelten) Kosten
     if (s.book === "EVIDENCE" && !evidenceOk(ev)) return { state: "EXCLUDED", reason: `keine positive Evidenz nach Kosten (OOS ${ev && ev.n ? ev.n + " Trades, E " + f2(ev.expR) + " R, ×2 Kosten " + f2(ev.x2) + " R" : "nicht getestet"})` };

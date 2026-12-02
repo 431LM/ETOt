@@ -1,20 +1,123 @@
 {
-  "_info": "Bot-Konfiguration (anpassbar). strategy = Strategie-ID aus web/js/lab.js, tf in Sekunden, riskPct 1–3 (Verlust am SL in % des Bot-Kontos). Zuordnung nach Lab-Evidenz vom 2026-12-02 – siehe docs/BOTS.md.",
+  "_info": "Bot-Konfiguration (anpassbar). strategy = Strategie-ID aus web/js/lab.js, tf in Sekunden, riskPct 1–3 (Verlust am SL). mode \"always\" = Dauerbetrieb (Scalping-Bots, nur Risk Engine + Eskalation), sonst nur bei Freigabe/positiver Evidenz. candidates = Ersatzstrategien bei zweimaligem Scheitern, failDdPct = Drawdown-Schwelle für Scheitern. Siehe docs/BOTS.md.",
   "startBalance": 1000,
   "bots": [
-    { "id": "gold-trend",    "name": "Gold Trend Scalper",   "market": "GOLD", "strategy": "toi-core-3r",        "tf": 300,   "riskPct": 1 },
-    { "id": "gold-breakout", "name": "Gold Breakout",        "market": "GOLD", "strategy": "turtle-donchian-3r", "tf": 14400, "riskPct": 1 },
-    { "id": "gold-sweep",    "name": "Gold Liquidity Sweep", "market": "GOLD", "strategy": "turtle-soup-3r",     "tf": 14400, "riskPct": 1 },
-    { "id": "gold-momentum", "name": "Gold Momentum",        "market": "GOLD", "strategy": "momentum-3r",        "tf": 14400, "riskPct": 1 },
-    { "id": "btc-trend",     "name": "BTC Trend Scalper",    "market": "BTC",  "strategy": "toi-core-3r",        "tf": 3600,  "riskPct": 1 },
-    { "id": "btc-breakout",  "name": "BTC Breakout",         "market": "BTC",  "strategy": "turtle-donchian-3r", "tf": 14400, "riskPct": 1 },
-    { "id": "btc-sweep",     "name": "BTC Liquidity Sweep",  "market": "BTC",  "strategy": "turtle-soup-3r",     "tf": 3600,  "riskPct": 1 },
-    { "id": "btc-vwap",      "name": "BTC VWAP Reversion",   "market": "BTC",  "strategy": "vwap-reversion-3r",  "tf": 3600,  "riskPct": 1 },
-    { "id": "btc-momentum",  "name": "BTC Momentum",         "market": "BTC",  "strategy": "momentum-3r",        "tf": 14400, "riskPct": 1 },
-    { "id": "research",      "name": "Strategy Research Bot", "role": "research" }
+    {
+      "id": "gold-trend",
+      "name": "Gold Trend Scalper",
+      "market": "GOLD",
+      "strategy": "toi-core-3r",
+      "tf": 300,
+      "riskPct": 1,
+      "mode": "always",
+      "candidates": [
+        "rsi2-connors-3r",
+        "turtle-donchian-3r",
+        "vwap-reversion-3r",
+        "momentum-3r",
+        "turtle-soup-3r"
+      ],
+      "failDdPct": 10
+    },
+    {
+      "id": "gold-breakout",
+      "name": "Gold Breakout",
+      "market": "GOLD",
+      "strategy": "turtle-donchian-3r",
+      "tf": 14400,
+      "riskPct": 1
+    },
+    {
+      "id": "gold-sweep",
+      "name": "Gold Liquidity Sweep",
+      "market": "GOLD",
+      "strategy": "turtle-soup-3r",
+      "tf": 14400,
+      "riskPct": 1
+    },
+    {
+      "id": "gold-momentum",
+      "name": "Gold Momentum",
+      "market": "GOLD",
+      "strategy": "momentum-3r",
+      "tf": 14400,
+      "riskPct": 1
+    },
+    {
+      "id": "btc-trend",
+      "name": "BTC Trend Scalper",
+      "market": "BTC",
+      "strategy": "toi-core-3r",
+      "tf": 3600,
+      "riskPct": 1,
+      "mode": "always",
+      "candidates": [
+        "momentum-3r",
+        "turtle-donchian-3r",
+        "rsi2-connors-3r",
+        "vwap-reversion-3r",
+        "turtle-soup-3r"
+      ],
+      "failDdPct": 10
+    },
+    {
+      "id": "btc-breakout",
+      "name": "BTC Breakout",
+      "market": "BTC",
+      "strategy": "turtle-donchian-3r",
+      "tf": 14400,
+      "riskPct": 1
+    },
+    {
+      "id": "btc-sweep",
+      "name": "BTC Liquidity Sweep",
+      "market": "BTC",
+      "strategy": "turtle-soup-3r",
+      "tf": 3600,
+      "riskPct": 1
+    },
+    {
+      "id": "gold-trend-4h",
+      "name": "Gold Trend Swing",
+      "market": "GOLD",
+      "strategy": "toi-core-3r",
+      "tf": 14400,
+      "riskPct": 1
+    },
+    {
+      "id": "btc-momentum",
+      "name": "BTC Momentum",
+      "market": "BTC",
+      "strategy": "momentum-3r",
+      "tf": 14400,
+      "riskPct": 1
+    },
+    {
+      "id": "research",
+      "name": "Strategy Research Bot",
+      "role": "research"
+    }
   ],
   "markets": {
-    "GOLD": { "maxLeverage": 100, "cost": { "spread": 0.45, "slippage": 0.1, "commissionPct": 0, "slipPct": 0 }, "note": "PAXG/USDT (Gold-Token, Proxy) – nicht XAU/USD Spot, nicht der eToro-Kurs" },
-    "BTC":  { "maxLeverage": 2,   "cost": { "spread": 0, "slippage": 0, "commissionPct": 1, "slipPct": 0.02 }, "note": "BTC/USDT – Kostenmodell eToro-Krypto: 1 % je Seite + 0,02 % Slippage" }
+    "GOLD": {
+      "maxLeverage": 100,
+      "cost": {
+        "spread": 0.45,
+        "slippage": 0.1,
+        "commissionPct": 0,
+        "slipPct": 0
+      },
+      "note": "PAXG/USDT (Gold-Token, Proxy) – nicht XAU/USD Spot, nicht der eToro-Kurs"
+    },
+    "BTC": {
+      "maxLeverage": 2,
+      "cost": {
+        "spread": 0,
+        "slippage": 0,
+        "commissionPct": 1,
+        "slipPct": 0.02
+      },
+      "note": "BTC/USDT – Kostenmodell eToro-Krypto: 1 % je Seite + 0,02 % Slippage"
+    }
   }
 }

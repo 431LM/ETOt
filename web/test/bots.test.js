@@ -95,3 +95,22 @@ test("Server-API: Gesundheit/Übersicht ohne Token, Steuerung nur mit Token, COR
     assert.ok(fs.existsSync(path.join(dir, "bot-gold-trend.json")), "Zustand persistiert");
   } finally { W.server.close(); }
 });
+
+test("Eskalation: 1. Scheitern → Lernen + Neustart, 2. Scheitern → Kill-Switch + neue Strategie, ohne Kandidaten → Bot gestoppt; Historie und Gesamt-G/V bleiben", () => {
+  const W = require("../../server/worker.js"), b = W.bots.get("gold-trend"), s = b.s, now = Math.floor(Date.now() / 1000);
+  assert.equal(s.book, "ALWAYS", "Scalping-Bot im Dauerbetrieb");
+  assert.equal(W.bots.get("gold-breakout").s.book, "EVIDENCE");
+  assert.equal(W.escalate(b, now), null, "ohne Scheitern keine Eskalation");
+  s.acct.pos = { dir: 1 }; s.acct.balance = 850; assert.equal(W.escalate(b, now), null, "offene Position → keine Eskalation"); s.acct.pos = null;
+  s.acct.closed = [{ fillTime: now - 100, r: -1, pnlEur: -150 }];
+  assert.equal(W.escalate(b, now), "restart");
+  assert.equal(s.acct.balance, 1000); assert.equal(s.esc.level, 1); assert.equal(s.esc.runs.length, 1); assert.equal(s.esc.runs[0].pnl, -150);
+  assert.equal(s.only[0], "toi-core-3r", "Neustart mit derselben Strategie");
+  s.acct.balance = 880; assert.equal(W.escalate(b, now), "switch");
+  assert.equal(s.only[0], "rsi2-connors-3r"); assert.equal(s.esc.level, 0); assert.equal(s.acct.balance, 1000);
+  const sum = W.botSummary(b); assert.equal(sum.run, 3); assert.equal(sum.totalPnl, -150 - 120, "Gesamt-G/V über alle Läufe"); assert.equal(sum.strategy, "rsi2-connors-3r");
+  assert.ok(s.log.some((l) => /Bot-Kill-Switch/.test(l.msg)));
+  let guard = 0; while (!s.esc.killed && guard++ < 30) { s.acct.balance = 850; W.escalate(b, now); }
+  assert.ok(s.esc.killed); assert.equal(s.mode, "STOPPED");
+  assert.equal(new Set(s.esc.tried).size, 6, "alle 6 Strategien versucht"); assert.ok(s.esc.runs.length >= 11, "jeder Lauf archiviert");
+});
