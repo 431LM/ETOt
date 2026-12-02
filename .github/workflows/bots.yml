@@ -1,0 +1,67 @@
+# TOI-Bots im GitHub-Betrieb (kostenlos, ohne eigenen Server) – NUR Paper-Trading, keine Orders, keine Broker-Daten.
+# Ein Lauf führt server/worker.js knapp 6 Stunden aus und sichert den Zustand alle 5 Minuten im Branch "bot-daten"
+# (jeweils ein einziger Commit, der überschrieben wird – die Historie wächst nicht). Danach startet der nächste Lauf
+# (alle 20 Minuten geplant; die concurrency-Gruppe hält genau einen laufenden und einen wartenden Lauf).
+# Die Website liest bot-daten/overview.json. Lücke zwischen zwei Läufen: typischerweise wenige Minuten –
+# offene Positionen werden danach gegen die inzwischen geschlossenen Kerzen geprüft (Stop zuerst), Einstiege nie rückwirkend.
+name: TOI Bots (GitHub-Betrieb)
+
+# INAKTIV: kein Zeitplan – läuft nur bei manuellem Start. Aktivierung erst nach Entscheidung des Nutzers
+# (Zeitplan dann: schedule: - cron: "4,24,44 * * * *").
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: toi-bots
+  cancel-in-progress: false
+
+jobs:
+  bots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 358
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Zustand laden (Branch bot-daten)
+        run: |
+          git config --global user.name "toi-bots"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin bot-daten >/dev/null; then
+            git fetch --depth=1 origin bot-daten
+            git worktree add -B bot-daten state origin/bot-daten
+          else
+            git worktree add --detach state
+            cd state && git checkout --orphan bot-daten && (git rm -rf --quiet . || true) && cd ..
+          fi
+          mkdir -p state/data
+
+      - name: Bots ausführen (ca. 5 h 45 min) und regelmäßig sichern
+        env:
+          TOI_DATA: ${{ github.workspace }}/state/data
+          TOI_PORT: "0"
+          TOI_HOST: "github-actions"
+          TOI_RUN_SECONDS: "20700"
+        run: |
+          save() {
+            cd state
+            printf '# TOI-Bot-Daten (automatisch, nur Paper)\nWird von .github/workflows/bots.yml geschrieben. Nicht von Hand ändern.\n' > README.md
+            git add -A
+            git commit --quiet --amend -m "Bot-Stand $(date -u +%Y-%m-%dT%H:%MZ)" 2>/dev/null || git commit --quiet -m "Bot-Stand $(date -u +%Y-%m-%dT%H:%MZ)" || true
+            for i in 1 2 3; do git push --force --quiet origin bot-daten && break; sleep 5; done
+            cd ..
+          }
+          node server/worker.js &
+          PID=$!
+          while kill -0 $PID 2>/dev/null; do
+            for s in $(seq 1 30); do kill -0 $PID 2>/dev/null || break; sleep 10; done
+            save
+          done
+          wait $PID || true
+          save

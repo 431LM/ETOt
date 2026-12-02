@@ -25,6 +25,8 @@ const PORT = +(process.env.TOI_PORT || 8787);
 const TOKEN = process.env.TOI_TOKEN || "";
 const ORIGINS = (process.env.TOI_ORIGINS || "https://431lm.github.io").split(",").map((x) => x.trim());
 const TICK_MS = +(process.env.TOI_TICK_MS || 15000);
+const RUN_SECONDS = +(process.env.TOI_RUN_SECONDS || 0);      // > 0: nach dieser Zeit sauber beenden (GitHub-Actions-Betrieb)
+const EXPORT = process.env.TOI_EXPORT === "1" || PORT === 0;  // overview.json für die Website schreiben (ohne API-Server)
 const CFG = JSON.parse(fs.readFileSync(process.env.TOI_BOTS || path.join(ROOT, "server/bots.json"), "utf8"));
 fs.mkdirSync(DATA, { recursive: true });
 
@@ -111,6 +113,7 @@ async function cycle() {
       if (b.dirty) { writeAtomic(b.file, MM.serialize(s)); b.dirty = false; }
     }
     worker.lastCycle = nowS(); worker.cycleMs = Date.now() - t0; cycles++;
+    if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview());
     if (cycles % 20 === 1) writeAtomic(path.join(DATA, "worker.json"), worker);
   } catch (e) { worker.errors.push({ t: nowS(), msg: String(e.stack || e).slice(0, 400) }); worker.errors = worker.errors.slice(-20); log("Fehler", e); }
   finally { busy = false; }
@@ -146,6 +149,10 @@ function botSummary(b) {
     lastTrade: last ? { seq: last.seq, r: last.r, pnlEur: last.pnlEur, reason: last.reason, exitTime: last.exitTime, result: last.analysis ? last.analysis.result : null, learning: last.analysis ? last.analysis.learnings.slice(0, 2) : [] } : null,
     data: b.data || null, curve: p.curve.slice(-120) };
 }
+function overview() {
+  return { version: VERSION, now: nowS(), lastCycle: worker.lastCycle, killSwitch: worker.killSwitch, eurusd: EURUSD, host: process.env.TOI_HOST || "server", runEndsAt: RUN_SECONDS ? worker.startedAt + RUN_SECONDS : null,
+    research: research ? { at: research.at, results: research.results } : null, markets: CFG.markets, bots: [...bots.values()].map(botSummary), errors: worker.errors.slice(-5) };
+}
 function send(res, code, obj, origin) {
   const h = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
   if (origin && (ORIGINS.includes(origin) || ORIGINS.includes("*"))) Object.assign(h, { "Access-Control-Allow-Origin": origin, "Vary": "Origin", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Allow-Methods": "GET, POST, OPTIONS" });
@@ -156,8 +163,7 @@ const server = http.createServer((req, res) => {
   const origin = req.headers.origin, url = new URL(req.url, "http://x"), p = url.pathname;
   if (req.method === "OPTIONS") return send(res, 204, null, origin);
   if (req.method === "GET" && p === "/api/health") return send(res, 200, { ok: true, version: VERSION, startedAt: worker.startedAt, lastCycle: worker.lastCycle, cycleMs: worker.cycleMs, bots: bots.size }, origin);
-  if (req.method === "GET" && p === "/api/overview") return send(res, 200, { version: VERSION, now: nowS(), lastCycle: worker.lastCycle, killSwitch: worker.killSwitch, eurusd: EURUSD, research: research ? { at: research.at, results: research.results } : null,
-    markets: CFG.markets, bots: [...bots.values()].map(botSummary), errors: worker.errors.slice(-5) }, origin);
+  if (req.method === "GET" && p === "/api/overview") return send(res, 200, overview(), origin);
   const mb = p.match(/^\/api\/bot\/([a-z0-9-]+)$/);
   if (req.method === "GET" && mb) { const b = bots.get(mb[1]); if (!b) return send(res, 404, { error: "unbekannt" }, origin);
     const s = JSON.parse(MM.serialize(b.s)); s.log = s.log.slice(-200); s.learn.hyps = s.learn.hyps.slice(-80); return send(res, 200, { summary: botSummary(b), state: s }, origin); }
@@ -185,11 +191,13 @@ const server = http.createServer((req, res) => {
 });
 
 if (require.main === module) {
-  server.listen(PORT, "127.0.0.1", () => log(`TOI-Worker ${VERSION} · ${bots.size} Bots · API http://127.0.0.1:${PORT} · Daten ${DATA}${TOKEN ? "" : " · WARNUNG: kein TOI_TOKEN – Steuerung gesperrt"}`));
+  if (PORT > 0) server.listen(PORT, "127.0.0.1", () => log(`TOI-Worker ${VERSION} · ${bots.size} Bots · API http://127.0.0.1:${PORT} · Daten ${DATA}${TOKEN ? "" : " · WARNUNG: kein TOI_TOKEN – Steuerung gesperrt"}`));
+  else log(`TOI-Worker ${VERSION} · ${bots.size} Bots · ohne API (Export nach ${DATA}/overview.json)${RUN_SECONDS ? ` · Laufzeit ${RUN_SECONDS} s` : ""}`);
   cycle(); setInterval(cycle, TICK_MS);
   const lastR = research ? Date.parse(research.at) : 0;
   setTimeout(() => { researchRun().catch((e) => log("Research-Fehler", e)); setInterval(() => researchRun().catch((e) => log("Research-Fehler", e)), 86400000); }, Date.now() - lastR > 86400000 ? 120000 : 86400000 - (Date.now() - lastR));
-  const stop = () => { for (const b of bots.values()) writeAtomic(b.file, MM.serialize(b.s)); writeAtomic(path.join(DATA, "worker.json"), worker); process.exit(0); };
+  const stop = () => { for (const b of bots.values()) writeAtomic(b.file, MM.serialize(b.s)); writeAtomic(path.join(DATA, "worker.json"), worker); if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview()); log("beendet – Zustand gespeichert"); process.exit(0); };
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
+  if (RUN_SECONDS > 0) setTimeout(() => { const wait = () => (busy ? setTimeout(wait, 500) : stop()); wait(); }, RUN_SECONDS * 1000);
 }
 module.exports = { cycle, botSummary, bots, server, worker, researchRun, evidenceFor };
