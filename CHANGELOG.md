@@ -1,5 +1,16 @@
 # Changelog
 
+## 4.0.0 – 2026-12-02 (Bots, Server, neue Oberfläche)
+* **Oberfläche:** Seitenleiste wie bei eToro (Handel / Forschung / Konto), neues Logo, Umschalter **GOLD | BITCOIN** – trennt Instrumente, Radar, Übersicht und Bots. Auf iPad hochkant/Handy als ausklappbares Menü. Alle bisherigen Ansichten bleiben.
+* **Bots:** bis zu 10 Bots mit je 1.000 € virtuellem Konto, Journal, Lernhistorie, Positionen und Risiko 1–3 % (Verlust am SL). Neue Ansicht **Bots** mit Karten, Journal, Hypothesen, Log und Steuerung (Token).
+* **Server-Worker** (`server/worker.js`) mit JSON-API, Installationsskript (`deploy/install.sh`), systemd, HTTPS über sslip.io, Auto-Update – Anleitung `docs/SERVER.md`.
+* **Risk Engine:** absolute Obergrenze 3 %, Ziel ≥ 3 R nach Kosten, isolierte Margin mit dynamischem Hebel (BTC ≤ 2×, Gold ≤ 100×, nie erzwungen), Liquidationsabstand ≥ 2× Stopabstand.
+* **Strategien:** 3-R-Versionen aller Kernstrategien, neu Momentum und VWAP-Reversion. Lab-Lauf: **Turtle · 3R und TOI-Core · 3R auf Gold 4h bestehen das Gate** (OOS +0,41 R bzw. +0,29 R nach Kosten). BTC mit eToro-Gebühren überall klar negativ.
+* **Gewinnorientierter Bot-Modus (EVIDENCE):** gehandelt wird nur bei Freigabe oder belegt positiver Evidenz nach doppelten Kosten, sonst wartet der Bot mit Begründung.
+* **MEGAMIND:** neuer Roboter mit sichtbarem Zustand (IDLE, SCANNING, ANALYZING, PATTERN DETECTED, SETUP, PAPER TRADE ACTIVE, MONITORING, LEARNING, RISK BLOCKED, DATA ERROR), Panel-Übersicht mit Markt, Trend, Regime, Mustern, Setups, aktiven Bots, offenen Trades, letzter Analyse; Bot-Zuordnung im Radar.
+* Fixes: Navigationstasten ohne Ziel leerten die Ansicht; Preisfeld zeigte nach Marktwechsel kurz den alten Kurs.
+* Tests: 119 Node-Tests (+6), 32 Python-Tests, 41 E2E-Prüfungen.
+
 ## 3.1.0 – 2026-11-30 (MEGAMIND)
 * **MEGAMIND-Agent** (`web/js/megamind.js`): autonomer Paper-Loop DATA CHECK → … → NEXT SCAN mit echtem Log. START/PAUSE/STOP/ANALYZE NOW, Persistenz und Neustart. Einstieg zum Kurs bei Erkennung, eine Position, Risk Engine vor jedem Einstieg. Modi Exploration und nur validiert.
 * **Rapid Adaptive Learning** (`web/js/learn.js`), nach jedem geschlossenen Trade: +/- Analyse, Lernfenster 5–100, Einordnung (Schwankung, Anzeichen, Verschlechterung, Drawdown, Datenfehler, Regimewechsel), Hypothesen mit IS/OOS-Test und Bonferroni-Korrektur, ausschließlich einschränkende Filter, WATCH/PAUSED, Re-Ranking mit Unsicherheitsabschlag.

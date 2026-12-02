@@ -99,6 +99,15 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
   await page.click('#patLib .patCard[data-type="double-top"]'); await page.waitForTimeout(300);
   const det = await page.textContent("#patDetail");
   check("Pattern Library: Detailkarte mit Regeln, Erkennung und Lab-Ergebnis", /Erkennungsregeln/.test(det) && /Historische Erkennung/.test(det) && /Als Strategie getestet/.test(det));
+  // ── Seitenleiste, Bereichsumschalter, Bots ──
+  check("Seitenleiste sichtbar mit Logo (Desktop)", await page.evaluate(() => { const n = document.getElementById("nav").getBoundingClientRect(); return n.left >= 0 && n.width > 200 && !!document.querySelector("#nav .logoSvg"); }));
+  await page.click('#areaSw [data-area="BTC"]'); await page.waitForTimeout(1500);
+  const btc = await page.evaluate(() => ({ m: window.__TOI_APP__.settings.market, chips: [...document.querySelectorAll("#mkts [data-m]")].map((b) => b.dataset.m), view: document.querySelector(".view.on") && document.querySelector(".view.on").id }));
+  check("Umschalter BITCOIN: nur Krypto-Instrumente, Ansicht bleibt", btc.m === "BTC" && btc.chips.every((x) => x === "BTC" || x === "ETH") && btc.view === "v-pat", JSON.stringify(btc));
+  await page.click('#areaSw [data-area="GOLD"]'); await page.waitForTimeout(1500);
+  check("Umschalter GOLD: nur Gold-Instrumente (PAXG/XAUT getrennt)", await page.evaluate(() => window.__TOI_APP__.settings.market === "GOLD" && [...document.querySelectorAll("#mkts [data-m]")].every((b) => b.dataset.m === "GOLD" || b.dataset.m === "XAUT")));
+  await page.click('#nav [data-view="bots"]'); await page.waitForTimeout(500);
+  check("Bots-Seite: ohne Server Hinweis zur Verbindung", await page.isVisible("#botsSetup") && /Server-Verbindung/.test(await page.textContent("#botsSetup")));
   await page.evaluate(() => window.__TOI_APP__.go("data")); await page.waitForTimeout(300);
   check("Datenlage zeigt Gold-Quellenvergleich", /PAXG/.test(await page.textContent("#dqCross")) || /Warte/.test(await page.textContent("#dqCross")));
   check("Keine Konsolenfehler (Desktop)", errs.length === 0, errs.join(" | "));
@@ -110,12 +119,16 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
     await p.goto(URL + "#dash");
     await p.waitForFunction(() => window.__TOI_APP__.lastRun, null, { timeout: 90000 });
     let overflow = false;
-    for (const v of ["dash", "chart", "radar", "konto", "stats", "data", "strat", "risk", "pat"]) { await p.evaluate((v) => window.__TOI_APP__.go(v), v); await p.waitForTimeout(400); overflow = overflow || (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)); }
-    const nav = await p.evaluate(() => getComputedStyle(document.getElementById("nav")).position);
-    check(`${name}: kein horizontaler Überlauf, untere Navigation`, !overflow && nav === "fixed");
+    for (const v of ["dash", "chart", "radar", "konto", "stats", "data", "strat", "risk", "pat", "bots"]) { await p.evaluate((v) => window.__TOI_APP__.go(v), v); await p.waitForTimeout(400); overflow = overflow || (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)); }
+    const hidden = await p.evaluate(() => document.getElementById("nav").getBoundingClientRect().right <= 1);
+    await p.click("#btnMenu"); await p.waitForTimeout(450);
+    const shown = await p.evaluate(() => { const r = document.getElementById("nav").getBoundingClientRect(); return r.left >= -1 && r.right > 150; });
+    await p.click('#nav [data-view="radar"]'); await p.waitForTimeout(450);
+    const closed = await p.evaluate(() => document.getElementById("nav").getBoundingClientRect().right <= 1 && document.getElementById("v-radar").classList.contains("on"));
+    check(`${name}: kein horizontaler Überlauf; Seitenleiste als ausklappbares Menü`, !overflow && hidden && shown && closed, JSON.stringify({ overflow, hidden, shown, closed }));
     await p.click("#mmFab"); await p.waitForTimeout(200);
-    const lay = await p.evaluate(() => { const f = document.getElementById("mmFab").getBoundingClientRect(), n = document.getElementById("nav").getBoundingClientRect(), pn = document.getElementById("mmPanel").getBoundingClientRect(); return { fabAboveNav: f.bottom <= n.top + 1, panelInside: pn.left >= 0 && pn.right <= innerWidth + 1 && pn.bottom <= n.top + 1 }; });
-    check(`${name}: MEGAMIND-Roboter über der Navigation, Panel passt auf den Bildschirm`, lay.fabAboveNav && lay.panelInside, JSON.stringify(lay));
+    const lay = await p.evaluate(() => { const f = document.getElementById("mmFab").getBoundingClientRect(), pn = document.getElementById("mmPanel").getBoundingClientRect(); return { fabInside: f.right <= innerWidth && f.bottom <= innerHeight, panelInside: pn.left >= 0 && pn.right <= innerWidth + 1 && pn.bottom <= f.top + 1 }; });
+    check(`${name}: MEGAMIND-Roboter sichtbar, Panel passt auf den Bildschirm`, lay.fabInside && lay.panelInside, JSON.stringify(lay));
     check(`${name}: keine Fehler`, e2.length === 0, e2.join(" | "));
     await c.close();
   }

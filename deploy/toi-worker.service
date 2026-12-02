@@ -1,0 +1,22 @@
+[Unit]
+Description=TOI MEGAMIND Bot-Worker (nur Paper-Trading)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=toi
+Group=toi
+EnvironmentFile=/etc/toi/env
+WorkingDirectory=/opt/toi
+ExecStart=/usr/bin/node /opt/toi/server/worker.js
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/toi
+MemoryMax=900M
+
+[Install]
+WantedBy=multi-user.target

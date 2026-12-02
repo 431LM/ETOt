@@ -69,10 +69,15 @@
   function featuresAt(bars, ind, regs, i, dir, stop, entry) {
     return Learn.features({ bars, i, atr: ind.atr, ema200: ind.ema200, volSma: ind.volSma, regime: regs[i] }, dir, stop, entry);
   }
+  /** Evidenz-Regel für den Bot-Modus EVIDENCE: Registry-Freigabe ODER (≥ 30 OOS-Trades, E > 0 bei doppelten Kosten, Bootstrap-P(E ≤ 0) < 0,5). */
+  const evidenceOk = (ev) => !!ev && (["PAPER_TEST", "PROVISIONAL"].includes(ev.status) || (ev.n >= 30 && ev.x2 > 0 && ev.pMeanLE0 < 0.5));
   const eligibleBase = (s, id, strat, ev) => {
+    if (s.only && s.only.length && !s.only.includes(id)) return { state: "EXCLUDED", reason: "nicht die Strategie dieses Bots" };
     if (strat.tfs && !strat.tfs.includes(s.tf)) return { state: "EXCLUDED", reason: "Timeframe in der Strategie nicht vorgesehen" };
     if (s.book === "VALIDATED" && !["PAPER_TEST", "PROVISIONAL"].includes(ev && ev.status)) return { state: "EXCLUDED", reason: `nicht validiert (${(ev && ev.status) || "ungetestet"})` };
     if (ev && ev.n >= 30 && ev.pMeanLE0 >= 0.95) return { state: "EXCLUDED", reason: `historisch klar negativ nach Kosten (E ${f2(ev.expR)} R, P(E≤0) ${f2(ev.pMeanLE0)}, n=${ev.n})` };
+    // Gewinnorientierter Bot-Modus: nur freigegebene Einsätze oder belegt positive Evidenz nach (doppelten) Kosten
+    if (s.book === "EVIDENCE" && !evidenceOk(ev)) return { state: "EXCLUDED", reason: `keine positive Evidenz nach Kosten (OOS ${ev && ev.n ? ev.n + " Trades, E " + f2(ev.expR) + " R, ×2 Kosten " + f2(ev.x2) + " R" : "nicht getestet"})` };
     return null;
   };
 
@@ -205,8 +210,8 @@
 
   function rerank(s, ctx, regime, why) {
     const L = s.learn, now = ctx.now, items = [];
-    for (const id of Object.keys(Lab.STRATEGIES)) {
-      const strat = Lab.STRATEGIES[id], ev = evidenceFor(s, id, ctx);
+    for (const id of (s.only && s.only.length ? s.only : Object.keys(Lab.STRATEGIES))) {
+      const strat = Lab.STRATEGIES[id]; if (!strat) continue; const ev = evidenceFor(s, id, ctx);
       const hard = eligibleBase(s, id, strat, ctx.evidence && ctx.evidence[id] ? Object.assign({}, ctx.evidence[id]) : ev);
       const st = L.states[id] = L.states[id] || { state: "ACTIVE", since: now, reason: "Start" };
       if (hard) { if (st.state !== "EXCLUDED" || st.reason !== hard.reason) { st.state = "EXCLUDED"; st.reason = hard.reason; st.since = now; } }
@@ -267,7 +272,7 @@
     if (newBar) for (const [id, st] of Object.entries(s.learn.states)) if (st.state === "PAUSED") { st.pausedBars = (st.pausedBars || 0) + 1; if (st.pausedBars >= 50) { st.state = "WATCH"; st.since = now; st.reason = "Pause abgelaufen (50 Kerzen) – unter Beobachtung"; s.learn.adaptations.push({ t: now, kind: "STATUS", strategy: id, from: "PAUSED", to: "WATCH", reason: st.reason }); log(s, now, "ADAPTIVE LEARNING", `${id}: PAUSED → WATCH (${st.reason})`); } }
     // Replay-Evidenz für Strategien ohne Lab-Ergebnis (einmal je 50 Kerzen)
     if (!s.learn.replayAt || n && last.time - s.learn.replayAt >= 50 * s.tf) {
-      const hb = ctx.histBars; if (hb.length > 250) { const hi = indicators(hb), hr = Lab.regimes(hb, hi.atr); for (const id of Object.keys(Lab.STRATEGIES)) if (!(ctx.evidence && ctx.evidence[id] && Number.isFinite(ctx.evidence[id].expR)) && !(Lab.STRATEGIES[id].tfs && !Lab.STRATEGIES[id].tfs.includes(s.tf))) replay(s, id, ctx, hi, hr); }
+      const hb = ctx.histBars; if (hb.length > 250) { const hi = indicators(hb), hr = Lab.regimes(hb, hi.atr); for (const id of (s.only && s.only.length ? s.only : Object.keys(Lab.STRATEGIES))) if (Lab.STRATEGIES[id] && !(ctx.evidence && ctx.evidence[id] && Number.isFinite(ctx.evidence[id].expR)) && !(Lab.STRATEGIES[id].tfs && !Lab.STRATEGIES[id].tfs.includes(s.tf))) replay(s, id, ctx, hi, hr); }
       s.learn.replayAt = last.time;
     }
     // 6) STRATEGY SELECTION
@@ -294,7 +299,8 @@
       cands.push({ id: r.id, name: r.name, rank: r.rank, score: r.score, order: o, patternId, features: feat, filter: filt || null });
     }
     decision.candidates = cands.map((c) => ({ id: c.id, name: c.name, rank: c.rank, dir: c.order.dir, stop: c.order.stop, tag: c.order.tag, filter: c.filter ? c.filter.reason : null }));
-    if (!cands.length) { decision.reasons.push("Keine Strategie mit frischem Signal auf dieser Kerze"); log(s, now, "SETUP EVALUATION", "Kein Setup – keine Strategie signalisiert auf dieser Kerze"); log(s, now, "NEXT SCAN", "Kein Trade."); s.updated = now; return s; }
+    const blockedAll = !s.learn.ranking.some((r) => r.rank);
+    if (!cands.length) { decision.reasons.push(blockedAll ? "Gesperrt: " + ((s.learn.ranking[0] || {}).stateReason || "keine handelbare Strategie") : "Keine Strategie mit frischem Signal auf dieser Kerze"); log(s, now, "SETUP EVALUATION", "Kein Setup – keine Strategie signalisiert auf dieser Kerze"); log(s, now, "NEXT SCAN", "Kein Trade."); s.updated = now; return s; }
     log(s, now, "SETUP EVALUATION", `${cands.length} Signal(e): ${cands.map((c) => `${c.name} (${c.order.dir === 1 ? "Long" : "Short"}, Platz ${c.rank})`).join(", ")}`);
     if (!newBar) { decision.reasons.push("Analyse ohne Ausführung – diese Kerze wurde bereits ausgewertet (kein doppelter Einstieg)"); log(s, now, "SETUP EVALUATION", decision.reasons[0]); s.updated = now; return s; }
     if (!fresh) { decision.reasons.push("Signal zu spät erkannt – verfallen (kein rückwirkender Einstieg)"); log(s, now, "SETUP EVALUATION", "Signale verfallen: Kerzenschluss zu lange her", "warn"); s.updated = now; return s; }
@@ -305,6 +311,10 @@
       const o = cd.order;
       if (!Number.isFinite(price) || (o.dir === 1 ? price <= o.stop : price >= o.stop)) { decision.reasons.push(`${cd.name}: Kurs bereits jenseits des Stops – ungültig`); log(s, now, "SETUP EVALUATION", `${cd.name}: INVALIDATED (Kurs jenseits des Stops)`, "warn"); continue; }
       const riskDist = Math.abs(price - o.stop);
+      if (Lab.STRATEGIES[cd.id].base && ctx.minNetR) { // 3R-Versionen: Ziel auf den echten Einstieg und die echten Kosten beziehen
+        const cpu = c.spread + 2 * c.slippage + 2 * ((c.commissionPct || 0) + (c.slipPct || 0)) / 100 * price;
+        o.targets = [{ r: (ctx.minNetR * (riskDist + cpu) + cpu) / riskDist, frac: 1 }];
+      }
       const targets = (o.targets || []).map((t) => price + o.dir * t.r * riskDist);
       const rc = Risk.evaluate({ dir: o.dir, entry: price, sl: o.stop, targets, noTarget: !targets.length, spread: c.spread, slippage: c.slippage + (c.slipPct || 0) / 100 * price, commissionPct: c.commissionPct || 0, time: now, dataStatus: ctx.dataGate.status },
         { balance: s.acct.balance, peak: s.acct.peak, open: [], closed: s.acct.closed.map((t) => ({ exitTime: t.exitTime, entryTime: t.fillTime, pnlEur: t.pnlEur })), killSwitch: !!ctx.killSwitch, eurusd: fx },
@@ -343,5 +353,23 @@
     if (now) log(s, now, "CONTROL", `Neustart: Zustand geladen (Modus ${s.mode}, ${s.acct.closed.length} Trades${s.acct.pos ? ", Position offen" : ""})`);
     return s;
   }
-  return { VERSION, STEPS, newState, control, onBar, onTick, performance, serialize, restore, closePos, rerank };
+  /**
+   * Sichtbarer Roboter-Zustand – ausschließlich aus dem echten Zustand abgeleitet:
+   * IDLE, SCANNING, ANALYZING, PATTERN DETECTED, SETUP, PAPER TRADE ACTIVE, MONITORING, LEARNING, RISK BLOCKED, DATA ERROR
+   */
+  function robotState(s, nowS) {
+    if (s.mode === "STOPPED") return "IDLE";
+    const L = s.log, last = L[L.length - 1], recent = (step, sec) => L.some((l) => l.step === step && nowS - l.t <= sec);
+    const dc = [...L].reverse().find((l) => l.step === "DATA CHECK");
+    if (dc && dc.level !== "info") return "DATA ERROR";
+    if (recent("ADAPTIVE LEARNING", 90)) return "LEARNING";
+    if (s.acct.pos) return recent("PAPER EXECUTION", 90) ? "PAPER TRADE ACTIVE" : "MONITORING";
+    if (s.learn.ranking.length && !s.learn.ranking.some((r) => r.rank)) return "RISK BLOCKED";
+    if (recent("RISK CHECK", 300) && [...L].reverse().find((l) => l.step === "RISK CHECK").level === "warn" && !(s.decision && s.decision.trade)) return "RISK BLOCKED";
+    if (s.decision && s.decision.candidates && s.decision.candidates.length && nowS - s.decision.t < s.tf) return "SETUP";
+    if (s.patternsSeen && s.patternsSeen.some((p) => p.status === "FORMING" || p.status === "CONFIRMED")) return "PATTERN DETECTED";
+    if (last && ["REGIME DETECTION", "PATTERN DETECTION", "STRATEGY SELECTION", "SETUP EVALUATION"].includes(last.step) && nowS - last.t < 20) return "ANALYZING";
+    return "SCANNING";
+  }
+  return { VERSION, STEPS, newState, control, onBar, onTick, performance, serialize, restore, closePos, rerank, robotState, evidenceOk };
 });

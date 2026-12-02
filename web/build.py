@@ -22,8 +22,8 @@ def main() -> None:
         return f"<script{sid}>/* {src} */\n{code}\n</script>"
 
     html, n = re.subn(r'<script src="((?:vendor|js)/[^"]+\.js|toi-engine\.js)"></script>', inline, html)
-    if n < 11:
-        raise SystemExit(f"Erwartet ≥ 11 Skripte, gefunden {n}")
+    if n < 12:
+        raise SystemExit(f"Erwartet ≥ 12 Skripte, gefunden {n}")
     # Forschungsdaten einbetten (Registry, kompakte Lab-Ergebnisse, Katalog) – reproduzierbare Datenbasis
     import json
     root = WEB.parent

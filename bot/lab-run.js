@@ -22,7 +22,8 @@ const PAT = require("../web/js/patterns.js");
 const ROOT = path.resolve(__dirname, "..");
 const DATA = path.join(ROOT, "research", "data");
 const USE_CACHE = process.argv.includes("--cache");
-const ONLY = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7); // z. B. --only=pattern- (nur diese Strategien validieren)
+const ONLY_RAW = (process.argv.find((a) => a.startsWith("--only=")) || "").slice(7); // regulärer Ausdruck, z. B. --only=^pattern- oder --only=-3r$
+const ONLY = ONLY_RAW ? new RegExp(ONLY_RAW) : null;
 const RUN_ID = new Date().toISOString().replace(/[:.]/g, "-");
 
 // Kostenmodelle (Annahmen, dokumentiert in docs/GOVERNANCE.md)
@@ -31,7 +32,7 @@ const COSTS = {
   BTC: { spread: 0, slippage: 0, commissionPct: 1.0, slipPct: 0.02, note: "eToro Krypto: 1 % Gebühr je Seite + 0,02 % Slippage" },
 };
 const PLAN = [
-  { market: "GOLD", tf: 900, bars: 20000 }, { market: "GOLD", tf: 3600, bars: 20000 }, { market: "GOLD", tf: 14400, bars: 14000 }, { market: "GOLD", tf: 86400, bars: 3000 },
+  { market: "GOLD", tf: 300, bars: 20000 }, { market: "GOLD", tf: 900, bars: 20000 }, { market: "GOLD", tf: 3600, bars: 20000 }, { market: "GOLD", tf: 14400, bars: 14000 }, { market: "GOLD", tf: 86400, bars: 3000 },
   { market: "BTC", tf: 3600, bars: 20000 }, { market: "BTC", tf: 14400, bars: 14000 }, { market: "BTC", tf: 86400, bars: 3000 },
 ];
 
@@ -56,7 +57,7 @@ function registryLoad() {
     // neu hinzugekommene Strategien (z. B. Chart-Formationen) aufnehmen – Start bei RESEARCH
     for (const id of Object.keys(L.STRATEGIES)) if (!reg.strategies.some((s) => s.id === id)) {
       const st = L.STRATEGIES[id];
-      reg.strategies.push({ id, name: st.name, version: st.version, source: st.pattern ? "Klassische Formation (Edwards & Magee; Bulkowski) – Regeln: web/js/patterns.js, Doku: docs/PATTERNS.md" : "—", evidence: st.pattern ? "C" : "—", status: "RESEARCH", history: [], deployments: {} });
+      reg.strategies.push({ id, name: st.name, version: st.version, source: st.pattern ? "Klassische Formation (Edwards & Magee; Bulkowski) – Regeln: web/js/patterns.js, Doku: docs/PATTERNS.md" : st.base ? `Version von ${st.base} mit Ziel ≥ 3 R nach Kosten (Bot-Vorgabe)` : id === "momentum" ? "Moskowitz, Ooi & Pedersen, „Time series momentum“, JFE 2012 – intraday adaptiert" : id === "vwap-reversion" ? "Praxisregel (VWAP-Rückkehr), keine begutachtete Quelle" : "—", evidence: st.pattern ? "C" : st.base ? "wie Basis" : id === "momentum" ? "B" : "D", status: "RESEARCH", history: [], deployments: {} });
     }
     return reg;
   }
@@ -97,7 +98,7 @@ async function main() {
     console.log(`\n${job.market} ${D.TF_LABEL[job.tf]}: ${bars.length} Kerzen ${new Date(bars[0].time * 1000).toISOString().slice(0, 10)} → ${new Date(bars[bars.length - 1].time * 1000).toISOString().slice(0, 10)} · fehlend ${val.missing} · ungültig ${val.invalid}`);
     for (const s of reg.strategies) {
       const strat = L.STRATEGIES[s.id]; if (!strat) continue;
-      if (ONLY && !s.id.startsWith(ONLY)) continue;
+      if (ONLY && !ONLY.test(s.id)) continue;
       if (strat.tfs && !strat.tfs.includes(job.tf)) continue;
       const key = `${job.market}|${job.tf}`;
       const dep = s.deployments[key] = s.deployments[key] || { status: "RECONSTRUCTED", history: [] };

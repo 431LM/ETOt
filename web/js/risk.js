@@ -12,6 +12,7 @@
   else root.TOIRisk = api;
 })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
+  const ABS_MAX_RISK_PCT = 3;  // absolute Obergrenze: Verlust am Stop höchstens 3 % des aktuellen Kontostands
   const LIMITS = Object.freeze({
     riskPct: 1,               // Risiko je Trade in % des Kontostands (inkl. Kosten bis Stop)
     maxRiskPct: 2,            // harte Obergrenze, auch wenn ein Konto mehr einstellt
@@ -75,17 +76,33 @@
     const tradesToday = closed.filter((t) => dayOf(t.entryTime ?? t.time) === today).length + open.filter((o) => dayOf(o.fillTime ?? o.time) === today).length;
     if (tradesToday >= L.maxTradesPerDay) reasons.push(`${tradesToday} Trades heute ≥ Limit ${L.maxTradesPerDay}`);
     // 8) Positionsgröße (Risiko inkl. Kosten bis Stop) + Exposure/Hebel
-    const riskPct = Math.min(L.riskPct, L.maxRiskPct);
+    const riskPct = Math.min(L.riskPct, L.maxRiskPct, ABS_MAX_RISK_PCT);
     let units = dist > 0 ? bal * riskPct / 100 * fx / (dist + costPerUnit) : 0;
     const openNotional = open.reduce((x, o) => x + (o.unitsLeft ?? o.units) * o.entry / fx, 0);
     const room = Math.max(0, Math.min(L.maxExposurePct / 100 * bal, L.maxLeverage * bal) - openNotional);
     const maxUnits = room * fx / p.entry, capped = units > maxUnits;
     if (capped) { units = maxUnits; warnings.push("Größe durch Exposure-/Hebellimit reduziert (Risiko sinkt, steigt nie)"); }
     if (!(units > 0)) reasons.push("Kein Spielraum für weiteres Exposure");
-    const notional = units * p.entry / fx;
+    let notional = units * p.entry / fx;
+    // 9) Isolierte Margin (Bots): eingestellter Hebel so klein wie möglich, Liquidation weit jenseits des Stops.
+    //    Der Hebel bestimmt nur die Margin – der Verlust am Stop bleibt riskPct. Höchsthebel wird nie erzwungen.
+    let levSet = null, liqPrice = null, liqDist = null;
+    if (L.isolatedMargin && units > 0) {
+      const share = L.maxMarginShare || 0.5, buf = L.liqBuffer || 2;
+      levSet = Math.max(1, notional / (share * bal));                       // nötig, damit Margin ≤ share × Konto
+      const levLiq = (0.9 * p.entry) / (buf * dist);                         // höchster Hebel, bei dem Liquidation ≥ buf × Stopabstand entfernt ist
+      if (levSet > levLiq) {                                                 // Liquidation zu nah → Position verkleinern
+        const f = Math.max(0, levLiq) / levSet; units *= f; notional *= f; levSet = Math.max(1, notional / (share * bal));
+        warnings.push(`Größe reduziert: Liquidationsabstand muss ≥ ${buf}× Stopabstand sein (Risiko sinkt, steigt nie)`);
+      }
+      if (levSet > L.maxLeverage) { const f = L.maxLeverage / levSet; units *= f; notional *= f; levSet = L.maxLeverage; warnings.push(`Hebel auf ${L.maxLeverage}× begrenzt (Risiko sinkt)`); }
+      levSet = Math.ceil(levSet * 10) / 10;
+      liqDist = 0.9 * p.entry / levSet; liqPrice = p.entry - p.dir * liqDist;
+      if (!(units > 0)) reasons.push("Positionsgröße nach Hebel-/Liquidationsprüfung = 0");
+    }
     const sizing = {
       units, riskPct, riskEur: units * (dist + costPerUnit) / fx, riskWithSlippageEur: units * (dist + spread / 2 + 2 * slip) / fx,
-      costEur: units * costPerUnit / fx, notionalEur: notional, marginEur: notional / L.maxLeverage, leverage: bal > 0 ? (openNotional + notional) / bal : Infinity,
+      costEur: units * costPerUnit / fx, notionalEur: notional, marginEur: notional / (levSet || L.maxLeverage), leverage: bal > 0 ? (openNotional + notional) / bal : Infinity, leverageSet: levSet, liqPrice, liqDist,
       exposurePct: bal > 0 ? (openNotional + notional) / bal * 100 : Infinity, rr, costR, drawdownPct: dd, dayPnlEur: dayPnl,
     };
     return { ok: reasons.length === 0, reasons, warnings, sizing };
@@ -100,5 +117,5 @@
     }
     return { notionalEur: notional, openRiskEur: risk, byMarket };
   }
-  return { LIMITS, evaluate, portfolio };
+  return { LIMITS, ABS_MAX_RISK_PCT, evaluate, portfolio };
 });

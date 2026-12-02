@@ -31,7 +31,7 @@
     threshold: 60, minEdge: 20, strongScore: 80, strongMinRoomR: 1.5, strongNeedHtf: true,
     tp1R: 1, tp2R: 2, tp3R: 3, tp4R: 4, projBars: 30, volValidPct: 90,
     useHtf: true, useVola: true, goldHours: true, usePatterns: false, trigRetest: false, projLive: true, patternNames: false,
-    twelveKey: "", notify: false, refs: {}, memMode: "server", sub: "rsi", panel: true, killSwitch: false, limits: {}, mmDraw: false,
+    twelveKey: "", notify: false, refs: {}, memMode: "server", sub: "rsi", panel: true, killSwitch: false, limits: {}, mmDraw: false, area: "GOLD",
     ind: { ema9: true, ema20: true, ema50: true, ema200: true, vwap: true, vol: true, struct: true, zones: true, patterns: true, proj: true, levels: true, signals: true, trend: true },
     watch: ["GOLD", "XAUT", "BTC", "ETH"], radarTfs: [900, 3600, 14400, 86400], rCat: "alle", rSort: "beste", rMkt: "", rTf: "",
   };
@@ -360,7 +360,7 @@
   function formingBar() { const b = bars[bars.length - 1]; return b && !isClosed(b) && inView(b) ? b : null; }
 
   async function loadChart() {
-    const token = ++loadToken; clearInterval(pollTimer); livePending = null;
+    const token = ++loadToken; clearInterval(pollTimer); livePending = null; $("sPx").textContent = "—";
     const src = srcFor(S.market);
     acct = paperStore.load(); firstPaperRender = true; loadServer(false);
     renderNote();
@@ -859,6 +859,7 @@
     $("dataDot").className = "dot " + (ds.marketClosed ? "closed" : DS_DOT[ds.status]);
     const st = src.id === "binance" ? (conn.state === "open" ? "Stream" : conn.state === "reconnecting" || conn.state === "connecting" ? "verbinde" : "REST") : src.id === "twelve" ? "REST 2 min" : "SIM";
     $("dataTxt").textContent = override || `${ds.status}${ds.marketClosed ? " · Markt zu" : ""}${ds.ageS !== null && ds.status !== "LIVE" ? " · " + ago(ds.ageS) : ""} · ${st}`;
+    $("sideSt").innerHTML = `<span class="dot ${ds.status === "LIVE" ? "on" : ds.status === "OFFLINE" || ds.status === "INVALID" ? "bad" : ""}"></span><span>${esc(ds.status)} · ${esc(M().symbol)}</span>`;
     $("dataPill").title = ds.reasons.join(" · ") || "Daten aktuell";
   }
 
@@ -943,6 +944,14 @@
   const radarEntries = () => [...radar.items.values()].flatMap((i) => [i.entry].concat(i.extra || [])).filter(Boolean);
   const govSort = (a, b) => (b.tradable - a.tradable) || a.govRank - b.govRank || (b.score || 0) - (a.score || 0);
   const CATS = [["alle", "Alle"], ["signale", "Aktive Signale"], ["long", "Long"], ["short", "Short"], ["momentum", "Momentum"], ["breakout", "Breakout/Retest"], ["pullback", "Pullback"], ["trendwechsel", "Trendwechsel"], ["wait", "WAIT"]];
+  /** Bot-Zuordnung: Server-Bot mit gleichem Markt und Timeframe (Strategie-Familie) */
+  function botFor(e) {
+    const o = BOTS && BOTS.overview; if (!o) return "";
+    const fam = (id) => String(id || "").replace(/-3r$/, "");
+    const b = o.bots.filter((x) => x.market === e.market && x.tf === e.tf);
+    if (!b.length) return "";
+    return "<br>" + b.map((x) => `<span class="mu" style="font-size:11px">Bot: ${esc(x.name)}${fam(x.strategy) === fam(e.strategyId) ? "" : " (" + esc(fam(x.strategy)) + ")"} · ${x.robot} · ${x.trades} Tr</span>`).join("<br>");
+  }
   function radarRow(e, compact) {
     const tr = (x) => (x === 1 ? '<span class="ok">↑</span>' : x === -1 ? '<span class="no">↓</span>' : "–");
     const age = e.updated ? ago((Date.now() - e.updated) / 1000) : "—";
@@ -950,13 +959,13 @@
     const sc = Number.isFinite(e.score) ? Math.round(e.score) : "—";
     if (compact) return `<tr class="click" data-k="${e.key}"><td class="l"><b>${esc(e.marketName)}</b></td><td class="l">${e.tfLabel}</td><td class="l">${gtag}</td><td class="l">${gradeTag(e.grade)}</td><td>${sc}</td><td>${px(e.entry)}</td><td class="opt no">${px(e.sl)}</td><td class="opt">${Number.isFinite(e.roomR) ? e.roomR.toFixed(1) + " R" : "frei"}</td></tr>`;
     return `<tr class="click" data-k="${e.key}"><td class="l"><b>${esc(e.marketName)}</b> <span class="mu">${esc(e.symbol)}</span></td><td class="l">${e.tfLabel}</td><td class="l">${gtag}${e.tpHit ? ` <span class="ok">TP${e.tpHit}</span>` : ""}${e.blocks && e.blocks.length ? `<br><span class="mu" style="font-size:11px">${esc(/nicht validiert/.test(e.blocks[0]) ? "nicht validiert" : e.blocks[0].slice(0, 28))}</span>` : ""}</td>` +
-      `<td class="l">${esc(e.strategyName || "")}<br><span class="lc lc-${e.strategyStatus}">${e.strategyStatus || ""}</span> <span class="mu">${e.dataStatus || ""}</span></td><td class="l">${gradeTag(e.grade)}</td>` +
+      `<td class="l">${esc(e.strategyName || "")}<br><span class="lc lc-${e.strategyStatus}">${e.strategyStatus || ""}</span> <span class="mu">${e.dataStatus || ""}</span>${botFor(e)}</td><td class="l">${gradeTag(e.grade)}</td>` +
       `<td><b>${sc}</b> <span class="mu">${Number.isFinite(e.scoreOpp) ? "/" + Math.round(e.scoreOpp) : ""}</span></td><td>${px(e.price)}</td><td>${px(e.entryLo)}–${px(e.entryHi)}</td><td class="no">${px(e.sl)}</td><td class="opt">${px(e.tp1)} · ${px(e.tp2)}<br><span class="mu">${px(e.tp3)} · ${px(e.tp4)}</span></td>` +
       `<td>${pct(e.riskPct, 2).replace("+", "")}</td><td class="opt">${Number.isFinite(e.roomR) ? e.roomR.toFixed(1) + " R" : "frei"}</td><td class="l opt">Str ${tr(e.trend.struct)} · HTF ${e.trend.htf === null ? "n. v." : tr(e.trend.htf)}</td>` +
       `<td class="l opt">${esc(e.setup.join(", "))}<br><span class="mu">${esc(e.status === "NEU" || e.status === "AKTIV" || e.status === "SETUP" ? e.trigger : e.why)}</span></td><td class="opt mu">${age}</td></tr>`;
   }
   function renderRadar() {
-    const all = radarEntries();
+    const all = radarEntries().filter((e) => areaOf(e.market) === S.area);
     const filtered = RD.filterEntries(all, S.rCat === "signale" ? "alle" : S.rCat, { market: S.rMkt || null, tf: S.rTf ? +S.rTf : null }).filter((e) => S.rCat !== "signale" || ["TRIGGERED", "ACTIVE"].includes(e.observedStatus));
     const list = S.rSort === "beste" ? filtered.slice().sort(govSort) : RD.rankEntries(filtered, S.rSort);
     $("rBody").innerHTML = list.length ? list.map((e) => radarRow(e)).join("") : `<tr><td class="l" colspan="15">${radar.busy ? "Radar lädt …" : "Keine Einträge in dieser Kategorie."}</td></tr>`;
@@ -977,7 +986,7 @@
   // ═══════════════ Übersicht ═══════════════
   function renderDash() {
     if (curView !== "dash") return;
-    const all = radarEntries(), ranked = all.slice().sort(govSort), dec = RD.decision(all);
+    const all = radarEntries().filter((e) => areaOf(e.market) === S.area), ranked = all.slice().sort(govSort), dec = RD.decision(all);
     const top = dec.trade ? dec.best : null;
     if (!dec.trade && all.length) {
       const obs = all.filter((e) => !e.tradable && e.observedStatus && e.observedStatus !== "WAIT").sort((a, b) => a.statusRank - b.statusRank || b.score - a.score)[0];
@@ -1303,13 +1312,29 @@
     document.querySelectorAll(".view").forEach((el) => el.classList.toggle("on", el.id === "v-" + v));
     document.querySelectorAll("#nav button").forEach((b) => (b.dataset.view === v ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
     if (v === "dash") renderDash(); if (v === "radar") renderRadar(); if (v === "konto") renderPaper(); if (v === "stats") renderStats(); if (v === "data") renderData();
-    if (v === "strat") renderStrat(); if (v === "risk") renderRisk(); if (v === "pat" && MMUI) loadResearch().then(() => MMUI.renderLibrary());
+    if (v === "strat") renderStrat(); if (v === "risk") renderRisk(); if (v === "bots" && BOTS) BOTS.render();
+    if (innerWidth <= 1000) navOpen(false); if (v === "pat" && MMUI) loadResearch().then(() => MMUI.renderLibrary());
     if (v === "chart" && lastRun) { renderSide(); requestAnimationFrame(() => requestAnimationFrame(() => { applyFit(); overlay.update(); })); }
     if (location.hash !== "#" + v) history.replaceState(null, "", "#" + v);
   }
-  document.querySelectorAll("#nav button").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
+  document.querySelectorAll("#nav button[data-view]").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
+  /** Handelsbereiche klar getrennt: GOLD (PAXG, XAUT – getrennte Instrumente) und BITCOIN (BTC; ETH als weiteres Krypto-Instrument) */
+  const areaOf = (mid) => (mid === "GOLD" || mid === "XAUT" ? "GOLD" : "BTC");
+  function setArea(a, quiet) {
+    S.area = a === "BTC" ? "BTC" : "GOLD"; save();
+    $("areaSw").dataset.area = S.area;
+    document.documentElement.dataset.area = S.area;
+    if (areaOf(S.market) !== S.area) { S.market = S.area === "GOLD" ? "GOLD" : "BTC"; save(); renderMarkets(); renderQuote(); setupStream(); loadChart(); } else renderMarkets();
+    if (!quiet) { if (curView === "radar") renderRadar(); if (curView === "dash") renderDash(); if (BOTS) BOTS.render(); toast(S.area === "GOLD" ? "Bereich GOLD" : "Bereich BITCOIN"); }
+  }
+  $("areaSw").addEventListener("click", (e) => { const b = e.target.closest("[data-area]"); if (b && b.dataset.area !== S.area) setArea(b.dataset.area); });
+  const navOpen = (on) => { document.body.classList.toggle("navOpen", on); $("navScrim").hidden = !on || innerWidth > 1000; };
+  $("btnMenu").addEventListener("click", () => navOpen(true));
+  $("navClose").addEventListener("click", () => navOpen(false));
+  $("navScrim").addEventListener("click", () => navOpen(false));
+  document.querySelector('#nav [data-mmopen]').addEventListener("click", () => { navOpen(false); if (MMUI) MMUI.open(); });
   function renderMarkets() {
-    $("mkts").innerHTML = Object.values(MARKETS).filter((m) => S.watch.includes(m.id) || m.id === S.market).map((m) => `<button class="mkt" data-m="${m.id}" aria-pressed="${m.id === S.market}" title="${esc(m.note)}">${esc(m.name)}</button>`).join("");
+    $("mkts").innerHTML = Object.values(MARKETS).filter((m) => (S.watch.includes(m.id) || m.id === S.market) && areaOf(m.id) === S.area).map((m) => `<button class="mkt" data-m="${m.id}" aria-pressed="${m.id === S.market}" title="${esc(m.note)}">${esc(m.name)}</button>`).join("");
   }
   $("mkts").addEventListener("click", (e) => {
     const b = e.target.closest("[data-m]"); if (!b || b.dataset.m === S.market) return;
@@ -1375,18 +1400,29 @@
     get radar() { return radarEntries(); }, get conn() { return conn; }, get valid() { return valid; }, get settings() { return S; },
     simTick(dp) { const l = bars[bars.length - 1]; if (!l) return; const c = l.close + dp; onLiveBar({ time: l.time, open: l.open, high: Math.max(l.high, c), low: Math.min(l.low, c), close: c, volume: l.volume + 1 }, false); },
     go, reload: loadChart, radarScan, get research() { return RESEARCH; }, get riskLog() { return riskLog; },
-    get megamind() { return MMUI; }, liveAnalysis, get drawings() { return overlay.dw; }, showPatternDialog, focusPattern,
+    get megamind() { return MMUI; }, get bots() { return BOTS; }, setArea, liveAnalysis, get drawings() { return overlay.dw; }, showPatternDialog, focusPattern,
     /** Bildschirmposition eines Kerzenindex/Preises (für Klick-Tests) */
     screenPoint(i, price) { const r = $("chartMain").getBoundingClientRect(), x = chart.timeScale().logicalToCoordinate(i), y = candles.priceToCoordinate(price); return x === null || y === null ? null : { x: r.left + x, y: r.top + y }; },
   };
-  let MMUI = null;
+  let MMUI = null, BOTS = null;
   try {
     MMUI = window.TOIMegamindUI.init({ D, TOI, PAT, MM, Learn, Risk, Lab, TF_LABEL, go, toast, esc, fmtT, eur, px, ago, nowS,
       research: () => RESEARCH, killSwitch: () => !!S.killSwitch, eurusd: () => EURUSD, costFor: (mk) => { const c = costFor(mk); return { spread: c.spread || 0, slippage: c.slippage || 0, commissionPct: c.commissionPct || 0, slipPct: c.commissionPct ? 0.02 : 0 }; },
-      liveAnalysis, setDraw, analysisState: () => analysis, focusPattern, findPatternInChart, agentChanged: () => { if (S.mmDraw && curView === "chart") liveAnalysis(false); } });
+      liveAnalysis, setDraw, analysisState: () => analysis, focusPattern, findPatternInChart, agentChanged: () => { if (S.mmDraw && curView === "chart") liveAnalysis(false); },
+      server: () => (BOTS ? BOTS.aggregate() : null), go2: (v) => go(v),
+      chartSummary: () => {
+        if (!lastRun || !lastClosedArr) return null;
+        const r = lastRun.rows[lastRun.rows.length - 1], reg = Lab.regimes(lastClosedArr.slice(-400))[Math.min(399, lastClosedArr.length - 1)];
+        return { title: `${M().name} ${TF_LABEL[S.tf]}`, trend: `Struktur ${r.structState === 1 ? "steigend (HH/HL)" : r.structState === -1 ? "fallend (LH/LL)" : "neutral"} · HTF ${r.htfActive ? (r.htfDir === 1 ? "steigend" : r.htfDir === -1 ? "fallend" : "neutral") : "n. v."} · ${r.grade}`, regime: (reg && reg.labels ? reg.labels.join(" + ") : "—") };
+      } });
   } catch (e) { logErr("MEGAMIND", e); }
+  try {
+    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, area: () => S.area, serverChanged: () => { if (MMUI) MMUI.renderFab(); if (curView === "radar") renderRadar(); } });
+  } catch (e) { logErr("Bots", e); }
+  $("areaSw").dataset.area = S.area || "GOLD"; document.documentElement.dataset.area = S.area || "GOLD";
+  if (areaOf(S.market) !== S.area) { S.area = areaOf(S.market); $("areaSw").dataset.area = S.area; }
   renderMarkets(); renderTfSeg(); renderInd(); fillRadarFilters(); updNotify();
-  const h = (location.hash || "").slice(1); go(["dash", "radar", "chart", "konto", "stats", "data", "strat", "risk", "pat"].includes(h) ? h : curView);
+  const h = (location.hash || "").slice(1); go(["dash", "radar", "chart", "konto", "stats", "data", "strat", "risk", "pat", "bots"].includes(h) ? h : curView);
   loadEurUsd(); refreshTickers(); loadResearch().then(() => { loadChart().then(() => radarScan()); if (curView === "strat") renderStrat(); });
   setInterval(tick1s, 1000);
   setInterval(radarScan, 60000);

@@ -1,0 +1,60 @@
+# TOI 4.0 – Bots (gewinnorientiert, nur Paper)
+
+## Prinzip „maximal gewinnorientiert“
+
+Gewinnorientiert heißt hier: **Kapital und Trades nur dort, wo nach Kosten ein positiver Erwartungswert belegt ist.** Strategien ohne Beleg handeln nicht, die Begründung steht im Bot. Belegt bedeutet:
+* entweder ein Einsatz mit Registry-Status PAPER_TEST/PROVISIONAL (Gate bestanden),
+* oder OOS ≥ 30 Trades, Erwartungswert > 0 **bei doppelten Kosten** und Bootstrap-P(E ≤ 0) < 0,5 (Modus `EVIDENCE`, `web/js/megamind.js`).
+
+Keine Gewinnzusage. Freigaben bleiben am vorab festgelegten Gate.
+
+## Regeln je Trade (Risk Engine, `web/js/risk.js`)
+
+| Regel | Wert |
+|---|---|
+| Verlust am SL | 1 % Standard, 2 % optional, absolute Obergrenze 3 % des aktuellen Bot-Kontos |
+| Beispiel 1.000 € | 1 % → 10 € SL / 30 € TP · 2 % → 20 € / 60 € · 3 % → 30 € / 90 € |
+| Ziel | ≥ 3 R **nach** geschätzten Kosten (Spread, 2× Slippage, Kommission). Ohne realistisches 3-R-Ziel kein Trade. |
+| Hebel | BTC ≤ 2×, Gold ≤ 100× – dynamisch so klein wie möglich (Margin ≤ 50 % des Kontos); nie erzwungen |
+| Liquidation | isolierte Margin: Liquidationsabstand ≥ 2× Stopabstand, sonst wird die Position verkleinert (Risiko sinkt) |
+| Kosten | ≤ 0,25 R, Spread ≤ 0,05 % |
+| Weitere | Tagesverlust 3 %, Drawdown 15 %, Cooldown 30 min, 3 Verluste in Folge → Tagespause, Kill-Switch, Datenstatus LIVE/DELAYED |
+
+Der Hebel bestimmt nur die Margin. Der Verlust am SL bleibt bei 1–3 %. Gold 15m mit 1 % Risiko ergibt etwa 5× Hebel.
+
+## Neue Strategieversionen mit 3-R-Ziel (Lab-Lauf 2026-12-02, nach Kosten)
+
+| Strategie | Markt/TF | OOS Trades | OOS E[R] | ×2 Kosten | Ergebnis |
+|---|---|---|---|---|---|
+| Turtle/Donchian · 3R | Gold 4h | 109 | **+0,41** | +0,40 | **Gate bestanden → PAPER_TEST** |
+| TOI-Core · 3R | Gold 4h | 105 | **+0,29** | +0,28 | **Gate bestanden → PAPER_TEST** |
+| TOI-Core · 3R | Gold 5m | 93 | +0,25 | +0,19 | Gate verfehlt (WF 2/5, DSR 0,66) – positive Evidenz, Exploration |
+| Momentum · 3R | Gold 4h | 165 | +0,19 | +0,18 | Gate verfehlt (PBO 0,87) – positive Evidenz |
+| VWAP-Reversion · 3R | Gold 15m | 126 | +0,11 | +0,03 | Gate verfehlt |
+| Turtle Soup · 3R | Gold 4h | 94 | 0,00 | −0,04 | keine positive Evidenz |
+| alle | BTC 1h/4h/1D | – | −0,1 bis −5,7 | – | klar negativ (eToro 1 % je Seite) |
+
+## Zuordnung der 10 Bots (`server/bots.json`, konfigurierbar)
+
+| Bot | Instrument | TF | Strategie | Status beim Start |
+|---|---|---|---|---|
+| Gold Trend Scalper | PAXG/USDT | 5m (Chart 1m) | TOI-Core · 3R | handelt (positive Evidenz) |
+| Gold Breakout | PAXG/USDT | 4h | Turtle/Donchian · 3R | handelt (validiert) |
+| Gold Liquidity Sweep | PAXG/USDT | 4h | Turtle Soup · 3R | wartet: keine positive Evidenz |
+| Gold Momentum | PAXG/USDT | 4h | Momentum · 3R | handelt (positive Evidenz) |
+| BTC Trend Scalper | BTC/USDT | 1h | TOI-Core · 3R | wartet: klar negativ nach Kosten |
+| BTC Breakout | BTC/USDT | 4h | Turtle/Donchian · 3R | wartet: klar negativ |
+| BTC Liquidity Sweep | BTC/USDT | 1h | Turtle Soup · 3R | wartet: klar negativ |
+| BTC VWAP Reversion | BTC/USDT | 1h | VWAP-Reversion · 3R | wartet: klar negativ |
+| BTC Momentum | BTC/USDT | 4h | Momentum · 3R | wartet: klar negativ |
+| Strategy Research Bot | – | – | validiert täglich alle Bot-Strategien auf frischen Daten | handelt nicht |
+
+**Empfehlung:**
+* Den validierten Einsatz **TOI-Core · 3R Gold 4h** einem eigenen Bot geben.
+* Ein BTC-Slot, der wegen der Gebühren nicht handeln kann, ließe sich dafür umwidmen. Das ist eine Zeile in `server/bots.json`.
+
+## Lernen
+
+Wie MEGAMIND (`docs/MEGAMIND.md`): Nach jedem Trade laufen +/- Analyse, Lernfenster, Hypothesen (IS/OOS, Mehrfachtest-Korrektur) und nur einschränkende Filter.
+* **Strategieänderungen** entstehen als neue Version (z. B. `-3r`), werden im Lab validiert und dann dem Bot zugewiesen. Die Historie bleibt in der Bot-Datei erhalten.
+* **Quote Gewinner:Verlierer** wird angezeigt. Das Forschungsziel 10:1 ist **kein** Optimierungsziel: Bei 3-R-Zielen ist es unrealistisch, und darauf zu optimieren erzeugt Überanpassung.

@@ -186,6 +186,52 @@
     };
   }
 
+  // 7) Momentum (Zeitreihen-Momentum, angelehnt an Moskowitz/Ooi/Pedersen 2012, intraday adaptiert – Regeln eigene Übersetzung)
+  STRATEGIES["momentum"] = {
+    id: "momentum", version: "1.0", name: "Momentum (ROC + 20er-Hoch/Tief + EMA50)",
+    defaults: { roc: 10, brk: 20, stopAtr: 2 }, grid: { roc: [10, 20], brk: [20, 40], stopAtr: [1.5, 2.5] },
+    prepare(bars, p) {
+      const c = bars.map((b) => b.close);
+      return { bars, c, e50: I.ema(c, 50), e20: I.ema(c, 20), atr: I.atr(bars, 14), hi: rollMax(c, p.brk), lo: rollMin(c, p.brk), p };
+    },
+    decide(st, i, pos) {
+      const p = st.p; if (i < Math.max(p.roc, p.brk) + 1) return null;
+      const c = st.c[i], roc = c - st.c[i - p.roc];
+      if (pos) { if (pos.dir === 1 && c < st.e20[i]) return { side: "exit", reason: "Schluss unter EMA20" }; if (pos.dir === -1 && c > st.e20[i]) return { side: "exit", reason: "Schluss über EMA20" }; return null; }
+      if (c >= st.hi[i - 1] && roc > 0 && c > st.e50[i]) return { side: "entry", dir: 1, stop: c - p.stopAtr * st.atr[i], targets: [], maxBars: 0, tag: "Momentum" };
+      if (c <= st.lo[i - 1] && roc < 0 && c < st.e50[i]) return { side: "entry", dir: -1, stop: c + p.stopAtr * st.atr[i], targets: [], maxBars: 0, tag: "Momentum" };
+      return null;
+    },
+  };
+  // 8) VWAP-Reversion: Rückkehr zum Tages-VWAP nach Überdehnung (Praxisregel, Evidenzklasse D)
+  STRATEGIES["vwap-reversion"] = {
+    id: "vwap-reversion", version: "1.0", name: "VWAP-Reversion (Überdehnung + RSI)",
+    defaults: { k: 2, rsiLo: 30, stopAtr: 1 }, grid: { k: [1.5, 2, 2.5], rsiLo: [25, 30] },
+    prepare(bars, p) { const c = bars.map((b) => b.close); return { bars, c, vw: I.vwapDaily(bars), atr: I.atr(bars, 14), rsi: I.rsi(c, 14), p }; },
+    decide(st, i, pos) {
+      const p = st.p, c = st.c[i], v = st.vw[i], a = st.atr[i]; if (i < 20 || na(v) || na(a)) return null;
+      if (pos) { if ((pos.dir === 1 && c >= v) || (pos.dir === -1 && c <= v)) return { side: "exit", reason: "VWAP erreicht" }; return null; }
+      if (c < v - p.k * a && st.rsi[i] < p.rsiLo) return { side: "entry", dir: 1, stop: st.bars[i].low - p.stopAtr * a, targets: [], maxBars: 30, tag: "VWAP-Reversion" };
+      if (c > v + p.k * a && st.rsi[i] > 100 - p.rsiLo) return { side: "entry", dir: -1, stop: st.bars[i].high + p.stopAtr * a, targets: [], maxBars: 30, tag: "VWAP-Reversion" };
+      return null;
+    },
+  };
+  // 9) 3R-Versionen (Vorgabe Bots: Ziel ≥ 3 R NACH geschätzten Kosten). Eigene Strategieversionen – eigene Lab-Validierung.
+  //    Gewinnziel = Kursweg, der nach Kosten 3 R ergibt: Weg = 3·(Stopabstand + Kosten) + Kosten. Ausstiegsregeln der Basis bleiben aktiv.
+  function with3R(base) {
+    return {
+      id: base.id + "-3r", version: base.version + "-3R", name: base.name + " · 3R", base: base.id, defaults: base.defaults, grid: base.grid, tfs: base.tfs,
+      prepare(bars, p, ctx) { return { st: base.prepare(bars, p, ctx), bars, cost: (ctx && ctx.cost) || {} }; },
+      decide(w, i, pos) {
+        const o = base.decide(w.st, i, pos); if (!o || o.side !== "entry") return o;
+        const c = w.bars[i].close, dist = Math.abs(c - o.stop); if (!(dist > 0)) return null;
+        const k = w.cost, cpu = (k.spread || 0) + 2 * (k.slippage || 0) + 2 * ((k.commissionPct || 0) + (k.slipPct || 0)) / 100 * c;
+        return Object.assign({}, o, { targets: [{ r: (3 * (dist + cpu) + cpu) / dist, frac: 1 }], tag: (o.tag || "") + " · 3R" });
+      },
+    };
+  }
+  for (const id of ["toi-core", "turtle-donchian", "rsi2-connors", "turtle-soup", "momentum", "vwap-reversion"]) STRATEGIES[id + "-3r"] = with3R(STRATEGIES[id]);
+
   // ───────────── Backtester ─────────────
   /**
    * @param cost { spread, slippage, commissionPct } in Preiseinheiten je Einheit; Kosten werden in R umgerechnet
@@ -193,7 +239,7 @@
   function backtest(strategy, bars, params, ctx, cost) {
     const p = Object.assign({}, strategy.defaults, params || {});
     cost = Object.assign({ spread: 0, slippage: 0, commissionPct: 0, slipPct: 0, mult: 1 }, cost || {});
-    const st = strategy.prepare(bars, p, ctx || {});
+    const st = strategy.prepare(bars, p, Object.assign({}, ctx || {}, { cost }));
     const trades = []; let pos = null, pending = null, inPos = 0;
     const sideCost = (price) => cost.mult * (cost.spread / 2 + cost.slippage + (cost.commissionPct + cost.slipPct) / 100 * price);
     for (let i = 0; i < bars.length; i++) {

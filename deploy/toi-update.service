@@ -1,0 +1,6 @@
+[Unit]
+Description=TOI Auto-Update aus GitHub (nur bei neuen Commits)
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'cd /opt/toi && git fetch --depth 50 origin claude/toi-pine-script-indicator-my1f1t && if [ "$(git rev-parse HEAD)" != "$(git rev-parse FETCH_HEAD)" ]; then git reset --hard FETCH_HEAD && cp deploy/toi-worker.service /etc/systemd/system/ && systemctl daemon-reload && systemctl restart toi-worker; fi'

@@ -1,0 +1,117 @@
+/*
+ * bots-ui.js – Bot-Verwaltung in der bestehenden TOI-Seite: liest die API des TOI-Servers (server/worker.js),
+ * zeigt bis zu 10 Bots (je eigenes 1.000-€-Paper-Konto) getrennt nach GOLD / BITCOIN und steuert sie mit dem Token.
+ * Server-Adresse und Token liegen NUR im Browser (localStorage) – nie im Repository.
+ */
+(function (root) {
+  "use strict";
+  const KEY = "toi.server.v1";
+  let A = null, cfg = { url: "", token: "" }, ov = null, err = null, timer = null, sel = null, detail = null;
+  const $ = (id) => document.getElementById(id);
+  const sg = (x, d = 2) => (Number.isFinite(x) ? (x > 0 ? "+" : "") + x.toFixed(d).replace(".", ",") : "—");
+  const f2 = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d).replace(".", ",") : "—");
+  const tm = (t) => (t ? new Date(t * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
+  const RANK = ["DATA ERROR", "PAPER TRADE ACTIVE", "MONITORING", "SETUP", "LEARNING", "PATTERN DETECTED", "ANALYZING", "SCANNING", "RISK BLOCKED", "IDLE"];
+
+  function load() { try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { /* leer */ } }
+  function store() { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { A.toast("Speichern im Browser nicht möglich"); } }
+  const base = () => cfg.url.replace(/\/+$/, "");
+  async function api(path, opt) {
+    const r = await fetch(base() + path, Object.assign({ cache: "no-store" }, opt || {}));
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+    return j;
+  }
+  async function refresh() {
+    if (!cfg.url) { ov = null; render(); return; }
+    try { ov = await api("/api/overview"); err = null; } catch (e) { err = String(e.message || e); }
+    render(); if (sel && !$("botDetail").hidden) openDetail(sel, true);
+    A.serverChanged && A.serverChanged();
+  }
+  async function control(body) {
+    if (!cfg.token) { A.toast("Steuer-Token fehlt (Server-Verbindung)"); return; }
+    try { await api("/api/control", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + cfg.token }, body: JSON.stringify(body) }); A.toast("Server: " + body.cmd + " ausgeführt"); refresh(); }
+    catch (e) { A.toast("Server lehnt ab: " + e.message); }
+  }
+
+  /** Zusammengefasster Roboter-Zustand aller Bots (für MEGAMIND). */
+  function aggregate() {
+    if (!ov || err) return null;
+    const st = ov.bots.map((b) => (b.mode === "STOPPED" ? "IDLE" : b.robot)); st.sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b));
+    return { state: st[0] || "IDLE", bots: ov.bots, open: ov.bots.filter((b) => b.pos).length, killSwitch: ov.killSwitch, ageS: ov.lastCycle ? Math.floor(Date.now() / 1000) - ov.lastCycle : null };
+  }
+
+  function spark(curve, up) {
+    const c = (curve || []).filter((x) => x.t);
+    if (c.length < 2) return '<div class="mu" style="font-size:11px;height:40px;display:grid;place-items:center">Kontoverlauf erscheint ab dem ersten Trade</div>';
+    const vs = c.map((x) => x.v), lo = Math.min(...vs), hi = Math.max(...vs), W = 300, H = 40;
+    const pts = c.map((x, k) => `${(k / (c.length - 1) * W).toFixed(1)},${(H - 3 - (x.v - lo) / Math.max(1e-9, hi - lo) * (H - 6)).toFixed(1)}`).join(" ");
+    return `<svg class="bspark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${up ? "var(--buy)" : "var(--sell)"}" stroke-width="2"/></svg>`;
+  }
+  function card(b) {
+    const w = b.w || {}, ratio = b.losses ? b.wins / b.losses : b.wins ? Infinity : NaN, robot = b.mode === "PAUSED" ? "PAUSED" : b.mode === "STOPPED" ? "IDLE" : b.robot;
+    const pos = b.pos ? `<div class="bpos"><b class="${b.pos.dir === 1 ? "ok" : "no"}">${b.pos.dir === 1 ? "LONG" : "SHORT"}</b> #${b.pos.seq} · Entry ${A.px(b.pos.entry)} · SL ${A.px(b.pos.sl)} · TP ${b.pos.targets.map((t) => A.px(t)).join(" / ") || "Regel"} · <span class="${b.pos.unrealR >= 0 ? "ok" : "no"}">${sg(b.pos.unrealR)} R</span></div>` : "";
+    return `<div class="botCard ${b.market === "BTC" ? "btc" : ""}" data-bot="${b.id}"><div class="hd"><b>${A.esc(b.name)}</b><span class="bt bt-${robot.replace(/ /g, "_")}">${robot}</span></div>
+      <div class="mu" style="font-size:11.5px">${A.esc(b.instrument)} · ${A.TF_LABEL[b.tf]} · ${A.esc(b.strategyName || b.strategy)} v${A.esc(b.version || "")} · Risiko ${f2(b.riskPct, 1)} %</div>
+      ${spark(b.curve, b.pnl >= 0)}
+      <div class="bkv"><div><span>Konto</span><b>${A.eur(b.balance)}</b></div><div><span>G/V</span><b class="${b.pnl >= 0 ? "ok" : "no"}">${sg(b.pnlPct, 1)} %</b></div><div><span>Trades G:V</span><b>${b.wins}:${b.losses}</b></div><div><span>Ø R</span><b>${sg(w.mean)}</b></div></div>
+      ${pos}<div class="why">${b.evidenceState === "EXCLUDED" ? "⛔ " + A.esc(b.evidenceReason || "") : A.esc((b.decision && b.decision.reasons[0]) || (b.evidenceState ? "Strategie " + b.evidenceState : "—"))}</div>
+      <div class="bctl" onclick="event.stopPropagation()"><button class="btn" data-c="${b.mode === "RUNNING" ? "PAUSE" : b.mode === "PAUSED" ? "RESUME" : "START"}">${b.mode === "RUNNING" ? "❚❚ Pause" : "▶ Start"}</button><button class="btn" data-c="STOP">■ Stop</button>
+        <select data-risk aria-label="Risiko je Trade">${[1, 2, 3].map((r) => `<option value="${r}"${Math.round(b.riskPct) === r ? " selected" : ""}>Risiko ${r} % · SL ${Math.round(b.balance * r / 100)} € · TP ≥ ${Math.round(3 * b.balance * r / 100)} €</option>`).join("")}</select></div>
+      <div class="mu" style="font-size:10.5px">Quote Gewinner:Verlierer ${Number.isFinite(ratio) ? (ratio === Infinity ? "∞" : f2(ratio, 1)) + " : 1" : "—"} (Forschungsziel 10 : 1 – nur Anzeige, kein Optimierungsziel) · PF ${w.pf === Infinity ? "∞" : f2(w.pf)} · Max DD ${f2(b.ddPct, 1)} %</div></div>`;
+  }
+  function render() {
+    const host = $("botGrid"); if (!host) return;
+    const area = A.area();
+    $("botsTitle").textContent = area === "BTC" ? "Bitcoin-Bots" : "Gold-Bots";
+    if (!cfg.url) { $("botsSub").textContent = "Server nicht verbunden"; $("botsSetup").hidden = false; setupCard(); host.innerHTML = ""; $("botsTotals").innerHTML = ""; badge(); return; }
+    $("botsSetup").hidden = !!ov && !err;
+    if (err) { $("botsSub").innerHTML = `<span class="no">Server nicht erreichbar: ${A.esc(err)}</span> · ${A.esc(base())}`; setupCard(); }
+    if (!ov) { host.innerHTML = '<div class="hint">Lade …</div>'; return; }
+    const age = ov.lastCycle ? Math.floor(Date.now() / 1000) - ov.lastCycle : null;
+    if (!err) $("botsSub").innerHTML = `Server ${A.esc(ov.version)} · letzter Zyklus vor ${A.ago(age)} · EUR/USD ${f2(ov.eurusd, 4)}${ov.killSwitch ? ' · <b class="no">KILL-SWITCH AKTIV</b>' : ""} · nur Paper`;
+    const mine = ov.bots.filter((b) => b.market === area);
+    const tot = mine.reduce((a, b) => ({ bal: a.bal + b.balance, start: a.start + b.start, open: a.open + (b.pos ? 1 : 0), tr: a.tr + b.trades }), { bal: 0, start: 0, open: 0, tr: 0 });
+    $("botsTotals").innerHTML = `<div class="tile"><div class="k">Konten (${mine.length})</div><div class="v">${A.eur(tot.bal)}</div></div><div class="tile"><div class="k">G/V</div><div class="v ${tot.bal >= tot.start ? "ok" : "no"}">${A.eur(tot.bal - tot.start, true)}</div></div><div class="tile"><div class="k">Trades</div><div class="v">${tot.tr}</div></div><div class="tile"><div class="k">offen</div><div class="v">${tot.open}</div></div>`;
+    $("botsKill").textContent = ov.killSwitch ? "Kill-Switch lösen" : "Kill-Switch";
+    const R = ov.research;
+    host.innerHTML = mine.map(card).join("") + `<div class="botCard" style="cursor:default"><div class="hd"><b>Strategy Research Bot</b><span class="bt">LAB</span></div><div class="mu" style="font-size:11.5px">validiert täglich die Bot-Strategien neu auf frischen Daten · handelt nicht</div>` +
+      (R ? `<table class="mmT"><tr><th>Strategie</th><th>TF</th><th>OOS n</th><th>E[R]</th><th>×2 Kosten</th><th>Gate</th></tr>${R.results.filter((r) => r.market === area).map((r) => `<tr><td>${A.esc(r.strategy)}</td><td>${A.TF_LABEL[r.tf]}</td><td>${r.n ?? "—"}</td><td class="${r.expR > 0 ? "ok" : "no"}">${sg(r.expR, 3)}</td><td>${sg(r.x2, 3)}</td><td>${r.gatePassed ? '<span class="ok">✓</span>' : '<span class="no">✗</span>'}</td></tr>`).join("")}</table><div class="mu" style="font-size:11px">Lauf ${A.esc(R.at.slice(0, 16).replace("T", " "))} UTC</div>` : '<div class="hint">erster Lauf ca. 2 Minuten nach Serverstart</div>') + `</div>`;
+    badge();
+  }
+  function badge() { const b = $("botsBadge"); if (!b) return; if (!ov || err) { b.textContent = cfg.url ? "!" : ""; return; } b.textContent = `${ov.bots.filter((x) => x.mode === "RUNNING" && x.evidenceState !== "EXCLUDED").length}/${ov.bots.length + 1}`; }
+  function setupCard() {
+    $("botsSetup").innerHTML = `<h3>Server-Verbindung</h3><div class="hint">Die Bots laufen auf deinem eigenen Server rund um die Uhr (Anleitung: docs/SERVER.md). Adresse und Token stehen am Ende der Installation. Beides wird nur in diesem Browser gespeichert.</div>
+      <div class="g2" style="margin-top:8px"><label>Server-Adresse<input id="srvUrl" type="url" placeholder="https://1-2-3-4.sslip.io" value="${A.esc(cfg.url)}"></label><label>Steuer-Token (geheim)<input id="srvTok" type="password" autocomplete="off" placeholder="nur für Start/Pause/Stop" value="${A.esc(cfg.token)}"></label></div>
+      <div class="btnrow"><button class="btn pri" type="button" id="srvSave">Verbinden</button>${cfg.url ? '<button class="btn" type="button" id="srvForget">Trennen</button>' : ""}</div>`;
+    $("srvSave").onclick = async () => { cfg.url = $("srvUrl").value.trim(); cfg.token = $("srvTok").value.trim(); store(); try { await api("/api/health"); A.toast("Server verbunden"); } catch (e) { A.toast("Keine Verbindung: " + e.message); } refresh(); };
+    if ($("srvForget")) $("srvForget").onclick = () => { cfg = { url: "", token: "" }; store(); ov = null; render(); };
+  }
+  async function openDetail(id, quiet) {
+    sel = id; const box = $("botDetail"); box.hidden = false;
+    if (!quiet) box.innerHTML = '<div class="hint">Lade Journal …</div>';
+    try { detail = await api("/api/bot/" + id); } catch (e) { box.innerHTML = `<div class="no">${A.esc(e.message)}</div>`; return; }
+    const s = detail.state, b = detail.summary, tr = s.acct.closed.slice().reverse();
+    const hyp = (s.learn.hyps || []).slice().sort((x, y) => (y.updated || 0) - (x.updated || 0)).slice(0, 12);
+    box.innerHTML = `<h3><span>${A.esc(b.name)} · Journal & Lernen</span><button class="btn" type="button" id="bdClose">Schließen</button></h3>
+      <div class="mu">${A.esc(b.instrument)} · ${A.TF_LABEL[b.tf]} · ${A.esc(b.strategyName)} v${A.esc(b.version)} · Evidenz: ${A.esc(b.evidenceState || "—")} ${b.evidence && Number.isFinite(b.evidence.e) ? `(OOS ${sg(b.evidence.e, 3)} R, n=${b.evidence.n}, ${A.esc(b.evidence.src || "")})` : ""}</div>
+      <h4>Trades (${tr.length})</h4>${tr.length ? `<div class="tw"><table class="mmT"><tr><th>#</th><th>Ausstieg</th><th>Richtung</th><th>Entry → Exit</th><th>R</th><th>€</th><th>Grund</th><th>Analyse</th></tr>${tr.slice(0, 60).map((t) => `<tr><td>${t.seq}</td><td>${tm(t.exitTime)}</td><td>${t.dir === 1 ? "Long" : "Short"}</td><td>${A.px(t.entry)} → ${A.px(t.exitPrice)}</td><td class="${t.r >= 0 ? "ok" : "no"}">${sg(t.r)}</td><td class="${t.pnlEur >= 0 ? "ok" : "no"}">${A.eur(t.pnlEur, true)}</td><td>${A.esc(t.reason)}</td><td style="white-space:normal;max-width:360px">${t.analysis ? A.esc(t.analysis.entryQuality.label + " · " + t.analysis.exitQuality.label + " · " + (t.analysis.learnings[0] || "")) : ""}</td></tr>`).join("")}</table></div>` : '<div class="hint">Noch keine Trades – der Bot handelt nur bei frischem Signal, freigegebener/positiver Evidenz und bestandener Risikoprüfung.</div>'}
+      <h4>Hypothesen</h4>${hyp.length ? hyp.map((h) => `<div class="mmHyp"><div class="hd"><span>${A.esc(h.statement)}</span><span class="hs hs-${h.status}">${h.status}</span></div><div class="mu">${A.esc(h.why || "")} · nächste Prüfung: ${A.esc(h.next || "—")}</div></div>`).join("") : '<div class="hint">entstehen nach dem ersten geschlossenen Trade</div>'}
+      <h4>Live-Log (Server)</h4><div class="mmLog">${s.log.slice(-60).reverse().map((l) => `<div class="lv-${l.level}"><span class="t">${new Date(l.t * 1000).toLocaleTimeString("de-DE")}</span><span class="s">${A.esc(l.step)}</span><span>${A.esc(l.msg)}</span></div>`).join("")}</div>`;
+    $("bdClose").onclick = () => { box.hidden = true; sel = null; };
+    if (!quiet) box.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  function init(api) {
+    A = api; load();
+    $("botGrid").addEventListener("click", (e) => {
+      const c = e.target.closest("[data-c]"); if (c) { const id = e.target.closest("[data-bot]").dataset.bot; if (c.dataset.c === "STOP" && !confirm("Bot stoppen? Eine offene Paper-Position wird zum aktuellen Kurs geschlossen.")) return; control({ cmd: c.dataset.c, bot: id }); return; }
+      const card = e.target.closest("[data-bot]"); if (card && !e.target.closest(".bctl")) openDetail(card.dataset.bot);
+    });
+    $("botGrid").addEventListener("change", (e) => { const r = e.target.closest("[data-risk]"); if (r) control({ cmd: "RISK", bot: e.target.closest("[data-bot]").dataset.bot, riskPct: +r.value }); });
+    $("botsSrvBtn").addEventListener("click", () => { $("botsSetup").hidden = !$("botsSetup").hidden; setupCard(); });
+    $("botsKill").addEventListener("click", () => { if (!ov) return; if (!ov.killSwitch || confirm("Kill-Switch lösen? Bots dürfen dann wieder einsteigen (nach Risikoprüfung).")) control({ cmd: ov.killSwitch ? "UNKILL" : "KILL" }); });
+    refresh(); timer = setInterval(refresh, 15000);
+    return { refresh, render, aggregate, get overview() { return ov; }, get connected() { return !!ov && !err; } };
+  }
+  root.TOIBotsUI = { init };
+})(typeof self !== "undefined" ? self : this);

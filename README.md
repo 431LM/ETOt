@@ -1,5 +1,7 @@
 # Trading Overlay Intelligence (TOI)
 
+> **Version 4.0 – Bots & Server:** Seitenleiste mit GOLD|BITCOIN-Umschalter, 10 Paper-Bots (je 1.000 €) auf eigenem Server rund um die Uhr, Risiko 1–3 % am SL, Ziel ≥ 3 R nach Kosten. Doku: [`docs/BOTS.md`](docs/BOTS.md), Server einrichten: [`docs/SERVER.md`](docs/SERVER.md).
+>
 > **Version 3.1 – MEGAMIND:** schwebender Roboter (unten rechts) mit autonomem Paper-Loop, sofortiger +/- Analyse und sichtbarem Lernen nach jedem Trade, Pattern Library mit 18 Formationen und Live-Zeichnungen im Chart. Doku: [`docs/MEGAMIND.md`](docs/MEGAMIND.md), [`docs/PATTERNS.md`](docs/PATTERNS.md).
 >
 > **Version 3.0:** Trading-Intelligence-Plattform im Browser – https://431lm.github.io/ETOt/app/ · Beschreibung: [`docs/WEB-APP.md`](docs/WEB-APP.md) · Audit: [`docs/AUDIT-3.md`](docs/AUDIT-3.md) · Strategie-Governance: [`docs/GOVERNANCE.md`](docs/GOVERNANCE.md)

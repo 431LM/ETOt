@@ -1,0 +1,9 @@
+[Unit]
+Description=TOI Auto-Update alle 10 Minuten
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+
+[Install]
+WantedBy=timers.target

@@ -9,7 +9,7 @@
 (function (root) {
   "use strict";
   const KEY = "toi.megamind.v1";
-  let A = null, S = null, timer = null, busy = false, hist = null, histKey = "", lastRestMs = 0, lastError = null, panelTab = "live", lastNotified = 0;
+  let A = null, S = null, timer = null, busy = false, hist = null, histKey = "", lastRestMs = 0, lastError = null, panelTab = "over", lastNotified = 0;
   const $ = (id) => document.getElementById(id);
   const f2 = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d).replace(".", ",") : "—");
   const sg = (x, d = 2) => (Number.isFinite(x) ? (x > 0 ? "+" : "") + x.toFixed(d).replace(".", ",") : "—");
@@ -84,10 +84,10 @@
   }
 
   // ───────────── DOM ─────────────
-  const ROBOT = `<svg viewBox="0 0 64 64" aria-hidden="true"><line x1="32" y1="6" x2="32" y2="14" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><circle cx="32" cy="6" r="3.5" fill="currentColor"/><rect x="12" y="14" width="40" height="32" rx="10" fill="none" stroke="currentColor" stroke-width="3.5"/><circle class="eye" cx="24" cy="29" r="4.5" fill="currentColor"/><circle class="eye" cx="40" cy="29" r="4.5" fill="currentColor"/><path d="M24 39h16" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M6 26v10M58 26v10" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/><path d="M22 46v8M42 46v8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>`;
+  const ROBOT = `<svg viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="mmG" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><path d="M32 6 54 19v26L32 58 10 45V19Z" fill="none" stroke="url(#mmG)" stroke-width="3"/><rect x="20" y="24" width="24" height="16" rx="6" fill="none" stroke="#cfe9ff" stroke-width="2.6"/><circle class="eye" cx="27" cy="32" r="2.6" fill="#22d3ee"/><circle class="eye" cx="37" cy="32" r="2.6" fill="#22d3ee"/><path d="M32 14v8" stroke="#cfe9ff" stroke-width="2.6" stroke-linecap="round"/></svg>`;
   function buildDom() {
     const fab = document.createElement("button");
-    fab.id = "mmFab"; fab.type = "button"; fab.setAttribute("aria-label", "MEGAMIND öffnen"); fab.innerHTML = ROBOT + '<span id="mmFabDot"></span>';
+    fab.id = "mmFab"; fab.type = "button"; fab.setAttribute("aria-label", "MEGAMIND öffnen"); fab.innerHTML = ROBOT + '<span id="mmFabDot"></span><span class="s" id="mmFabState">IDLE</span>';
     document.body.appendChild(fab);
     const p = document.createElement("aside");
     p.id = "mmPanel"; p.hidden = true; p.setAttribute("aria-label", "MEGAMIND");
@@ -102,7 +102,7 @@
         <button class="btn" data-mm="CLEAR" type="button">⌫ CLEAR / HIDE DRAWINGS</button>
       </div>
       <div class="mmTabs" role="tablist">
-        <button data-tab="live" type="button">Live</button><button data-tab="setup" type="button">Setup</button><button data-tab="trade" type="button">Trade</button>
+        <button data-tab="over" type="button">Übersicht</button><button data-tab="bots" type="button">Bots</button><button data-tab="live" type="button">Live</button><button data-tab="setup" type="button">Setup</button><button data-tab="trade" type="button">Trade</button>
         <button data-tab="learn" type="button">Learning</button><button data-tab="perf" type="button">Performance</button><button data-tab="strat" type="button">Strategien</button>
         <button data-tab="risk" type="button">Risiken</button><button data-tab="analysis" type="button">Analyse</button><button data-mm="LIB" type="button">Patterns →</button>
       </div>
@@ -133,13 +133,24 @@
     else if (a === "DRAW") { A.setDraw(true); A.go("chart"); A.liveAnalysis(true); panelTab = "analysis"; renderPanel(); }
     else if (a === "CLEAR") { A.setDraw(false); A.toast("Zeichnungen ausgeblendet"); }
     else if (a === "LIB") { A.go("pat"); }
+    else if (a === "BOTS") { $("mmPanel").hidden = true; A.go("bots"); }
   }
   const isOpen = () => $("mmPanel") && !$("mmPanel").hidden;
+  /** Sichtbarer Zustand: Server-Bots (falls verbunden) und der Browser-Agent – aus echten Zuständen, nie animiert ohne Prozess. */
+  const RANK = ["DATA ERROR", "PAPER TRADE ACTIVE", "MONITORING", "SETUP", "LEARNING", "PATTERN DETECTED", "ANALYZING", "SCANNING", "RISK BLOCKED", "IDLE"];
+  function robot() {
+    const local = A.MM.robotState(S, A.nowS()), srv = A.server && A.server();
+    const st = [local].concat(srv ? [srv.state] : []).sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0];
+    return { state: st, local, srv };
+  }
   function renderFab() {
     const dot = $("mmFabDot"); if (!dot) return;
-    $("mmFab").dataset.mode = S.mode;
+    const r = robot();
+    $("mmFab").dataset.mode = r.srv && r.srv.state !== "IDLE" ? "RUNNING" : S.mode; $("mmFab").dataset.state = r.state;
+    $("mmFabState").textContent = r.state;
     dot.title = S.mode;
-    $("mmFab").title = `MEGAMIND · ${S.mode}${S.acct.pos ? " · Position offen" : ""}`;
+    $("mmFab").title = `MEGAMIND · ${r.state}${r.srv ? ` · Server: ${r.srv.bots.length} Bots, ${r.srv.open} offen` : " · Server nicht verbunden"} · Browser-Agent: ${S.mode}`;
+    const nv = document.getElementById("mmNavState"); if (nv) nv.textContent = r.state === "IDLE" ? "" : r.state.split(" ")[0];
   }
 
   // ───────────── Panel-Inhalte ─────────────
@@ -149,7 +160,7 @@
     $("mmSub").innerHTML = `<span class="mmMode m-${S.mode}">${S.mode}</span> · ${S.book === "VALIDATED" ? "nur validierte Strategien" : "Exploration (nicht validiert, nur Paper)"} · ${A.esc(M.name)} ${A.TF_LABEL[S.tf]} · Konto ${A.eur(S.acct.balance)}`;
     $("mmPause").textContent = S.mode === "PAUSED" ? "▶ FORTSETZEN" : "❚❚ PAUSE";
     document.querySelectorAll("#mmPanel [data-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === panelTab)));
-    const fn = { live: pLive, setup: pSetup, trade: pTrade, learn: pLearn, perf: pPerf, strat: pStrat, risk: pRisk, analysis: pAnalysis }[panelTab] || pLive;
+    const fn = { over: pOver, bots: pBots, live: pLive, setup: pSetup, trade: pTrade, learn: pLearn, perf: pPerf, strat: pStrat, risk: pRisk, analysis: pAnalysis }[panelTab] || pLive;
     $("mmBody").innerHTML = fn();
   }
   function pipeline() {
@@ -167,6 +178,28 @@
   function logList(n) {
     const L = S.log.slice(-n).reverse();
     return L.length ? `<div class="mmLog">${L.map((l) => `<div class="lv-${l.level}"><span class="t">${tm(l.t)}</span><span class="s">${A.esc(l.step)}</span><span>${A.esc(l.msg)}</span></div>`).join("")}</div>` : '<div class="hint">Noch keine Einträge – START drücken. Einträge entstehen nur durch echte Schritte des Agenten.</div>';
+  }
+  function pOver() {
+    const r = robot(), srv = r.srv, lastOf = (step) => { const l = [...S.log].reverse().find((x) => x.step === step); return l ? l.msg : "—"; };
+    const an = A.analysisState && A.analysisState(), cs = A.chartSummary && A.chartSummary();
+    const opens = (srv ? srv.bots.filter((b) => b.pos).map((b) => ({ who: b.name, inst: b.instrument, p: b.pos })) : []).concat(S.acct.pos ? [{ who: "Browser-Agent", inst: A.D.MARKETS[S.market].symbol, p: { dir: S.acct.pos.dir, entry: S.acct.pos.entry, sl: S.acct.pos.sl, targets: S.acct.pos.targets.map((t) => t.price), riskEur: S.acct.pos.riskEur } }] : []);
+    const lastT = (srv ? srv.bots.filter((b) => b.lastTrade).map((b) => Object.assign({ who: b.name }, b.lastTrade)) : []).concat(S.acct.closed.length ? [Object.assign({ who: "Browser-Agent" }, S.acct.closed[S.acct.closed.length - 1])] : []).sort((a, b) => b.exitTime - a.exitTime)[0];
+    const perf = srv ? srv.bots.reduce((a, b) => ({ bal: a.bal + b.balance, st: a.st + b.start, n: a.n + b.trades }), { bal: 0, st: 0, n: 0 }) : null;
+    return `<div class="mmBig"><span class="hs">${r.state}</span> <span class="mu">${srv ? `Server: ${srv.bots.length} Bots · letzter Zyklus vor ${A.ago(srv.ageS)}${srv.killSwitch ? " · KILL-SWITCH" : ""}` : "Server nicht verbunden – nur Browser-Agent"}</span></div>
+      <dl class="kv"><dt>Aktueller Markt</dt><dd>Chart: ${A.esc(cs ? cs.title : "—")} · Browser-Agent: ${A.esc(A.D.MARKETS[S.market].name)} ${A.TF_LABEL[S.tf]}</dd>
+      <dt>Trend / Struktur</dt><dd>${A.esc(cs ? cs.trend : "—")}</dd><dt>Marktregime</dt><dd>${A.esc(cs ? cs.regime : lastOf("REGIME DETECTION"))}</dd>
+      <dt>Erkannte Muster</dt><dd>${A.esc(S.patternsSeen.map((p) => p.name + " " + p.status).join(", ") || (an ? an.steps[5].v : "—"))}</dd>
+      <dt>Aktive Setups</dt><dd>${A.esc(S.decision && S.decision.candidates.length ? S.decision.candidates.map((c) => c.name).join(", ") : "keine")}${srv ? " · Server: " + srv.bots.filter((b) => b.robot === "SETUP").length : ""}</dd>
+      <dt>Aktive Bots</dt><dd>${srv ? srv.bots.filter((b) => b.mode === "RUNNING" && b.evidenceState !== "EXCLUDED").map((b) => A.esc(b.name)).join(", ") || "keiner mit Handelsfreigabe" : "—"}</dd>
+      <dt>Performance (Server)</dt><dd>${perf ? `${A.eur(perf.bal)} · ${A.eur(perf.bal - perf.st, true)} · ${perf.n} Trades` : "—"}</dd></dl>
+      <h4>Offene Paper-Trades</h4>${opens.length ? `<table class="mmT"><tr><th>Bot</th><th>Richtung</th><th>Entry</th><th>SL</th><th>TP</th><th>Risiko</th></tr>${opens.map((o) => `<tr><td>${A.esc(o.who)}</td><td>${o.p.dir === 1 ? "Long" : "Short"}</td><td>${A.px(o.p.entry)}</td><td>${A.px(o.p.sl)}</td><td>${o.p.targets.map((t) => A.px(t)).join(" / ") || "Regel"}</td><td>${A.eur(o.p.riskEur)}</td></tr>`).join("")}</table>` : '<div class="hint">keine</div>'}
+      <h4>Letzte Trade-Analyse</h4>${lastT ? `<div class="mmTrade ${lastT.pnlEur >= 0 ? "win" : "loss"}"><div class="hd"><b>${A.esc(lastT.who)} · Trade #${lastT.seq}</b><span class="${lastT.pnlEur >= 0 ? "ok" : "no"}">${A.eur(lastT.pnlEur, true)} (${sg(lastT.r)} R)</span></div><div class="mu">${A.esc(lastT.reason)}</div>${(lastT.learning || (lastT.analysis ? lastT.analysis.learnings : [])).slice(0, 2).map((x) => `<div class="mu">• ${A.esc(x)}</div>`).join("")}</div>` : '<div class="hint">noch kein abgeschlossener Trade</div>'}
+      <h4>Begründung der letzten Entscheidung</h4><div class="mu">${A.esc(S.decision ? (S.decision.trade ? "Paper-Trade eröffnet" : "Kein Trade: " + (S.decision.reasons[0] || "—")) : "—")}</div>`;
+  }
+  function pBots() {
+    const srv = A.server && A.server();
+    if (!srv) return '<div class="hint">Server nicht verbunden. Einrichten unter <b>Bots → Server-Verbindung</b> (Anleitung docs/SERVER.md).</div><div class="btnrow"><button class="btn pri" type="button" data-mm="BOTS">Bots öffnen</button></div>';
+    return `<table class="mmT"><tr><th>Bot</th><th>Zustand</th><th>Konto</th><th>Trades G:V</th><th>Position</th></tr>${srv.bots.map((b) => `<tr><td>${A.esc(b.name)}<div class="mu">${A.esc(b.instrument)} ${A.TF_LABEL[b.tf]}</div></td><td><span class="hs">${b.mode === "RUNNING" ? b.robot : b.mode}</span>${b.evidenceState === "EXCLUDED" ? `<div class="mu" style="white-space:normal">${A.esc(b.evidenceReason || "")}</div>` : ""}</td><td>${A.eur(b.balance)}</td><td>${b.wins}:${b.losses}</td><td>${b.pos ? `${b.pos.dir === 1 ? "Long" : "Short"} ${A.px(b.pos.entry)} · SL ${A.px(b.pos.sl)} · TP ${b.pos.targets.map((t) => A.px(t)).join("/")}` : "—"}</td></tr>`).join("")}</table><div class="btnrow"><button class="btn" type="button" data-mm="BOTS">Bots-Seite öffnen →</button></div>`;
   }
   function pLive() { return settings() + pipeline() + `<h4>Live-Log</h4>` + logList(80); }
   function pSetup() {
@@ -350,10 +383,10 @@
   }
 
   function init(api) {
-    A = api; S = load(); buildDom(); renderFab(); ensureLoop();
+    A = api; S = load(); buildDom(); renderFab(); ensureLoop(); setInterval(renderFab, 5000);
     $("patLib") && $("patLib").addEventListener("click", (e) => { const c = e.target.closest("[data-type]"); if (c) showPatternCard(c.dataset.type); });
     $("patDetail") && $("patDetail").addEventListener("click", (e) => { const b = e.target.closest("[data-showchart]"); if (b) A.findPatternInChart(b.dataset.showchart); });
-    return { renderLibrary, showPatternCard, get state() { return S; }, control, cycle, open() { $("mmPanel").hidden = false; renderPanel(); }, tab(t) { panelTab = t; $("mmPanel").hidden = false; renderPanel(); }, render: renderPanel };
+    return { renderLibrary, showPatternCard, get state() { return S; }, control, cycle, open() { $("mmPanel").hidden = false; renderPanel(); }, tab(t) { panelTab = t; $("mmPanel").hidden = false; renderPanel(); }, render: renderPanel, renderFab };
   }
   root.TOIMegamindUI = { init };
 })(typeof self !== "undefined" ? self : this);

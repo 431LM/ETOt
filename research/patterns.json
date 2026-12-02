@@ -1,7 +1,220 @@
 {
  "version": "1.0",
- "generated": "2026-11-30T10:27:07.775Z",
+ "generated": "2026-12-02T20:26:16.270Z",
  "datasets": [
+  {
+   "market": "GOLD",
+   "tf": 300,
+   "bars": 13063,
+   "from": 1790243400,
+   "to": 1796242800,
+   "source": "Binance-Marktdaten PAXG/USDT 5m",
+   "k": 4,
+   "stats": {
+    "rising-wedge": {
+     "detected": 168,
+     "confirmed": 115,
+     "invalidated": 53,
+     "expired": 0,
+     "targetHit": 38,
+     "failed": 62,
+     "timeout": 15,
+     "open": 0,
+     "retest": 72
+    },
+    "falling-wedge": {
+     "detected": 178,
+     "confirmed": 110,
+     "invalidated": 68,
+     "expired": 0,
+     "targetHit": 29,
+     "failed": 76,
+     "timeout": 5,
+     "open": 0,
+     "retest": 76
+    },
+    "inverse-cup-handle": {
+     "detected": 30,
+     "confirmed": 21,
+     "invalidated": 9,
+     "expired": 0,
+     "targetHit": 3,
+     "failed": 14,
+     "timeout": 4,
+     "open": 0,
+     "retest": 19
+    },
+    "symmetrical-triangle": {
+     "detected": 220,
+     "confirmed": 220,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 50,
+     "failed": 135,
+     "timeout": 35,
+     "open": 0,
+     "retest": 111
+    },
+    "double-bottom": {
+     "detected": 68,
+     "confirmed": 34,
+     "invalidated": 31,
+     "expired": 3,
+     "targetHit": 17,
+     "failed": 15,
+     "timeout": 2,
+     "open": 0,
+     "retest": 27
+    },
+    "descending-triangle": {
+     "detected": 72,
+     "confirmed": 26,
+     "invalidated": 46,
+     "expired": 0,
+     "targetHit": 3,
+     "failed": 15,
+     "timeout": 8,
+     "open": 0,
+     "retest": 24
+    },
+    "head-shoulders": {
+     "detected": 37,
+     "confirmed": 26,
+     "invalidated": 10,
+     "expired": 1,
+     "targetHit": 13,
+     "failed": 10,
+     "timeout": 3,
+     "open": 0,
+     "retest": 16
+    },
+    "double-top": {
+     "detected": 57,
+     "confirmed": 31,
+     "invalidated": 23,
+     "expired": 3,
+     "targetHit": 11,
+     "failed": 12,
+     "timeout": 8,
+     "open": 0,
+     "retest": 25
+    },
+    "inverse-head-shoulders": {
+     "detected": 55,
+     "confirmed": 33,
+     "invalidated": 18,
+     "expired": 4,
+     "targetHit": 16,
+     "failed": 13,
+     "timeout": 4,
+     "open": 0,
+     "retest": 15
+    },
+    "ascending-triangle": {
+     "detected": 73,
+     "confirmed": 27,
+     "invalidated": 46,
+     "expired": 0,
+     "targetHit": 8,
+     "failed": 12,
+     "timeout": 6,
+     "open": 1,
+     "retest": 23
+    },
+    "rectangle": {
+     "detected": 23,
+     "confirmed": 21,
+     "invalidated": 0,
+     "expired": 2,
+     "targetHit": 7,
+     "failed": 6,
+     "timeout": 8,
+     "open": 0,
+     "retest": 17
+    },
+    "triple-bottom": {
+     "detected": 10,
+     "confirmed": 5,
+     "invalidated": 5,
+     "expired": 0,
+     "targetHit": 3,
+     "failed": 2,
+     "timeout": 0,
+     "open": 0,
+     "retest": 5
+    },
+    "cup-handle": {
+     "detected": 25,
+     "confirmed": 15,
+     "invalidated": 9,
+     "expired": 0,
+     "targetHit": 5,
+     "failed": 7,
+     "timeout": 3,
+     "open": 1,
+     "retest": 13
+    },
+    "triple-top": {
+     "detected": 11,
+     "confirmed": 5,
+     "invalidated": 6,
+     "expired": 0,
+     "targetHit": 2,
+     "failed": 3,
+     "timeout": 0,
+     "open": 0,
+     "retest": 4
+    },
+    "bear-pennant": {
+     "detected": 4,
+     "confirmed": 4,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 3,
+     "timeout": 1,
+     "open": 0,
+     "retest": 4
+    },
+    "bull-flag": {
+     "detected": 3,
+     "confirmed": 2,
+     "invalidated": 1,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 1,
+     "timeout": 0,
+     "open": 0,
+     "retest": 2
+    },
+    "bull-pennant": {
+     "detected": 5,
+     "confirmed": 5,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 1,
+     "failed": 3,
+     "timeout": 1,
+     "open": 0,
+     "retest": 2
+    },
+    "bear-flag": {
+     "detected": 1,
+     "confirmed": 1,
+     "invalidated": 0,
+     "expired": 0,
+     "targetHit": 0,
+     "failed": 1,
+     "timeout": 0,
+     "open": 0,
+     "retest": 1
+    }
+   },
+   "audit": {
+    "compared": 2534,
+    "deviations": 0
+   }
+  },
   {
    "market": "GOLD",
    "tf": 900,

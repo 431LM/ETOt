@@ -1,0 +1,97 @@
+/* Bot-Regeln (Risiko am SL, 3 R netto, Hebel/Margin/Liquidation), Evidenz-Modus und Server-API (node --test) */
+"use strict";
+const test = require("node:test");
+const assert = require("node:assert");
+const path = require("path"), os = require("os"), fs = require("fs"), http = require("http");
+const R = require("../js/risk.js");
+const Lab = require("../js/lab.js");
+const MM = require("../js/megamind.js");
+const TOI = require("../toi-engine.js");
+
+const T = Date.UTC(2026, 11, 2, 12) / 1000;
+const acct = (bal) => ({ balance: bal, peak: bal, open: [], closed: [], eurusd: 1.08 });
+const BOT = (lev, riskPct) => ({ riskPct, maxRiskPct: 3, minRR: 2.999, maxLeverage: lev, maxExposurePct: lev * 100, isolatedMargin: true });
+
+test("Verlust am SL: 1 % = 10 €, 2 % = 20 €, 3 % = 30 € bei 1.000 €; mehr als 3 % wird auf 3 % begrenzt", () => {
+  for (const [rp, eur] of [[1, 10], [2, 20], [3, 30], [5, 30], [10, 30]]) {
+    const r = R.evaluate({ dir: 1, entry: 3650, sl: 3636, targets: [3700], spread: 0.45, slippage: 0.1, time: T, dataStatus: "LIVE" }, acct(1000), BOT(100, rp));
+    assert.ok(r.ok, r.reasons.join(";")); assert.ok(Math.abs(r.sizing.riskEur - eur) < 1e-9, `${rp} % → ${r.sizing.riskEur}`);
+  }
+});
+
+test("Ziel muss ≥ 3 R NACH Kosten sein – sonst kein Trade", () => {
+  const dist = 14, cpu = 0.45 + 0.2, ok3 = 3650 + 3 * (dist + cpu) + cpu, below = 3650 + 2.9 * (dist + cpu) + cpu;
+  assert.ok(R.evaluate({ dir: 1, entry: 3650, sl: 3650 - dist, targets: [ok3], spread: 0.45, slippage: 0.1, time: T, dataStatus: "LIVE" }, acct(1000), BOT(100, 1)).ok);
+  const r = R.evaluate({ dir: 1, entry: 3650, sl: 3650 - dist, targets: [below], spread: 0.45, slippage: 0.1, time: T, dataStatus: "LIVE" }, acct(1000), BOT(100, 1));
+  assert.ok(!r.ok && r.reasons.some((x) => /Chance\/Risiko/.test(x)));
+});
+
+test("Hebel dynamisch: Gold nie über 100×, BTC nie über 2×; Liquidation ≥ 2× Stopabstand jenseits des Einstiegs; Risiko sinkt, steigt nie", () => {
+  // enger Gold-Stop (1m): hoher Hebel nötig → begrenzt durch Liquidationsabstand, nicht erzwungen
+  const g = R.evaluate({ dir: 1, entry: 3650, sl: 3648, targets: [3700], time: T, dataStatus: "LIVE" }, acct(1000), Object.assign(BOT(100, 3), { maxCostR: 9 }));
+  assert.ok(g.sizing.leverageSet <= 100); assert.ok(3650 - g.sizing.liqPrice >= 2 * 2 - 1e-9, "Liquidation weit genug weg");
+  assert.ok(g.sizing.riskEur <= 30 + 1e-9);
+  // BTC: enger Stop würde > 2× brauchen → Position verkleinert, Risiko < Vorgabe
+  const b = R.evaluate({ dir: 1, entry: 60000, sl: 59900, targets: [61000], commissionPct: 0, time: T, dataStatus: "LIVE" }, acct(1000), Object.assign(BOT(2, 1), { maxCostR: 9 }));
+  assert.ok(b.sizing.leverageSet <= 2); assert.ok(b.sizing.riskEur < 10, "Risiko gesunken"); assert.ok(b.warnings.length > 0);
+  // Short: Liquidation liegt über dem Einstieg
+  const s = R.evaluate({ dir: -1, entry: 3650, sl: 3664, targets: [3600], spread: 0.45, slippage: 0.1, time: T, dataStatus: "LIVE" }, acct(1000), BOT(100, 1));
+  assert.ok(s.ok && s.sizing.liqPrice > 3664);
+});
+
+test("3R-Strategieversionen: Ziel ergibt nach Kosten genau 3 R", () => {
+  const bars = TOI.demoBars(3000, 3600, 4, 1_700_006_400), cost = { spread: 0.45, slippage: 0.1 };
+  const st = Lab.STRATEGIES["turtle-donchian-3r"], w = st.prepare(bars, st.defaults, { tf: 3600, cost });
+  let checked = 0;
+  for (let i = 60; i < bars.length && checked < 5; i++) {
+    const o = st.decide(w, i, null); if (!o || o.side !== "entry") continue;
+    const dist = Math.abs(bars[i].close - o.stop), cpu = 0.45 + 0.2, move = o.targets[0].r * dist;
+    assert.ok(Math.abs((move - cpu) / (dist + cpu) - 3) < 1e-9); checked++;
+  }
+  assert.ok(checked > 0);
+  for (const id of ["toi-core-3r", "turtle-donchian-3r", "rsi2-connors-3r", "turtle-soup-3r", "momentum-3r", "vwap-reversion-3r"]) assert.ok(Lab.STRATEGIES[id] && Lab.STRATEGIES[id].base);
+});
+
+test("Evidenz-Modus: Bot handelt nur bei Freigabe oder belegt positiver Evidenz nach doppelten Kosten", () => {
+  assert.equal(MM.evidenceOk({ status: "PAPER_TEST" }), true);
+  assert.equal(MM.evidenceOk({ n: 93, x2: 0.19, pMeanLE0: 0.07 }), true);
+  assert.equal(MM.evidenceOk({ n: 94, x2: -0.04, pMeanLE0: 0.53 }), false);
+  assert.equal(MM.evidenceOk({ n: 13, x2: 0.5, pMeanLE0: 0.1 }), false, "zu wenige Trades");
+  assert.equal(MM.evidenceOk(null), false);
+  const s = MM.newState({ tf: 3600, balance: 1000 }); s.book = "EVIDENCE"; s.only = ["turtle-donchian-3r"];
+  MM.rerank(s, { now: T, evidence: { "turtle-donchian-3r": { expR: -0.2, n: 100, x2: -0.3, pMeanLE0: 0.6 } } }, "RANGE", "Test");
+  assert.equal(s.learn.ranking.length, 1, "nur die Strategie des Bots");
+  assert.equal(s.learn.ranking[0].state, "EXCLUDED"); assert.match(s.learn.ranking[0].stateReason, /keine positive Evidenz/);
+  MM.rerank(s, { now: T, evidence: { "turtle-donchian-3r": { expR: 0.4, n: 109, x2: 0.4, pMeanLE0: 0.01, status: "PAPER_TEST" } } }, "RANGE", "Test");
+  assert.equal(s.learn.ranking[0].state, "ACTIVE");
+  assert.equal(MM.robotState(MM.newState({}), T), "IDLE");
+});
+
+test("Server-API: Gesundheit/Übersicht ohne Token, Steuerung nur mit Token, CORS nur für die eigene Seite", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "toi-"));
+  process.env.TOI_DATA = dir; process.env.TOI_TOKEN = "geheim123"; process.env.TOI_ORIGINS = "https://431lm.github.io";
+  const W = require("../../server/worker.js");
+  await new Promise((r) => W.server.listen(0, "127.0.0.1", r));
+  const port = W.server.address().port;
+  const req = (method, p, body, headers) => new Promise((res, rej) => {
+    const q = http.request({ host: "127.0.0.1", port, method, path: p, headers: Object.assign({ "Content-Type": "application/json" }, headers || {}) }, (r) => { let d = ""; r.on("data", (c) => (d += c)); r.on("end", () => res({ code: r.statusCode, headers: r.headers, body: d ? JSON.parse(d) : null })); });
+    q.on("error", rej); if (body) q.write(JSON.stringify(body)); q.end();
+  });
+  try {
+    const h = await req("GET", "/api/health"); assert.equal(h.code, 200); assert.equal(h.body.bots, 9);
+    const o = await req("GET", "/api/overview", null, { Origin: "https://431lm.github.io" });
+    assert.equal(o.headers["access-control-allow-origin"], "https://431lm.github.io");
+    assert.equal(o.body.bots.length, 9); assert.ok(o.body.bots.every((b) => b.balance === 1000 && b.start === 1000));
+    assert.ok(o.body.bots.every((b) => /^(GOLD|BTC)$/.test(b.market)) && o.body.markets.BTC.maxLeverage === 2 && o.body.markets.GOLD.maxLeverage === 100);
+    const evil = await req("GET", "/api/overview", null, { Origin: "https://evil.example" }); assert.equal(evil.headers["access-control-allow-origin"], undefined);
+    assert.equal((await req("POST", "/api/control", { cmd: "PAUSE", bot: "gold-trend" })).code, 401);
+    assert.equal((await req("POST", "/api/control", { cmd: "PAUSE", bot: "gold-trend" }, { Authorization: "Bearer falsch" })).code, 401);
+    const ok = await req("POST", "/api/control", { cmd: "PAUSE", bot: "gold-trend" }, { Authorization: "Bearer geheim123" }); assert.equal(ok.code, 200);
+    assert.equal(W.bots.get("gold-trend").s.mode, "PAUSED");
+    await req("POST", "/api/control", { cmd: "RISK", bot: "gold-trend", riskPct: 7 }, { Authorization: "Bearer geheim123" });
+    assert.equal(W.bots.get("gold-trend").s.riskPct, 3, "Risiko auf 3 % begrenzt");
+    await req("POST", "/api/control", { cmd: "KILL" }, { Authorization: "Bearer geheim123" }); assert.equal(W.worker.killSwitch, true);
+    const d = await req("GET", "/api/bot/gold-trend"); assert.equal(d.code, 200); assert.ok(Array.isArray(d.body.state.log));
+    assert.ok(fs.existsSync(path.join(dir, "bot-gold-trend.json")), "Zustand persistiert");
+  } finally { W.server.close(); }
+});
