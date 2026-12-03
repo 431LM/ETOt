@@ -101,7 +101,7 @@
     const mini = `<span class="mini">${perDay.map((v) => `<i style="height:${Math.max(8, v / mx * 100)}%"></i>`).join("")}</span>`;
     const K = [["Trades", cl.length, `+${tToday} heute`, mini], ["Offene Positionen", d.open.length, "", ""], ["Ø R je Trade", sg(avgR), "nach Kosten", ""], ["Trefferquote", cl.length ? f2(winPct, 1) + " %" : "—", "", ""],
       ["Handelstage", days.size, "", ""], ["Profit-Faktor", gl > 0 ? f2(gw / gl) : wins.length ? "∞" : "—", "", ""], ["Ø Gewinner", wins.length ? sg(gw / wins.length) + " €" : "—", "", ""], ["Ø Verlierer", losses.length ? sg(-gl / losses.length) + " €" : "—", "", ""]];
-    $("dhKpis").innerHTML = K.map(([k, v, s2, m]) => `<div class="kpi"><div class="k">${k}</div><div class="kv2"><b class="${/Verlierer/.test(k) && losses.length ? "no" : /Gewinner/.test(k) && wins.length ? "ok" : ""}">${v}</b>${s2 ? `<small>${s2}</small>` : ""}${m}</div></div>`).join("");
+    $("dhKpis").innerHTML = K.map(([k, v, s2, m]) => `<div class="kpi"><div class="k">${k}</div><div class="kv2"><b class="${/Verlierer/.test(k) && losses.length ? "no" : /Gewinner/.test(k) && wins.length ? "ok" : ""}">${v}</b>${s2 ? `<small class="${/heute/.test(s2) && tToday > 0 ? "up" : ""}">${s2}</small>` : ""}${m}</div></div>`).join("");
     // Trading-Historie
     const needle = q.trim().toLowerCase();
     const rows = d.hist.filter((t) => !needle || [t.botName, t.symbol, t.strategy, t.dir === 1 ? "buy long" : "sell short", t.reason].join(" ").toLowerCase().includes(needle)).slice(0, 80);
@@ -109,6 +109,13 @@
       (rows.length ? rows.map((t) => `<tr${t.open ? ' class="openRow"' : ""}><td class="l mu">${t.seq}${t.run > 1 ? `<small> L${t.run}</small>` : ""}</td><td class="l">${A.esc(t.botName)}</td><td class="l mu">${A.fmtT(t.fillTime)}</td><td>${A.px(t.entry)}</td><td class="l mu">${t.open ? '<span class="chip on">offen</span>' : A.fmtT(t.exitTime)}</td><td>${t.open ? "—" : A.px(t.exitPrice)}</td>` +
         `<td class="l"><span class="side ${t.dir === 1 ? "buy" : "sell"}">${t.dir === 1 ? "Buy" : "Sell"}</span></td><td class="l mu">${A.esc(t.symbol || "")}</td><td>${t.margin ? f2(t.margin, 0) + " € · " + t.lev + "×" : "—"}</td><td class="mu">${A.px(t.sl)}</td><td class="mu">${A.px(t.target)}</td>` +
         `<td class="${t.open ? "mu" : t.pnlEur >= 0 ? "ok" : "no"}">${t.open ? "läuft" : sg(t.pnlEur) + " €"}</td></tr>`).join("") : `<tr><td class="l" colspan="12">${d.source === "server" ? "Noch keine Trades in diesem Bereich." : "Noch keine Trades – Server verbinden (Bots) oder MEGAMIND starten."}</td></tr>`) + `</tbody>`;
+    // Handy: jeder Trade als kleine Karte
+    $("dhHistCards").innerHTML = rows.length ? rows.map((t) => `<div class="hc${t.open ? " openRow" : ""}"><div class="hcTop"><span class="side ${t.dir === 1 ? "buy" : "sell"}">${t.dir === 1 ? "Buy" : "Sell"}</span><span class="hcBot">${A.esc(t.botName)}</span>` +
+      `<b class="hcRes ${t.open ? "mu" : t.pnlEur >= 0 ? "ok" : "no"}">${t.open ? "läuft" : sg(t.pnlEur) + " €"}</b></div>` +
+      `<div class="hcDet"><span>#${t.seq}${t.run > 1 ? " · L" + t.run : ""} · ${A.esc(t.symbol || "")}</span><span>${t.margin ? f2(t.margin, 0) + " € · " + t.lev + "×" : ""}</span>` +
+      `<span>${A.fmtT(t.fillTime)} @ ${A.px(t.entry)}</span><span>${t.open ? "offen" : A.fmtT(t.exitTime) + " @ " + A.px(t.exitPrice)}</span>` +
+      `<span>Stop ${A.px(t.sl)}</span><span>Ziel ${A.px(t.target)}</span></div></div>`).join("")
+      : `<div class="hint">${d.source === "server" ? "Noch keine Trades in diesem Bereich." : "Noch keine Trades – Server verbinden (Bots) oder MEGAMIND starten."}</div>`;
   }
 
   function init(api) {

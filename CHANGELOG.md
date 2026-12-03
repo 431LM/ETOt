@@ -7,6 +7,9 @@
 * Bisherige Startseiten-Karten unverändert im Tab „Trading-Übersicht“.
 * Seitenleiste als schmale Icon-Schiene (ausklappbar, Zustand gespeichert); GOLD/BITCOIN-Umschalter in der Kopfzeile; auf Handy/iPad weiterhin ausklappbares Menü.
 * Chart: Werkzeugleiste als abgerundete Karte, Indikator-Ebenen hinter einem Knopf „Ebenen“.
+* Handy: kompakte Kopfzeile in zwei Zeilen (Menü · GOLD/BITCOIN · Kurs; darunter Instrument, Datenstatus-Punkt, Ton, Einstellungen); 24h-Hoch/-Tief und Marktstatus nur auf dem Handy ausgeblendet.
+* Handy: Trading-Historie als Karten je Trade (Seite, Bot, Ergebnis groß; Einstieg, Ausstieg, Einsatz · Hebel, Stop, Ziel klein).
+* „nach Kosten“ in den Kennzahlen neutral grau statt grün.
 
 ## 4.4.0 – 2026-12-03 (OLED-Neon-Theme)
 * Ganze Seite im OLED-Neon-Design, alle Funktionen unverändert: Hauptfläche #000000; Karten #0A0B0E mit 1px #1A1D24; Long/Bullish #00FF66; Short/Bearish #FF1E56; Chart-Gitter #12141A; Zahlen und Text #E2E8F0; Akzent Violett #7B61FF.
