@@ -47,3 +47,20 @@ test("Martin 3R: Ziel = 3 R nach Kosten, Backtest läuft auf 1m", () => {
     assert.ok(Math.abs((o.targets[0].r * dist - cpu) / (dist + cpu) - 3) < 1e-9, "Ziel = 3 R nach Kosten"); n++; }
   assert.ok(n > 0);
 });
+
+test("Regel für alle Bot-Strategien (3R): Short nur im bearischen Markt, sonst nur beobachtet", () => {
+  const bars5 = walk(6000, 11).map((b, k) => Object.assign({}, b, { time: Date.UTC(2026, 10, 2) / 1000 + k * 300 }));
+  let shorts = 0, blocked = 0, longs = 0;
+  for (const id of Object.keys(L.STRATEGIES).filter((x) => /-3r$/.test(x))) {
+    const S3 = L.STRATEGIES[id]; assert.ok(S3.shortOnlyBearish, id);
+    const tf = id === "martin-triangle-3r" ? 60 : 300, bb = tf === 60 ? bars : bars5;
+    const w = S3.prepare(bb, S3.defaults, { tf, cost: { spread: 0.45, slippage: 0.1 } });
+    for (let i = 1; i < bb.length; i++) {
+      const o = S3.decide(w, i, null); if (!o) continue;
+      if (o.side === "entry" && o.dir === -1) { shorts++; assert.equal(w.mkt.dir[i], -1, `${id}: Short bei Kerze ${i} ohne bearischen Markt`); }
+      if (o.side === "entry" && o.dir === 1) longs++;
+      if (o.side === "observe" && /nicht bearish/.test(o.tag)) blocked++;
+    }
+  }
+  assert.ok(shorts > 0 && blocked > 0 && longs > 0, `Shorts ${shorts}, blockiert ${blocked}, Longs ${longs}`);
+});

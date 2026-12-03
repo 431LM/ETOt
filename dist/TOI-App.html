@@ -2587,12 +2587,27 @@ const EXAMPLES = {
   };
   // 9) 3R-Versionen (Vorgabe Bots: Ziel ≥ 3 R NACH geschätzten Kosten). Eigene Strategieversionen – eigene Lab-Validierung.
   //    Gewinnziel = Kursweg, der nach Kosten 3 R ergibt: Weg = 3·(Stopabstand + Kosten) + Kosten. Ausstiegsregeln der Basis bleiben aktiv.
+  //    Regel für alle Bot-Strategien (Vorgabe 2026-12-03): Short NUR in einem bearischen Markt.
+  //    Bearish = auf mindestens 2 von 3 höheren Zeiteinheiten tiefere Hochs UND tiefere Tiefs (bestätigte Swings), keine Zeiteinheit bullish.
+  const HTF_SET = { 60: [300, 600, 900], 300: [900, 1800, 3600], 900: [3600, 7200, 14400] };
+  function marketDirection(bars, tf, hk) {
+    const T = HTF_SET[tf] || [3 * tf, 6 * tf, 12 * tf], d = T.map((x) => htfDirection(bars, x, hk || 2));
+    return { tfs: T, dirs: d, dir: bars.map((_, i) => { const v = d.map((a) => a[i]), up = v.filter((x) => x === 1).length, dn = v.filter((x) => x === -1).length; return up >= 2 && !dn ? 1 : dn >= 2 && !up ? -1 : 0; }) };
+  }
+  const tfName = (x) => (x >= 3600 ? x / 3600 + "h" : x / 60 + "m");
   function with3R(base) {
     return {
-      id: base.id + "-3r", version: base.version + "-3R", name: base.name + " · 3R", base: base.id, defaults: base.defaults, grid: base.grid, tfs: base.tfs,
-      prepare(bars, p, ctx) { return { st: base.prepare(bars, p, ctx), bars, cost: (ctx && ctx.cost) || {} }; },
+      id: base.id + "-3r", version: base.version + "-3R.2", name: base.name + " · 3R", base: base.id, defaults: base.defaults, grid: base.grid, tfs: base.tfs, shortOnlyBearish: true,
+      prepare(bars, p, ctx) {
+        const tf = (ctx && ctx.tf) || (bars.length > 1 ? bars[1].time - bars[0].time : 300);
+        return { st: base.prepare(bars, p, ctx), bars, cost: (ctx && ctx.cost) || {}, mkt: marketDirection(bars, tf) };
+      },
       decide(w, i, pos) {
         const o = base.decide(w.st, i, pos); if (!o || o.side !== "entry") return o;
+        if (o.dir === -1 && w.mkt.dir[i] !== -1) {
+          const info = w.mkt.tfs.map((x, k) => `${tfName(x)} ${w.mkt.dirs[k][i] > 0 ? "↑" : w.mkt.dirs[k][i] < 0 ? "↓" : "–"}`).join(" · ");
+          return { side: "observe", dir: -1, tag: `Short-Signal (${o.tag || base.name}) nicht gehandelt – Markt nicht bearish (${info})` };
+        }
         const c = w.bars[i].close, dist = Math.abs(c - o.stop); if (!(dist > 0)) return null;
         const k = w.cost, cpu = (k.spread || 0) + 2 * (k.slippage || 0) + 2 * ((k.commissionPct || 0) + (k.slipPct || 0)) / 100 * c;
         return Object.assign({}, o, { targets: [{ r: (3 * (dist + cpu) + cpu) / dist, frac: 1 }], tag: (o.tag || "") + " · 3R" });

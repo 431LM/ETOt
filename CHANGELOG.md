@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.8.0 – 2026-12-03 (Regel: Short nur im bearischen Markt)
+* Alle Bot-Strategien (3R-Versionen, jetzt `…-3R.2`) eröffnen Shorts nur noch, wenn der übergeordnete Markt bearish ist: tiefere Hochs und Tiefs auf mindestens 2 von 3 höheren Zeiteinheiten (1m → 5/10/15m, 5m → 15m/30m/1h, 15m → 1h/2h/4h), keine bullish.
+* Blockierte Short-Signale stehen als „Beobachtet“ im Journal des Bots. Longs unverändert.
+* Wirkung auf echten Daten in docs/BOTS.md; Test, dass kein Short ohne bearischen Markt entsteht.
+
 ## 4.7.0 – 2026-12-03 (Aktiver Trade im Bot-Chart, neue Kerzenfarben)
 * Antippen eines Bots öffnet oben den Chart seines aktiven Trades, ohne Indikatoren:
   * Einstieg mit Pfeil, Stop-Loss-Linie (rot) und Ziel (grün gestrichelt)

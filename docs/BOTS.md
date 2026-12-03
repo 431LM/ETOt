@@ -1,5 +1,30 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## Stand 4.8 (2026-12-03) – Regel: Short nur im bearischen Markt
+
+Gilt für alle Bot-Strategien (alle 3R-Versionen in `web/js/lab.js`, Version `…-3R.2`), im Backtest, im Research und live:
+
+* Ein **Short** wird nur eröffnet, wenn der übergeordnete Markt **bearish** ist: auf mindestens 2 von 3 höheren Zeiteinheiten tiefere Hochs **und** tiefere Tiefs, keine Zeiteinheit bullish.
+* Es zählen nur bestätigte Hochs/Tiefs und abgeschlossene Kerzen.
+* Zeiteinheiten: 1m-Bot → 5m/10m/15m · 5m-Bots → 15m/30m/1h · 15m-Bots → 1h/2h/4h.
+* Ein Short-Signal außerhalb eines bearischen Markts wird nicht gehandelt und steht als „Beobachtet“ im Journal (mit Richtung je Zeiteinheit).
+* Longs sind davon nicht betroffen.
+
+**Wirkung auf echten Daten** (PAXG 5m, 24.09.–02.12.2026, Standardparameter, Kosten 0,45 + 0,10 USD; Messung, keine Prognose):
+
+| Strategie | Shorts vorher | Shorts nachher | Bot gesamt vorher → nachher |
+|---|---|---|---|
+| TOI-Core 3R | 167 · +0,17 R | 68 · +0,30 R | +0,08 R (Σ +23,6) → +0,06 R (Σ +12,9) |
+| Turtle Soup 3R | 144 · −0,24 R | 26 · −0,11 R | −0,42 R → −0,51 R |
+| Momentum 3R | 421 · −0,15 R | 128 · +0,14 R | −0,19 R (Σ −153) → −0,14 R (Σ −70) |
+| VWAP-Reversion 3R | 172 · −0,13 R | 28 · +0,17 R | −0,02 R → +0,06 R |
+| RSI(2) 3R | 320 · −0,01 R | 135 · +0,00 R | −0,03 R → −0,04 R |
+| Donchian 3R | 321 · −0,08 R | 96 · +0,19 R | −0,14 R (Σ −88) → −0,11 R (Σ −43) |
+
+* Die verbleibenden Shorts sind bei allen sechs Strategien je Trade besser als vorher.
+* Bei TOI-Core fallen auch gewinnbringende Shorts weg: Die Summe sinkt von +23,6 R auf +12,9 R.
+* Golden Martin Ratio handelte schon vorher nur mit der Marktrichtung, dort ändert sich nichts.
+
 ## Stand 4.6 (2026-12-03) – Golden Martin Ratio (11. Eintrag, 10. handelnder Bot)
 
 Neuer Gold-Bot mit der **Martin-Strategie** (Vorgabe des Nutzers): `martin-triangle-3r` auf PAXG/USDT **1m**. Einsatz und Grenzen wie bei den anderen Gold-Bots (100 €, Hebel 20–100×, 100.000 € Konto, Daytrading).
