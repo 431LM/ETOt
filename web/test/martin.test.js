@@ -26,17 +26,21 @@ test("Martin: Entscheidungen hängen nur von Kerzen bis i ab (Präfix = Gesamtre
   assert.ok(checked > 400);
 });
 
-test("Martin: Einstieg nur mit der Marktrichtung, Gegen-Ausbrüche nur beobachtet, Stop hinter dem Dreieck", () => {
-  const st = S.prepare(bars, S.defaults); let entries = 0, observed = 0;
+test("Martin 2.0: große Dreiecke, jeder Ausbruch wird gehandelt (beide Richtungen), Stop hinter dem Dreieck; ohne all nur mit dem Trend", () => {
+  const st = S.prepare(bars, S.defaults); let entries = 0, counter = 0;
+  assert.deepEqual(st.scales.map((x) => x.k), [5, 8, 13, 21]);
   for (let i = 1; i < bars.length; i++) {
     const o = S.decide(st, i, null); if (!o) continue;
-    const t = S.triangle(st, i - 1); assert.ok(t, "Signal nur bei intaktem Dreieck bis zur Vorkerze"); assert.ok(t.apex > i, "Spitze noch nicht überschritten");
-    if (o.side === "observe") { observed++; assert.notEqual(o.dir, st.trend[i]); continue; }
+    assert.equal(o.side, "entry", "mit all gibt es keine reinen Beobachtungen");
+    const t = S.triangle(st, i - 1, st.scales.find((x) => x.k === o.k)); assert.ok(t, "Signal nur bei intaktem Dreieck bis zur Vorkerze"); assert.ok(t.apex > i, "Spitze noch nicht überschritten");
     assert.equal(o.draw.length, 2, "Dreieckslinien zum Einzeichnen"); assert.ok(o.draw.every((g) => g.b.t === bars[i].time && g.a.t < g.b.t));
-    entries++; assert.equal(o.side, "entry"); assert.equal(o.dir, st.trend[i], "nur mit der übergeordneten Richtung");
+    entries++; if (o.dir !== st.trend[i]) counter++;
     const c = bars[i].close; assert.ok(o.dir === 1 ? o.stop < c && o.stop <= t.L2.v : o.stop > c && o.stop >= t.H2.v, "Stop hinter Dreieck/letztem Tief bzw. Hoch");
   }
-  assert.ok(entries > 0 && observed > 0, `Einstiege ${entries}, beobachtet ${observed}`);
+  assert.ok(entries > 0 && counter > 0, `Einstiege ${entries}, davon gegen/ohne Trend ${counter}`);
+  const st2 = S.prepare(bars, Object.assign({}, S.defaults, { all: false })); let obs = 0;
+  for (let i = 1; i < bars.length; i++) { const o = S.decide(st2, i, null); if (!o) continue; if (o.side === "observe") { obs++; assert.notEqual(o.dir, st2.trend[i]); } else assert.equal(o.dir, st2.trend[i]); }
+  assert.ok(obs > 0);
 });
 
 test("Martin 3R: Ziel = 3 R nach Kosten, Backtest läuft auf 1m", () => {
@@ -52,8 +56,8 @@ test("Regel für alle Bot-Strategien (3R): Short nur im bearischen Markt, sonst 
   const bars5 = walk(6000, 11).map((b, k) => Object.assign({}, b, { time: Date.UTC(2026, 10, 2) / 1000 + k * 300 }));
   let shorts = 0, blocked = 0, longs = 0;
   for (const id of Object.keys(L.STRATEGIES).filter((x) => /-3r$/.test(x))) {
-    const S3 = L.STRATEGIES[id]; assert.ok(S3.shortOnlyBearish, id);
-    const tf = id === "martin-triangle-3r" ? 60 : 300, bb = tf === 60 ? bars : bars5;
+    const S3 = L.STRATEGIES[id]; assert.ok(S3.shortOnlyBearish, id); if (id === "martin-triangle-3r") continue; // Ausnahme: Martin handelt jeden Ausbruch (Entscheidung des Nutzers)
+    const tf = 300, bb = bars5;
     const w = S3.prepare(bb, S3.defaults, { tf, cost: { spread: 0.45, slippage: 0.1 } });
     for (let i = 1; i < bb.length; i++) {
       const o = S3.decide(w, i, null); if (!o) continue;
@@ -63,4 +67,10 @@ test("Regel für alle Bot-Strategien (3R): Short nur im bearischen Markt, sonst 
     }
   }
   assert.ok(shorts > 0 && blocked > 0 && longs > 0, `Shorts ${shorts}, blockiert ${blocked}, Longs ${longs}`);
+});
+
+test("Ausnahme Short-Regel nur für Martin: Martin-Shorts auch ohne bearischen Markt", () => {
+  const S3 = L.STRATEGIES["martin-triangle-3r"], w = S3.prepare(bars, S3.defaults, { tf: 60, cost: { spread: 0.45, slippage: 0.1 } }); let n = 0;
+  for (let i = 1; i < bars.length; i++) { const o = S3.decide(w, i, null); if (o && o.side === "entry" && o.dir === -1 && w.mkt.dir[i] !== -1) n++; }
+  assert.ok(n > 0, "Martin shortet auch außerhalb eines bearischen Markts");
 });

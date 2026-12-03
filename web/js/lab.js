@@ -224,8 +224,8 @@
   //       höher → bullish, beide tiefer → bearish, sonst keine klare Richtung. „Überwiegend“ = mindestens 2 von 3 gleich, keine dagegen.
   //     · Dreieck auf 1m: obere Linie durch die letzten zwei Hochs, untere durch die letzten zwei Tiefs, beide Seiten mindestens zweimal
   //       berührt, die Linien laufen aufeinander zu, seit der ersten Berührung schließen alle Kerzen innerhalb, Spitze noch nicht erreicht.
-  //     · Ausbruch = Schluss außerhalb einer Linie. Gehandelt wird nur in Richtung des übergeordneten Marktes (Vorgabe);
-  //       Ausbrüche gegen die Richtung werden nur beobachtet (side "observe", kein Trade).
+  //     · Ausbruch = Schluss außerhalb einer Linie. Version 1.0: nur in Richtung des übergeordneten Marktes (sonst side "observe");
+  //       Version 2.0 (siehe unten, p.all): jeder Ausbruch wird gehandelt, die Marktrichtung steht nur in der Begründung.
   //     · Stop hinter der gegenüberliegenden Dreieckslinie bzw. dem letzten Tief/Hoch (der weiter entfernte Wert); Ziel über die 3R-Version.
   function pivotsFor(h, l, k) { // bestätigt bei Index j+k
     const ph = [], pl = [];
@@ -264,23 +264,31 @@
     for (let i = 0; i < n; i++) { while (m + 1 < agg.length && availAt[m + 1] !== undefined && availAt[m + 1] <= i) m++; out[i] = m >= 0 ? dirAtHtf[m] : 0; }
     return out;
   }
+  //     Version 2.0 (Entscheidung des Nutzers 2026-12-03): GROSSE Dreiecke auf mehreren Swing-Größen (Standard 5/8/13/21 Kerzen links und rechts
+  //     bestätigt – Dreiecke über Stunden wie in den eToro-Charts des Nutzers) und JEDER Ausbruch wird gehandelt (p.all), auch gegen die Marktrichtung.
+  //     Dafür ist der Bot ausdrücklich von der Regel „Short nur im bearischen Markt“ ausgenommen (exemptShortRule).
   STRATEGIES["martin-triangle"] = {
-    id: "martin-triangle", version: "1.0", name: "Martin-Strategie (Richtung 15m/10m/5m · Dreieck 1m · Ausbruch)", tfs: [60],
-    defaults: { k: 3, hk: 2 }, grid: { k: [2, 3, 5], hk: [2, 3] },
+    id: "martin-triangle", version: "2.0", name: "Martin-Strategie (große Dreiecke 1m · jeder Ausbruch · Richtung 15m/10m/5m)", tfs: [60], exemptShortRule: true,
+    defaults: { ks: [5, 8, 13, 21], hk: 2, all: true }, grid: { ks: [[5, 8, 13, 21], [8, 13, 21], [3, 5, 8, 13]], hk: [2, 3] },
     prepare(bars, p) {
       const h = bars.map((b) => b.high), l = bars.map((b) => b.low), c = bars.map((b) => b.close);
       const d5 = htfDirection(bars, 300, p.hk), d10 = htfDirection(bars, 600, p.hk), d15 = htfDirection(bars, 900, p.hk);
       const trend = bars.map((_, i) => { const v = [d5[i], d10[i], d15[i]], up = v.filter((x) => x === 1).length, dn = v.filter((x) => x === -1).length; return up >= 2 && !dn ? 1 : dn >= 2 && !up ? -1 : 0; });
-      const pv = pivotsFor(h, l, p.k), phAt = [], plAt = []; let a = 0, b = 0; const ph = [], pl = [];
-      for (let i = 0; i < bars.length; i++) {
-        while (a < pv.ph.length && pv.ph[a].at <= i) ph.push(pv.ph[a++]);
-        while (b < pv.pl.length && pv.pl[b].at <= i) pl.push(pv.pl[b++]);
-        phAt[i] = ph.length >= 2 ? [ph[ph.length - 2], ph[ph.length - 1]] : null; plAt[i] = pl.length >= 2 ? [pl[pl.length - 2], pl[pl.length - 1]] : null;
-      }
-      return { bars, c, trend, d5, d10, d15, phAt, plAt, p };
+      const ks = Array.isArray(p.ks) ? p.ks : [p.k || 5];
+      const scales = ks.map((k) => {
+        const pv = pivotsFor(h, l, k), phAt = [], plAt = []; let a = 0, b = 0; const ph = [], pl = [];
+        for (let i = 0; i < bars.length; i++) {
+          while (a < pv.ph.length && pv.ph[a].at <= i) ph.push(pv.ph[a++]);
+          while (b < pv.pl.length && pv.pl[b].at <= i) pl.push(pv.pl[b++]);
+          phAt[i] = ph.length >= 2 ? [ph[ph.length - 2], ph[ph.length - 1]] : null; plAt[i] = pl.length >= 2 ? [pl[pl.length - 2], pl[pl.length - 1]] : null;
+        }
+        return { k, phAt, plAt };
+      });
+      return { bars, c, trend, d5, d10, d15, scales, p };
     },
-    triangle(st, i) { // Dreieck, das bei Kerze i aus bestätigten Hochs/Tiefs erkennbar ist (oder null)
-      const H = st.phAt[i], L = st.plAt[i]; if (!H || !L) return null;
+    triangle(st, i, sc) { // Dreieck, das bei Kerze i aus bestätigten Hochs/Tiefs einer Swing-Größe erkennbar ist (oder null)
+      sc = sc || st.scales[0];
+      const H = sc.phAt[i], L = sc.plAt[i]; if (!H || !L) return null;
       const [H1, H2] = H, [L1, L2] = L;
       if (!(Math.max(H1.j, L1.j) < Math.min(H2.j, L2.j))) return null;          // Berührungen greifen ineinander
       const su = (H2.v - H1.v) / (H2.j - H1.j), sl = (L2.v - L1.v) / (L2.j - L1.j);
@@ -290,21 +298,25 @@
       const apex = (L1.v - sl * L1.j - H1.v + su * H1.j) / (su - sl);          // Schnittpunkt der Linien (Kerzenindex)
       if (!(apex > i)) return null;                                            // Spitze schon überschritten → verworfen
       for (let x = start; x <= i; x++) if (st.c[x] > up(x) || st.c[x] < lo(x)) return null; // Kurs bis einschließlich i innerhalb
-      return { H1, H2, L1, L2, up: up(i), lo: lo(i), apex, start };
+      return { H1, H2, L1, L2, su, sl, up: up(i), lo: lo(i), apex, start, k: sc.k };
     },
     decide(st, i, pos) {
       if (pos || i < 1) return null;
-      const t = STRATEGIES["martin-triangle"].triangle(st, i - 1); if (!t || !(t.apex > i)) return null; // Dreieck bis zur Vorkerze intakt, Spitze noch vor uns …
-      const c = st.c[i], su = (t.H2.v - t.H1.v) / (t.H2.j - t.H1.j), sl = (t.L2.v - t.L1.v) / (t.L2.j - t.L1.j);
-      const upI = t.H1.v + su * (i - t.H1.j), loI = t.L1.v + sl * (i - t.L1.j);
-      const brk = c > upI ? 1 : c < loI ? -1 : 0; if (!brk) return null;    // … und Kerze i schließt außerhalb
       const tr = st.trend[i], info = `Richtung 5m/10m/15m: ${[st.d5[i], st.d10[i], st.d15[i]].map((x) => (x > 0 ? "↑" : x < 0 ? "↓" : "–")).join(" ")}`;
-      if (brk !== tr) return { side: "observe", dir: brk, tag: `Dreiecksausbruch ${brk > 0 ? "nach oben" : "nach unten"} ${tr ? "gegen die Marktrichtung" : "ohne klare Marktrichtung"} – nicht gehandelt (${info})` };
-      const stop = brk === 1 ? Math.min(loI, t.L2.v) : Math.max(upI, t.H2.v);
-      if (!(brk === 1 ? stop < c : stop > c)) return null;
-      const T = (j) => st.bars[j].time, s0 = Math.min(t.H1.j, t.L1.j);
-      const draw = [{ label: "Obere Dreieckslinie", a: { t: T(s0), p: t.H1.v + su * (s0 - t.H1.j) }, b: { t: T(i), p: upI } }, { label: "Untere Dreieckslinie", a: { t: T(s0), p: t.L1.v + sl * (s0 - t.L1.j) }, b: { t: T(i), p: loI } }];
-      return { side: "entry", dir: brk, stop, targets: [], maxBars: 0, draw, tag: `Dreiecksausbruch ${brk > 0 ? "oben" : "unten"} mit dem Markt (${info})` };
+      let observed = null;
+      for (const sc of st.scales) {
+        const t = STRATEGIES["martin-triangle"].triangle(st, i - 1, sc); if (!t || !(t.apex > i)) continue; // Dreieck bis zur Vorkerze intakt, Spitze noch vor uns …
+        const c = st.c[i], upI = t.H1.v + t.su * (i - t.H1.j), loI = t.L1.v + t.sl * (i - t.L1.j);
+        const brk = c > upI ? 1 : c < loI ? -1 : 0; if (!brk) continue;     // … und Kerze i schließt außerhalb
+        const rel = brk === tr ? "mit dem Markt" : tr ? "gegen die Marktrichtung" : "ohne klare Marktrichtung";
+        if (brk !== tr && !st.p.all) { observed = observed || { side: "observe", dir: brk, k: sc.k, tag: `Dreiecksausbruch ${brk > 0 ? "nach oben" : "nach unten"} ${rel} – nicht gehandelt (${info})` }; continue; }
+        const stop = brk === 1 ? Math.min(loI, t.L2.v) : Math.max(upI, t.H2.v);
+        if (!(brk === 1 ? stop < c : stop > c)) continue;
+        const T = (j) => st.bars[j].time, s0 = t.start;
+        const draw = [{ label: "Obere Dreieckslinie", a: { t: T(s0), p: t.H1.v + t.su * (s0 - t.H1.j) }, b: { t: T(i), p: upI } }, { label: "Untere Dreieckslinie", a: { t: T(s0), p: t.L1.v + t.sl * (s0 - t.L1.j) }, b: { t: T(i), p: loI } }];
+        return { side: "entry", dir: brk, stop, targets: [], maxBars: 0, draw, k: sc.k, tag: `Dreiecksausbruch ${brk > 0 ? "oben" : "unten"} ${rel} (Swing-Größe ${sc.k}, ${info})` };
+      }
+      return observed;
     },
   };
   // 9) 3R-Versionen (Vorgabe Bots: Ziel ≥ 3 R NACH geschätzten Kosten). Eigene Strategieversionen – eigene Lab-Validierung.
@@ -326,7 +338,7 @@
       },
       decide(w, i, pos) {
         const o = base.decide(w.st, i, pos); if (!o || o.side !== "entry") return o;
-        if (o.dir === -1 && w.mkt.dir[i] !== -1) {
+        if (o.dir === -1 && !base.exemptShortRule && w.mkt.dir[i] !== -1) {
           const info = w.mkt.tfs.map((x, k) => `${tfName(x)} ${w.mkt.dirs[k][i] > 0 ? "↑" : w.mkt.dirs[k][i] < 0 ? "↓" : "–"}`).join(" · ");
           return { side: "observe", dir: -1, tag: `Short-Signal (${o.tag || base.name}) nicht gehandelt – Markt nicht bearish (${info})` };
         }

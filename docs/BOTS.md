@@ -1,5 +1,25 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## Stand 4.10 (2026-12-03) – Golden Martin Ratio 2.0: große Dreiecke, jeder Ausbruch
+
+Entscheidung des Nutzers nach Messung (Martin-Strategie `martin-triangle` Version 2.0):
+
+* **Große Dreiecke:** Hochs und Tiefs werden auf vier Swing-Größen gesucht: 5, 8, 13 und 21 Kerzen links und rechts bestätigt. So entstehen Dreiecke über Stunden wie in den eToro-Charts des Nutzers. Gesucht wird von klein nach groß, der erste Ausbruch zählt.
+* **Jeder Ausbruch wird gehandelt**, nach oben wie nach unten. Die Marktrichtung (15m/10m/5m) steht nur noch in der Begründung („mit dem Markt“ / „gegen die Marktrichtung“).
+* **Ausnahme:** Dieser Bot ist von der Regel „Short nur im bearischen Markt“ ausgenommen (`exemptShortRule`). Für alle anderen Bots gilt sie weiter.
+* Stop hinter dem Dreieck, Ziel 3 R nach Kosten. Der Kostenfilter der Risk Engine (Kosten ≤ 0,25 R) bleibt aktiv.
+
+Messung auf PAXG/USDT 1m, 04.10.–03.12.2026 (ca. 42 Handelstage), mit Kostenfilter wie live:
+
+| | Trades | pro Tag | Treffer | nach Kosten | Summe |
+|---|---|---|---|---|---|
+| Version 1.0 (kleine Dreiecke, nur mit Trend) | 111 | 2,6 | 23 % | −0,11 R | −11,7 R |
+| **Version 2.0** (große Dreiecke, jeder Ausbruch) | 207 | 4,9 | 29 % | **+0,16 R** | **+33,8 R** |
+
+* Vorbehalt: Die erste Datenhälfte liegt bei etwa ±0 R (−0,02 R), die zweite bei +0,32 R. Das Ergebnis hängt von der Marktphase ab.
+* Die Variante wurde aus 96 getesteten Varianten ausgewählt, ein Teil des Vorsprungs kann Zufall sein.
+* Ob sie trägt, zeigt erst der laufende Paper-Betrieb.
+
 ## Stand 4.8 (2026-12-03) – Regel: Short nur im bearischen Markt
 
 Gilt für alle Bot-Strategien (alle 3R-Versionen in `web/js/lab.js`, Version `…-3R.2`), im Backtest, im Research und live:

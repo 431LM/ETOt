@@ -179,7 +179,7 @@
       "mode": "always",
       "candidates": [],
       "lockStrategy": true,
-      "_strategy": "Martin-Strategie (Vorgabe): Richtung 15m/10m/5m, Dreieck auf 1m, Ausbruch nur mit der Marktrichtung; Stop hinter Dreieck, Ziel 3R nach Kosten. Strategie fest, kein Wechsel.",
+      "_strategy": "Martin-Strategie 2.0 (Entscheidung des Nutzers): große Dreiecke auf 1m (Swing-Größen 5/8/13/21), JEDER Ausbruch wird gehandelt – Ausnahme von der Regel 'Short nur bearish'; Richtung 15m/10m/5m nur als Begründung; Stop hinter Dreieck, Ziel 3R nach Kosten. Strategie fest.",
       "stakeEur": 100,
       "levMin": 20,
       "levMax": 100,

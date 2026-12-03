@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.10.0 – 2026-12-03 (Golden Martin Ratio 2.0)
+* Martin-Strategie 2.0:
+  * große Dreiecke auf 1m (Swing-Größen 5/8/13/21)
+  * jeder Ausbruch wird gehandelt, nach oben und unten
+  * Ausnahme von der Short-Regel nur für diesen Bot
+* Messung (2 Monate, mit Kosten): 4,9 Trades/Tag, +0,16 R statt 2,6/Tag und −0,11 R. Vorbehalte in docs/BOTS.md.
+* Trade-Chart zeigt das Dreieck der Swing-Größe, die den Ausbruch ausgelöst hat.
+
 ## 4.9.0 – 2026-12-03 (GO-Knopf: Trade verlassen)
 * Jeder Bot mit offenem Trade hat einen roten **GO**-Knopf („Get out“). Er sitzt auf der Bot-Karte und oben im Trade-Chart.
 * GO schließt die offene Paper-Position nach Bestätigung sofort zum aktuellen Kurs, inklusive Kosten. Der Bot läuft danach weiter.
