@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.11.0 – 2026-12-03 (Live-Auswertung, Reset, Break-even)
+* Erster Live-Tag ausgewertet: 25 Trades, Tabelle und Befunde in docs/BOTS.md.
+* `gold-vwap` wird zurückgesetzt. Seine beiden Verlust-Shorts gegen den Aufwärtstrend lagen vor der Short-Regel. Der Lauf wird archiviert, neues Konto.
+* Neuer Reset-Mechanismus per Konfiguration (`resetRev`): wartet auf eine offene Position, archiviert, wird nur einmal ausgeführt.
+* Break-even ab +1 R (`beR`) für Momentum, RSI und Donchian 5m, nach Messung in beiden Datenhälften. Bei den übrigen Strategien schadete Break-even.
 ## 4.10.0 – 2026-12-03 (Golden Martin Ratio 2.0)
 * Martin-Strategie 2.0:
   * große Dreiecke auf 1m (Swing-Größen 5/8/13/21)

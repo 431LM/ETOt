@@ -188,3 +188,16 @@ test("Golden Martin Ratio: 1m-Bot mit fester Martin-Strategie – Research tausc
   assert.equal(s.only[0], "martin-triangle-3r", "Strategie bleibt fest"); assert.ok(s.esc.killed); assert.equal(s.mode, "STOPPED");
   assert.ok(s.log.some((l) => /Strategie ist fest/.test(l.msg)));
 });
+
+test("Reset per Konfiguration (resetRev): wartet auf offene Position, archiviert den Lauf, neues Konto, nur einmal je Revision", () => {
+  const W = require("../../server/worker.js"), b = W.bots.get("gold-vwap"), s = b.s, now = Math.floor(Date.now() / 1000);
+  assert.ok(b.cfg.resetRev, "gold-vwap hat eine Reset-Revision"); s.esc.resetRev = null;
+  s.acct.closed = [{ fillTime: now - 500, r: -1.2, pnlEur: -37 }]; s.acct.balance = s.acct.start - 37; s.acct.positions = [{ seq: 9 }];
+  assert.equal(W.applyReset(b, now), false, "offene Position → noch kein Reset"); assert.ok(s.log.some((l) => /angefordert/.test(l.msg)));
+  s.acct.positions = []; const runs = s.esc.runs.length;
+  assert.equal(W.applyReset(b, now), true); assert.equal(s.esc.runs.length, runs + 1, "Lauf archiviert, nicht gelöscht");
+  assert.equal(s.esc.runs[s.esc.runs.length - 1].trades, 1); assert.equal(s.acct.balance, s.acct.start); assert.equal(s.acct.closed.length, 0);
+  assert.equal(W.applyReset(b, now), false, "dieselbe Revision nur einmal");
+  for (const id of ["gold-momentum", "gold-rsi", "gold-donchian"]) assert.equal(W.bots.get(id).cfg.beR, 1, id + ": Break-even ab 1 R");
+  for (const id of ["gold-trend", "gold-sweep", "gold-vwap", "gold-breakout", "gold-martin"]) assert.ok(!W.bots.get(id).cfg.beR, id + ": kein Break-even (Messung schlechter)");
+});

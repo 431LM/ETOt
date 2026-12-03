@@ -149,3 +149,15 @@ test("GO (Get out): offene Position zum aktuellen Kurs schließen, Bot läuft we
   assert.equal(s.acct.positions.length, 0); assert.equal(s.mode, "RUNNING", "Bot läuft weiter");
   const t = s.acct.closed[s.acct.closed.length - 1]; assert.ok(/GO/.test(t.reason)); assert.ok(t.r > 0.4 && t.r <= 0.5);
 });
+
+test("Break-even: ab +1 R Stop auf Einstand; Rücklauf schließt bei 0 R statt −1 R (Stop (Einstand))", () => {
+  const MMg = require("../js/megamind.js"), T = 1796200000;
+  const s = MMg.newState({ market: "GOLD", tf: 300, balance: 100000, now: T }); MMg.control(s, "START", { now: T });
+  const pos = { id: "y", seq: 1, strategy: "momentum-3r", strategyName: "M", dir: 1, signalTime: T, fillTime: T, entry: 3650, stop: 3640, sl: 3640, risk: 10, units: 1, riskEur: 10, fx: 1, left: 1, realized: 0, costR: 0, slipPx: 0,
+    targets: [{ price: 3660, frac: 0, be: true, done: false }, { price: 3680, frac: 1, done: false }], maxBars: 0, barsHeld: 0, mfeR: 0, maeR: 0, features: {}, regime: [] };
+  s.acct.positions.push(pos); s.acct.seq = 1; const c = { spread: 0, slippage: 0 };
+  MMg.onTick(s, { now: T + 60, price: 3661, cost: c });
+  assert.equal(s.acct.positions.length, 1, "Position bleibt offen – frac 0 schließt nichts"); assert.equal(pos.sl, 3650, "Stop auf Einstand");
+  MMg.onTick(s, { now: T + 120, price: 3649.9, cost: c });
+  const t = s.acct.closed[s.acct.closed.length - 1]; assert.equal(t.reason, "Stop (Einstand)"); assert.ok(Math.abs(t.r) < 0.05, "≈ 0 R statt −1 R");
+});

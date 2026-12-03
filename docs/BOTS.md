@@ -1,5 +1,40 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## Stand 4.11 (2026-12-03) – Auswertung des ersten Live-Tages, Reset, Break-even
+
+**Live-Auswertung 03.12.2026 (Paper, 25 abgeschlossene Trades, 8 Gold-Bots; BTC-Bots ohne Trade, weil die Kosten-Prüfung die Signale abgelehnt hat).** Bei 1–6 Trades je Bot ist das kein statistischer Beleg.
+
+| Bot | Trades | € | Befund |
+|---|---|---|---|
+| Gold Trend (toi-core) | 2 | +6 | #1: lag bei +1,96 R, wurde aber erst per Zeit-Stop bei +0,27 R geschlossen. #2: Tagesende-Schließung bei −0,27 R |
+| Gold Sweep (turtle-soup) | 3 | +29 | 2 Gewinne per Zeit-Stop, 1 Verlust: Stop sofort getroffen, Kosten 0,29 R. Backtest 2 Monate: −0,51 R/Trade, deutlich negativ |
+| Gold Momentum | 3 | +74 | +1,78 R; +0,13 R (lag bei +1,53 R); −0,79 R |
+| Gold VWAP | 2 | −67 | **Fehler:** beide Trades waren Shorts gegen einen steigenden Markt (3.640 → 3.750). Gestoppt nach 0 bzw. 1 Kerze. Beide liegen vor der Short-Regel (4.8.0), die seitdem 11 solche Signale gesperrt hat |
+| Gold RSI | 6 | +41 | Viele kleine Ergebnisse (−0,37 bis +0,79 R), Ausstieg jeweils über die Strategie-Regel (Schluss über SMA5) |
+| Gold Donchian 5m | 6 | +92 | 2× Ziel 3R (+197 €). #4 lag bei +0,67 R, #5 bei +1,19 R, beide endeten mit vollem Stop |
+| Gold Breakout 15m | 2 | +98 | +3,09 R Ziel; −1,04 R |
+| Golden Martin Ratio | 1 | +92 | +3,18 R Ziel |
+
+**Maßnahmen:**
+
+1. **Reset `gold-vwap`.** Konfiguration in `bots.json`: `resetRev` + `resetReason`. Der Worker setzt den Bot erst zurück, wenn keine Position offen ist. Der Lauf wird archiviert, nicht gelöscht, und das Gesamt-G/V über alle Läufe bleibt sichtbar. Danach startet ein neues Konto; Lernfilter bleiben erhalten. Jede Revision wird nur einmal ausgeführt.
+2. **Break-even ab +1 R (`beR: 1`)** nur für Momentum, RSI und Donchian 5m. Ab +1 R wird der Stop auf den Einstieg gezogen; das 3R-Ziel bleibt.
+
+   Gemessen auf PAXG 5m vom 24.09. bis 02.12.2026, mit Kosten:
+
+   | Strategie | ohne BE | mit BE ab 1 R | Hälfte 1 | Hälfte 2 |
+   |---|---|---|---|---|
+   | Momentum | −0,140 R | −0,101 R | −63 → −51 | −7 → −1 |
+   | RSI(2) | −0,041 R | −0,014 R | −12 → −7 | −4 → +1 |
+   | Donchian 5m | −0,112 R | −0,038 R | −44 → −27 | +1 → +12 |
+
+   Alle drei Strategien bleiben im Backtest **negativ**. Break-even verringert nur die Verluste und macht sie nicht profitabel.
+
+   Kein Break-even, weil es dort schlechter war: TOI-Core (+0,058 → +0,042), Sweep, VWAP (+0,060 → −0,042), Donchian 15m und Martin (+0,109 → −0,115). Diese Strategien brauchen den vollen Rücklauf-Spielraum bis zum 3R-Ziel.
+3. **Nicht geändert:**
+   * Spread-Modell und Long-Regel: die Entscheidung des Nutzers steht noch aus.
+   * Turtle-Soup (`gold-sweep`) ist im Backtest klar negativ. Das ist gemeldet, aber nicht ausgetauscht, weil ein Strategiewechsel eine Entscheidung des Nutzers ist.
+
 ## Stand 4.10 (2026-12-03) – Golden Martin Ratio 2.0: große Dreiecke, jeder Ausbruch
 
 Entscheidung des Nutzers nach Messung (Martin-Strategie `martin-triangle` Version 2.0):

@@ -3497,7 +3497,7 @@ const EXAMPLES = {
         if (tg.done || !(d === 1 ? p >= tg.price : p <= tg.price)) continue;
         const fr = Math.min(tg.frac, ps.left), c = ctx.cost;
         ps.realized += fr * d * (tg.price - ps.entry) / ps.risk; ps.costR += fr * sideCost(c, tg.price) / ps.risk; ps.slipPx += fr * slipOnly(c, tg.price); ps.left -= fr; tg.done = true;
-        log(s, ctx.now, "POSITION MANAGEMENT", `Teilziel ${f2(tg.price)} erreicht (${Math.round(fr * 100)} %)${tg.be ? " – Stop auf Einstand" : ""}`, "ok", ps.id);
+        log(s, ctx.now, "POSITION MANAGEMENT", fr > 0 ? `Teilziel ${f2(tg.price)} erreicht (${Math.round(fr * 100)} %)${tg.be ? " – Stop auf Einstand" : ""}` : `Kurs ${f2(tg.price)} erreicht – Stop auf Einstand (Break-even)`, "ok", ps.id);
         if (tg.be) ps.sl = ps.entry;
         if (ps.left <= 1e-9) { ps.left = 0; t = finish(s, ps, ctx.now, tg.price, "Ziel"); break; }
       }
@@ -3679,6 +3679,7 @@ const EXAMPLES = {
       if (Lab.STRATEGIES[cd.id].base && ctx.minNetR) { // 3R-Versionen: Ziel auf den echten Einstieg und die echten Kosten beziehen
         const cpu = c.spread + 2 * c.slippage + 2 * ((c.commissionPct || 0) + (c.slipPct || 0)) / 100 * price;
         o.targets = [{ r: (ctx.minNetR * (riskDist + cpu) + cpu) / riskDist, frac: 1 }];
+        if (ctx.beR > 0) o.targets.unshift({ r: ctx.beR, frac: 0, be: true }); // Break-even: Stop auf Einstand ab +beR (gemessen, docs/BOTS.md 4.11)
       }
       const targets = (o.targets || []).map((t) => price + o.dir * t.r * riskDist);
       const rc = Risk.evaluate({ dir: o.dir, entry: price, sl: o.stop, targets, noTarget: !targets.length, spread: c.spread, slippage: c.slippage + (c.slipPct || 0) / 100 * price, commissionPct: c.commissionPct || 0, time: now, dataStatus: ctx.dataGate.status },

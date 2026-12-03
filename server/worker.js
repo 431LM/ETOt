@@ -82,6 +82,18 @@ function archiveRun(s, reason, now) {
     trades: a.closed.length, wins: p.wins, losses: p.losses, expR: p.windows.all.mean, reason, closed: a.closed });
 }
 function freshAccount(s, start) { s.acct = { start, balance: start, peak: start, positions: [], pos: null, closed: [], seq: 0 }; s.lastBar = null; }
+/** Manueller Reset per Konfiguration (bots.json: resetRev + resetReason). Wird nur ohne offene Position ausgeführt;
+ *  der bisherige Lauf wird archiviert (nie gelöscht), Lernfilter/Hypothesen bleiben, neues Konto mit Startkapital. */
+function applyReset(b, now) {
+  const s = b.s, rev = b.cfg.resetRev; if (!rev || s.esc.resetRev === rev) return false;
+  if (s.acct.positions.length) { if (s.esc.resetWait !== rev) { s.esc.resetWait = rev; MM.note(s, now, "CONTROL", `Reset ${rev} angefordert – wird nach Schließen der offenen Position ausgeführt`, "warn"); } return false; }
+  const start = CFG.startBalance || 1000, why = b.cfg.resetReason || "manueller Reset";
+  if (s.acct.closed.length) archiveRun(s, `Reset ${rev}: ${why}`, now);
+  freshAccount(s, start); s.esc.level = 0; s.esc.resetRev = rev; delete s.esc.resetWait;
+  s.learn.adaptations.push({ t: now, kind: "RESET", strategy: s.only[0], reason: why });
+  MM.note(s, now, "CONTROL", `RESET ${rev}: ${why} → Lauf archiviert, neues Konto ${start.toLocaleString("de-DE")} € (Lernfilter bleiben)`, "warn");
+  return true;
+}
 /** Kandidaten-Reihenfolge: Research-Rangliste (qualifizierte zuerst), sonst Konfiguration. */
 function candidateOrder(b) {
   const cfgList = [b.cfg.strategy].concat(b.cfg.candidates || []), rr = research && research.bots && research.bots[b.cfg.id];
@@ -170,7 +182,7 @@ async function cycle() {
       const gate = D.signalsAllowed(ds, tf);
       const mk = CFG.markets[cfg.market] || {};
       const ctx = { now, bars: closed.slice(-900), histBars: closed, price, dataGate: { ok: gate.ok, reason: gate.reason || "", status: ds.status }, eurusd: fx, evidence: evidenceFor(cfg.market, tf),
-        cost: mk.cost, killSwitch: worker.killSwitch, goldHours: gold, minNetR: 3,
+        cost: mk.cost, killSwitch: worker.killSwitch, goldHours: gold, minNetR: 3, beR: cfg.beR || 0,
         limits: Object.assign({ riskPct: s.riskPct, maxRiskPct: 3, minRR: 2.999, maxLeverage: mk.maxLeverage || 1, maxExposurePct: (mk.maxLeverage || 1) * 100, isolatedMargin: true, maxPositions: cfg.maxPositions || 1, maxOpenRiskPct: cfg.maxOpenRiskPct || 3, maxTradesPerDay: cfg.maxTradesPerDay || 6 },
           cfg.stakeEur ? { stakeEur: cfg.stakeEur, levMin: cfg.levMin || 20, levMax: Math.min(cfg.levMax || 100, mk.maxLeverage || 100), maxLeverage: Math.min(cfg.levMax || 100, mk.maxLeverage || 100), maxExposurePct: 100000 } : {},
           cfg.cooldownMin !== undefined ? { cooldownMin: cfg.cooldownMin } : {}, cfg.maxConsecLosses ? { maxConsecLosses: cfg.maxConsecLosses } : {}) };
@@ -181,6 +193,7 @@ async function cycle() {
       else if (s.acct.positions.length && Number.isFinite(price)) { MM.onTick(s, ctx); b.dirty = true; }
       for (const t of s.acct.closed.slice(before)) log(`${cfg.id}: Trade #${t.seq} ${t.reason} ${t.r.toFixed(2)} R ${t.pnlEur.toFixed(2)} €`);
       if (s.acct.positions.length > hadN) { const np = s.acct.positions[s.acct.positions.length - 1]; log(`${cfg.id}: eröffnet #${np.seq} ${np.dir === 1 ? "Long" : "Short"} @ ${np.entry} (${s.acct.positions.length} offen)`); }
+      if (applyReset(b, now)) { b.dirty = true; log(`${cfg.id}: Reset ${cfg.resetRev} ausgeführt`); }
       const esc = escalate(b, now); if (esc) { b.dirty = true; log(`${cfg.id}: Eskalation → ${esc}`); }
       b.robot = MM.robotState(b.s, now); b.data = { status: ds.status, reasons: ds.reasons, ageS: ds.ageS };
       if (b.dirty) { writeAtomic(b.file, MM.serialize(b.s)); b.dirty = false; }
@@ -323,4 +336,4 @@ if (require.main === module) {
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
   if (RUN_SECONDS > 0) setTimeout(() => { const wait = () => (busy ? setTimeout(wait, 500) : stop()); wait(); }, RUN_SECONDS * 1000);
 }
-module.exports = { cycle, botSummary, bots, server, worker, evidenceFor, escalate, failureOf, dayEnd, applyResearch, setResearch: (r) => { research = r; } };
+module.exports = { cycle, botSummary, bots, server, worker, evidenceFor, escalate, applyReset, failureOf, dayEnd, applyResearch, setResearch: (r) => { research = r; } };

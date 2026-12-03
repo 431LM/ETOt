@@ -72,7 +72,8 @@
       "maxTradesPerDay": 100,
       "cooldownMin": 5,
       "maxConsecLosses": 8,
-      "failDdEur": 2000
+      "failDdEur": 2000,
+      "beR": 1
     },
     {
       "id": "gold-vwap",
@@ -96,7 +97,9 @@
       "maxTradesPerDay": 100,
       "cooldownMin": 5,
       "maxConsecLosses": 8,
-      "failDdEur": 2000
+      "failDdEur": 2000,
+      "resetRev": "2026-12-03-a",
+      "resetReason": "Auswertung 03.12.: beide Trades waren Shorts gegen den steigenden Markt (vor Einführung der Short-Regel), je nach 0–1 Kerzen ausgestoppt (−67 €). Die Short-Regel sperrt solche Einstiege seitdem (11 gesperrte Short-Signale)."
     },
     {
       "id": "gold-rsi",
@@ -120,7 +123,8 @@
       "maxTradesPerDay": 100,
       "cooldownMin": 5,
       "maxConsecLosses": 8,
-      "failDdEur": 2000
+      "failDdEur": 2000,
+      "beR": 1
     },
     {
       "id": "gold-donchian",
@@ -144,7 +148,8 @@
       "maxTradesPerDay": 100,
       "cooldownMin": 5,
       "maxConsecLosses": 8,
-      "failDdEur": 2000
+      "failDdEur": 2000,
+      "beR": 1
     },
     {
       "id": "gold-breakout",
