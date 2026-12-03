@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.7.0 – 2026-12-03 (Aktiver Trade im Bot-Chart, neue Kerzenfarben)
+* Antippen eines Bots öffnet oben den Chart seines aktiven Trades, ohne Indikatoren:
+  * Einstieg mit Pfeil, Stop-Loss-Linie (rot) und Ziel (grün gestrichelt)
+  * gestrichelter Weg zum Ziel – ausdrücklich keine Vorhersage
+  * bei Golden Martin Ratio die Dreieckslinien
+  * darunter „Wieso?“ (Regel der Strategie in Worten + Signal), „Wohin?“ (Ziel, Abstand, R) und „Stop-Loss“ (Kurs, Verlust am Stop, Einsatz · Hebel)
+  * mehrere offene Trades per Umschalter
+* Kerzenfarben in allen Charts: steigend Türkis/Mint (#22B58C, Docht #1E878C), fallend dunkles Indigo/Violett (#3B2E7E, Docht #343055).
+* Server liefert je offener Position Strategie, Signal, Einstiegszeit, Markt-Regime und ggf. Zeichnung.
+
 ## 4.6.0 – 2026-12-03 (Golden Martin Ratio)
 * Neuer Gold-Bot **Golden Martin Ratio** (1m, 100 € Einsatz, 20–100×, 100.000 € Konto) mit der Martin-Strategie: Marktrichtung 15m/10m/5m, Dreieck auf 1m, Ausbruch nur mit der Marktrichtung, Stop hinter dem Dreieck, Ziel 3 R nach Kosten.
 * Strategie fest: kein Wechsel durch Research oder Eskalation, nur Feinjustierung; beim 2. Scheitern Kill-Switch.

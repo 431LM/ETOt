@@ -354,7 +354,7 @@
       const np = { id: `${s.market}-${s.tf}-${now}-${a.seq}`, seq: a.seq, strategy: cd.id, strategyName: cd.name, version: strat.version, pattern: strat.pattern ? PAT.CATALOG[strat.pattern].name : null, patternId: cd.patternId,
         dir: o.dir, signalTime: last.time, signalPrice: last.close, fillTime: now, entry: price, stop: o.stop, sl: o.stop, risk: riskDist, units: rc.sizing.units, riskEur: rc.sizing.units * riskDist / fx, fx,
         left: 1, realized: 0, costR: sideCost(c, price) / riskDist, slipPx: slipOnly(c, price), targets: (o.targets || []).map((t) => ({ price: price + o.dir * t.r * riskDist, frac: t.frac, be: !!t.be, done: false })),
-        maxBars: o.maxBars || 0, barsHeld: 0, checkedTo: last.time, mfeR: 0, maeR: 0, features: cd.features, regime: reg.labels, dataStatus: ctx.dataGate.status, riskOk: true, tag: o.tag, params: (s.params || {})[cd.id] || null, lev: rc.sizing.leverageSet || null, margin: rc.sizing.marginEur || null };
+        maxBars: o.maxBars || 0, barsHeld: 0, checkedTo: last.time, mfeR: 0, maeR: 0, features: cd.features, regime: reg.labels, dataStatus: ctx.dataGate.status, riskOk: true, tag: o.tag, draw: o.draw || null, params: (s.params || {})[cd.id] || null, lev: rc.sizing.leverageSet || null, margin: rc.sizing.marginEur || null };
       a.positions.push(np); sync(a);
       decision.trade = true; decision.opened = np.id;
       log(s, now, "PAPER EXECUTION", `Paper-Trade #${a.seq} eröffnet: ${o.dir === 1 ? "Long" : "Short"} ${cd.name} @ ${f2(price)} (Signal ${f2(last.close)}) · Stop ${f2(o.stop)}${targets.length ? " · Ziel " + f2(targets[targets.length - 1]) : " · Ausstieg per Strategieregel"} · ${rc.sizing.units.toFixed(4)} Einheiten · offen ${a.positions.length}/${maxPos}`, "ok", np.id);

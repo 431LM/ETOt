@@ -341,6 +341,17 @@
     #mbar .mkts { order: 4; } #mbar .mkts button { padding: 3px 9px; font-size: 11.5px; }
     #mbar .mright { order: 5; gap: 6px; } #mbar .mright .ibtn { padding: 4px 8px; font-size: 13px; } #dataPill { padding: 7px 9px; font-size: 11px; } #dataTxt { display: none; } #mbar .mright { margin-left: auto; }
   }
+  /* ── Bot: aktiver Trade im Chart ── */
+  #bdTrade h3 { display: flex; justify-content: space-between; align-items: center; margin-top: 0; }
+  .tcEmpty { padding: 14px; border: 1px dashed var(--line2); border-radius: 14px; color: var(--muted); margin-bottom: 14px; }
+  .tcTabs { margin-bottom: 8px; }
+  .tcHead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; } .tcLive { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .tcChart { height: 340px; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .why3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 10px 0 16px; }
+  .w3 { background: var(--bg2); border: 1px solid var(--line); border-radius: 14px; padding: 12px; font-size: 12.5px; display: grid; gap: 4px; }
+  .w3 .k { font-size: 11px; letter-spacing: .4px; text-transform: uppercase; color: var(--accent); } .w3.to .k { color: var(--buy); } .w3.sl .k { color: var(--sell); }
+  .w3 .mu { font-size: 11px; }
+  @media (max-width: 700px) { .why3 { grid-template-columns: 1fr; } .tcChart { height: 280px; } }
   /* ── Chart: Ebenen hinter einem Knopf ── */
   .layersWrap { position: relative; } .layersPop { display: none; position: absolute; top: calc(100% + 8px); left: 0; z-index: 20; width: min(560px, 86vw); padding: 12px; background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 18px 40px rgba(0,0,0,.7); }
   .layersPop.open { display: flex; flex-wrap: wrap; gap: 6px; }

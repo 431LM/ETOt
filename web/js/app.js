@@ -23,6 +23,8 @@
   const $ = (id) => document.getElementById(id);
   const na = TOI.na;
   const MARKETS = D.MARKETS, TF_LABEL = D.TF_LABEL;
+  // Kerzenfarben (alle Charts): steigend Türkis/Mint, fallend dunkles Indigo/Violett
+  const CANDLE = { up: "#22B58C", wickUp: "#1E878C", down: "#3B2E7E", wickDown: "#343055" };
   const CHART_TFS = [60, 300, 900, 1800, 3600, 14400, 86400, 604800];
 
   // ═══════════════ Einstellungen ═══════════════
@@ -205,7 +207,7 @@
   }, extra || {});
   const chart = LWC.createChart($("chartMain"), chartOpts({ rightPriceScale: { borderColor: "#1A1D24", minimumWidth: 72, scaleMargins: { top: 0.08, bottom: 0.12 } } }));
   const sub = LWC.createChart($("chartSub"), chartOpts({ timeScale: { borderColor: "#1A1D24", timeVisible: true, rightOffset: 36 }, handleScale: { axisPressedMouseMove: false } }));
-  const candles = chart.addCandlestickSeries({ upColor: "#00FF66", downColor: "#FF1E56", borderVisible: false, wickUpColor: "#00FF66", wickDownColor: "#FF1E56" });
+  const candles = chart.addCandlestickSeries({ upColor: CANDLE.up, downColor: CANDLE.down, borderVisible: false, wickUpColor: CANDLE.wickUp, wickDownColor: CANDLE.wickDown });
   const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
   chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.86, bottom: 0 }, visible: false });
   const lo = (color, w, extra) => Object.assign({ color, lineWidth: w || 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, extra || {});
@@ -1417,7 +1419,7 @@
       } });
   } catch (e) { logErr("MEGAMIND", e); }
   try {
-    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, area: () => S.area, serverChanged: () => { if (MMUI) MMUI.renderFab(); if (curView === "radar") renderRadar(); if (curView === "dash" && HOME) HOME.render(); } });
+    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, LWC, CANDLE, chartOpts, tz: TZ, bars: (m, tf, n) => D.binance(MARKETS[m]).history(tf, n), area: () => S.area, serverChanged: () => { if (MMUI) MMUI.renderFab(); if (curView === "radar") renderRadar(); if (curView === "dash" && HOME) HOME.render(); } });
   } catch (e) { logErr("Bots", e); }
   try {
     HOME = window.TOIHome.init({ LWC, esc, eur, px, ago, fmtT, area: () => S.area, bots: () => BOTS, mmState: () => (MMUI ? MMUI.state : null), killSwitch: () => !!S.killSwitch,

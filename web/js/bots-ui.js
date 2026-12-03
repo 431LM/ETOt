@@ -7,6 +7,7 @@
   "use strict";
   const KEY = "toi.server.v1";
   let A = null, cfg = { url: "", token: "" }, ov = null, err = null, timer = null, sel = null, detail = null;
+  let tc = null, tcKey = "", tcSel = 0; // Trade-Chart in der Bot-Ansicht
   const $ = (id) => document.getElementById(id);
   const sg = (x, d = 2) => (Number.isFinite(x) ? (x > 0 ? "+" : "") + x.toFixed(d).replace(".", ",") : "—");
   const f2 = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d).replace(".", ",") : "—");
@@ -90,12 +91,15 @@
     if ($("srvForget")) $("srvForget").onclick = () => { cfg = { url: "", token: "" }; store(); ov = null; render(); };
   }
   async function openDetail(id, quiet) {
-    sel = id; const box = $("botDetail"); box.hidden = false;
-    if (!quiet) box.innerHTML = '<div class="hint">Lade Journal …</div>';
-    try { detail = await api("/api/bot/" + id); } catch (e) { box.innerHTML = `<div class="no">${A.esc(e.message)}</div>`; return; }
+    const box = $("botDetail"); box.hidden = false;
+    if (sel !== id || !$("bdBody")) { dropChart(); tcSel = 0; box.innerHTML = '<div id="bdTrade"></div><div id="bdBody"><div class="hint">Lade Journal …</div></div>'; }
+    sel = id;
+    try { detail = await api("/api/bot/" + id); } catch (e) { $("bdBody").innerHTML = `<div class="no">${A.esc(e.message)}</div>`; return; }
+    if (sel !== id) return;
     const s = detail.state, b = detail.summary, tr = s.acct.closed.slice().reverse();
+    renderTrade(b);
     const hyp = (s.learn.hyps || []).slice().sort((x, y) => (y.updated || 0) - (x.updated || 0)).slice(0, 12);
-    box.innerHTML = `<h3><span>${A.esc(b.name)} · Journal & Lernen</span><button class="btn" type="button" id="bdClose">Schließen</button></h3>
+    $("bdBody").innerHTML = `<h3><span>${A.esc(b.name)} · Journal & Lernen</span></h3>
       <div class="mu">${A.esc(b.instrument)} · ${A.TF_LABEL[b.tf]} · ${A.esc(b.strategyName)} v${A.esc(b.version)} · Evidenz: ${A.esc(b.evidenceState || "—")} ${b.evidence && Number.isFinite(b.evidence.e) ? `(OOS ${sg(b.evidence.e, 3)} R, n=${b.evidence.n}, ${A.esc(b.evidence.src || "")})` : ""}</div>
       <h4>Trades (${tr.length})</h4>${tr.length ? `<div class="tw"><table class="mmT"><tr><th>#</th><th>Ausstieg</th><th>Richtung</th><th>Entry → Exit</th><th>R</th><th>€</th><th>Grund</th><th>Analyse</th></tr>${tr.slice(0, 60).map((t) => `<tr><td>${t.seq}</td><td>${tm(t.exitTime)}</td><td>${t.dir === 1 ? "Long" : "Short"}</td><td>${A.px(t.entry)} → ${A.px(t.exitPrice)}</td><td class="${t.r >= 0 ? "ok" : "no"}">${sg(t.r)}</td><td class="${t.pnlEur >= 0 ? "ok" : "no"}">${A.eur(t.pnlEur, true)}</td><td>${A.esc(t.reason)}</td><td style="white-space:normal;max-width:360px">${t.analysis ? A.esc(t.analysis.entryQuality.label + " · " + t.analysis.exitQuality.label + " · " + (t.analysis.learnings[0] || "")) : ""}</td></tr>`).join("")}</table></div>` : '<div class="hint">Noch keine Trades – der Bot handelt nur bei frischem Signal, freigegebener/positiver Evidenz und bestandener Risikoprüfung.</div>'}
       <h4>Strategie-Suche (Research)</h4>${b.research ? `<table class="mmT"><tr><th>Strategie</th><th>qualifiziert</th><th>WF n</th><th>WF E[R]</th><th>Folds +</th><th>×2 Kosten</th><th>P(E≤0)</th><th>fehlt</th></tr>${b.research.ranking.map((r) => `<tr${r.strategy === b.strategy ? ' style="background:rgba(123,97,255,.08)"' : ""}><td>${A.esc(r.strategy)}</td><td>${r.qualified ? '<span class="ok">✓</span>' : '<span class="no">✗</span>'}</td><td>${r.wfTrades ?? "—"}</td><td class="${r.wfExpR > 0 ? "ok" : "no"}">${sg(r.wfExpR, 3)}</td><td>${r.wfFolds ?? "—"}/5</td><td>${sg(r.x2, 3)}</td><td>${f2(r.pMeanLE0)}</td><td style="white-space:normal">${A.esc((r.failed || []).join(", "))}</td></tr>`).join("")}</table><div class="mu">Aktuelle Feineinstellung: ${A.esc(JSON.stringify(b.params || {}))} · Lauf ${A.esc(b.research.at.slice(0, 16).replace("T", " "))} UTC</div>` : '<div class="hint">noch kein Research-Lauf</div>'}
@@ -103,8 +107,79 @@
       <h4>Hypothesen</h4>${hyp.length ? hyp.map((h) => `<div class="mmHyp"><div class="hd"><span>${A.esc(h.statement)}</span><span class="hs hs-${h.status}">${h.status}</span></div><div class="mu">${A.esc(h.why || "")} · nächste Prüfung: ${A.esc(h.next || "—")}</div></div>`).join("") : '<div class="hint">entstehen nach dem ersten geschlossenen Trade</div>'}
       <h4>Ereignisse (7 Tage: Signale, Risikoprüfungen, Trades, Lernen, Research)</h4>${(s.journal || []).length ? `<div class="mmLog" style="max-height:340px;overflow-y:auto">${s.journal.slice(-150).reverse().map((l) => `<div class="lv-${l.level}"><span class="t">${tm(l.t)}</span><span class="s">${A.esc(l.step)}</span><span>${A.esc(l.msg)}</span></div>`).join("")}</div>` : '<div class="hint">noch keine Ereignisse</div>'}
       <h4>Live-Log (Server)</h4><div class="mmLog">${s.log.slice(-60).reverse().map((l) => `<div class="lv-${l.level}"><span class="t">${new Date(l.t * 1000).toLocaleTimeString("de-DE")}</span><span class="s">${A.esc(l.step)}</span><span>${A.esc(l.msg)}</span></div>`).join("")}</div>`;
-    $("bdClose").onclick = () => { box.hidden = true; sel = null; };
+    $("bdClose").onclick = () => { box.hidden = true; sel = null; dropChart(); };
     if (!quiet) box.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  // ───────── Aktiver Trade im Chart (öffnet sich nur beim Antippen eines Bots): Wieso? Wohin? Stop-Loss ─────────
+  // Kurze Begründung je Strategie (Regeln aus web/js/lab.js, in Worten)
+  const WHY = {
+    "toi-core": "TOI-Signal: EMA-Trend, Marktstruktur und Score über der Schwelle, Auslöser auf der geschlossenen Kerze.",
+    "turtle-donchian": "Ausbruch: Schlusskurs über dem höchsten Hoch (Long) bzw. unter dem tiefsten Tief (Short) der letzten Kerzen – Turtle-Regel.",
+    "rsi2-connors": "Rücksetzer im Trend: Kurs auf der Trendseite des 200er-Durchschnitts, RSI(2) extrem – Rücklauf erwartet.",
+    "turtle-soup": "Liquiditäts-Sweep: Kurs stach unter ein älteres Tief (über ein älteres Hoch) und schloss wieder zurück – Fehlausbruch.",
+    "momentum": "Momentum: Schluss auf dem 20er-Hoch/-Tief, Kursänderung und EMA50 zeigen in dieselbe Richtung.",
+    "vwap-reversion": "Überdehnung: Kurs weit vom Tages-VWAP entfernt und RSI extrem – Rückkehr zum VWAP erwartet.",
+    "orb-session": "Eröffnungs-Ausbruch: Kurs verlässt die Spanne der ersten Handelsminuten (London/New York).",
+    "martin-triangle": "Martin-Strategie: Der Markt läuft auf 15m/10m/5m in eine Richtung, auf 1m hat sich ein Dreieck gebildet, der Kurs bricht in Marktrichtung aus (weiße Linien).",
+  };
+  function whyText(id, pattern) { const base = String(id || "").replace(/-3r$/, ""); return WHY[base] || (pattern ? `Formation „${pattern}“ ist bestätigt ausgebrochen.` : ""); }
+  function dropChart() { if (tc) { try { tc.chart.remove(); } catch (e) { /* leer */ } } tc = null; tcKey = ""; }
+  function renderTrade(b) {
+    const host = $("bdTrade"), P = b.positions || [];
+    const head = `<h3><span>${A.esc(b.name)}</span><button class="btn" type="button" id="bdClose">Schließen</button></h3>`;
+    if (!P.length) {
+      dropChart();
+      host.innerHTML = head + `<div class="tcEmpty">Kein aktiver Trade. Der Chart mit Einstieg, Ziel und Stop-Loss erscheint, sobald ${A.esc(b.name)} eine Position eröffnet.${b.decision && b.decision.reasons && b.decision.reasons[0] ? `<div class="mu" style="margin-top:6px">Gerade: ${A.esc(b.decision.reasons[0])}</div>` : ""}</div>`;
+      return;
+    }
+    if (tcSel >= P.length) tcSel = 0;
+    const q = P[tcSel], tgt = q.targets && q.targets.length ? q.targets[q.targets.length - 1] : null, d = q.dir;
+    const riskPx = Math.abs(q.entry - q.stop), tgtR = tgt != null && riskPx > 0 ? d * (tgt - q.entry) / riskPx : null;
+    const key = `${b.id}|${q.seq}`, fresh = key !== tcKey;
+    if (fresh || !$("bdChart")) {
+      dropChart();
+      host.innerHTML = head + (P.length > 1 ? `<div class="seg tcTabs" role="group" aria-label="Offene Trades">${P.map((x, k) => `<button type="button" data-tc="${k}" aria-pressed="${k === tcSel}">#${x.seq} ${x.dir === 1 ? "Long" : "Short"}</button>`).join("")}</div>` : "") +
+        `<div class="tcHead"><span class="side ${d === 1 ? "buy" : "sell"}">${d === 1 ? "Long" : "Short"}</span><b>Trade #${q.seq}</b><span class="mu">${A.esc(b.instrument)} · ${A.TF_LABEL[b.tf]} · seit ${tm(q.fillTime)}</span><b id="tcLive" class="tcLive"></b></div>
+        <div id="bdChart" class="tcChart"></div>
+        <div class="why3">
+          <div class="w3"><div class="k">Wieso?</div><b>${A.esc(q.strategyName || b.strategyName || q.strategy || "")}</b><div>${A.esc(whyText(q.strategy || b.strategy, q.pattern) || "Signal der Strategie auf der geschlossenen Kerze.")}</div>${q.tag ? `<div class="mu">Signal: ${A.esc(q.tag)}</div>` : ""}${q.regime && q.regime.length ? `<div class="mu">Markt beim Einstieg: ${A.esc(q.regime.join(", "))}</div>` : ""}</div>
+          <div class="w3 to"><div class="k">Wohin?</div><b>${tgt != null ? "Ziel " + A.px(tgt) : "Ausstieg per Strategieregel"}</b><div>${tgt != null ? `${d === 1 ? "+" : "−"}${A.px(Math.abs(tgt - q.entry))} vom Einstieg ${A.px(q.entry)}${Number.isFinite(tgtR) ? ` · ${f2(tgtR, 1)} R` : ""}` : "kein festes Ziel"}</div><div class="mu">Gestrichelt: Weg zum Ziel – keine Vorhersage, nur das Ziel der Strategie.</div></div>
+          <div class="w3 sl"><div class="k">Stop-Loss</div><b>${A.px(q.sl)}</b><div>${A.px(riskPx)} vom Einstieg · Verlust am Stop ≈ ${A.eur(q.riskEur)}</div>${q.margin ? `<div class="mu">Einsatz ${A.eur(q.margin)} · Hebel ${q.lev}×</div>` : ""}</div>
+        </div>`;
+      host.querySelectorAll("[data-tc]").forEach((x) => x.addEventListener("click", () => { tcSel = +x.dataset.tc; tcKey = ""; renderTrade(b); }));
+      const chart = A.LWC.createChart($("bdChart"), A.chartOpts({ rightPriceScale: { borderColor: "#1A1D24", minimumWidth: 64, scaleMargins: { top: 0.1, bottom: 0.1 } }, timeScale: { borderColor: "#1A1D24", timeVisible: true, secondsVisible: false, rightOffset: 4 } }));
+      const C = A.CANDLE, candles = chart.addCandlestickSeries({ upColor: C.up, downColor: C.down, borderVisible: false, wickUpColor: C.wickUp, wickDownColor: C.wickDown });
+      tc = { chart, candles, extra: [], lines: [], b, q }; tcKey = key;
+    }
+    tc.b = b; tc.q = q;
+    $("bdClose").onclick = () => { $("botDetail").hidden = true; sel = null; dropChart(); };
+    const live = $("tcLive"); if (live) { live.textContent = Number.isFinite(q.unrealR) ? `aktuell ${sg(q.unrealR)} R` : ""; live.className = "tcLive " + (q.unrealR >= 0 ? "ok" : "no"); }
+    drawTrade(fresh);
+  }
+  async function drawTrade(fit) {
+    const T = tc; if (!T) return;
+    const { b, q } = T, tf = b.tf, now = Math.floor(Date.now() / 1000), tz = A.tz || 0;
+    const need = Math.min(1000, Math.max(120, Math.ceil((now - q.fillTime) / tf) + 80));
+    let bars; try { bars = await A.bars(b.market, tf, need); } catch (e) { return; }
+    if (T !== tc || !bars || !bars.length) return;
+    const ct = (t) => t + tz, snap = (t) => Math.floor(t / tf) * tf;
+    T.candles.setData(bars.map((x) => ({ time: ct(x.time), open: x.open, high: x.high, low: x.low, close: x.close })));
+    for (const l of T.lines) T.candles.removePriceLine(l); T.lines = [];
+    for (const sx of T.extra) T.chart.removeSeries(sx); T.extra = [];
+    const d = q.dir, tgt = q.targets && q.targets.length ? q.targets[q.targets.length - 1] : null, LS = A.LWC.LineStyle;
+    T.lines.push(T.candles.createPriceLine({ price: q.entry, color: "#7B61FF", lineWidth: 1, lineStyle: LS.Solid, axisLabelVisible: true, title: "Einstieg" }));
+    T.lines.push(T.candles.createPriceLine({ price: q.sl, color: "#FF1E56", lineWidth: 2, lineStyle: LS.Solid, axisLabelVisible: true, title: q.sl !== q.stop ? "Stop-Loss (nachgezogen)" : "Stop-Loss" }));
+    if (tgt != null) T.lines.push(T.candles.createPriceLine({ price: tgt, color: "#00FF66", lineWidth: 2, lineStyle: LS.Dashed, axisLabelVisible: true, title: "Ziel" }));
+    const line = (pts, color, style, width) => { const sx = T.chart.addLineSeries({ color, lineWidth: width || 1, lineStyle: style, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }); sx.setData(pts); T.extra.push(sx); return sx; };
+    // Begründung im Chart: Formation/Dreieck, sofern die Strategie sie mitliefert
+    for (const g of q.draw || []) if (g.a && g.b && g.b.t > g.a.t) line([{ time: ct(snap(g.a.t)), value: g.a.p }, { time: ct(snap(g.b.t)), value: g.b.p }], "rgba(226,232,240,.75)", LS.Solid, 2);
+    // Wohin: gestrichelter Weg vom aktuellen Kurs zum Ziel (keine Vorhersage)
+    const last = bars[bars.length - 1], ahead = Math.max(8, Math.min(40, Math.round((last.time - q.fillTime) / tf) || 12));
+    if (tgt != null) line([{ time: ct(last.time), value: last.close }, { time: ct(last.time + ahead * tf), value: tgt }], d === 1 ? "rgba(0,255,102,.85)" : "rgba(0,255,102,.85)", LS.Dashed, 2);
+    line([{ time: ct(last.time), value: last.close }, { time: ct(last.time + ahead * tf), value: q.sl }], "rgba(255,30,86,.35)", LS.Dotted, 1);
+    T.candles.setMarkers([{ time: ct(snap(q.fillTime)), position: d === 1 ? "belowBar" : "aboveBar", color: "#7B61FF", shape: d === 1 ? "arrowUp" : "arrowDown", text: `${d === 1 ? "Long" : "Short"} #${q.seq}` }]);
+    if (fit) { const from = Math.max(bars[0].time, snap(q.fillTime) - 50 * tf); try { T.chart.timeScale().setVisibleRange({ from: ct(from), to: ct(last.time + ahead * tf) }); } catch (e) { T.chart.timeScale().fitContent(); } }
   }
   function init(hooks) {
     A = hooks; load();

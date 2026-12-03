@@ -302,7 +302,9 @@
       if (brk !== tr) return { side: "observe", dir: brk, tag: `Dreiecksausbruch ${brk > 0 ? "nach oben" : "nach unten"} ${tr ? "gegen die Marktrichtung" : "ohne klare Marktrichtung"} – nicht gehandelt (${info})` };
       const stop = brk === 1 ? Math.min(loI, t.L2.v) : Math.max(upI, t.H2.v);
       if (!(brk === 1 ? stop < c : stop > c)) return null;
-      return { side: "entry", dir: brk, stop, targets: [], maxBars: 0, tag: `Dreiecksausbruch ${brk > 0 ? "oben" : "unten"} mit dem Markt (${info})` };
+      const T = (j) => st.bars[j].time, s0 = Math.min(t.H1.j, t.L1.j);
+      const draw = [{ label: "Obere Dreieckslinie", a: { t: T(s0), p: t.H1.v + su * (s0 - t.H1.j) }, b: { t: T(i), p: upI } }, { label: "Untere Dreieckslinie", a: { t: T(s0), p: t.L1.v + sl * (s0 - t.L1.j) }, b: { t: T(i), p: loI } }];
+      return { side: "entry", dir: brk, stop, targets: [], maxBars: 0, draw, tag: `Dreiecksausbruch ${brk > 0 ? "oben" : "unten"} mit dem Markt (${info})` };
     },
   };
   // 9) 3R-Versionen (Vorgabe Bots: Ziel ≥ 3 R NACH geschätzten Kosten). Eigene Strategieversionen – eigene Lab-Validierung.
