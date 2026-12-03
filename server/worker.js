@@ -298,9 +298,9 @@ const server = http.createServer((req, res) => {
       if (!targets.length) return send(res, 404, { error: "Bot unbekannt" }, origin);
       for (const b of targets) {
         if (q.cmd === "RISK") { const r = Math.min(3, Math.max(0.1, +q.riskPct || 1)); b.s.riskPct = r; MM.note(b.s, nowS(), "CONTROL", `Risiko je Trade auf ${r} % gesetzt (Verlust am SL)`, "info"); }
-        else if (["START", "PAUSE", "RESUME", "STOP"].includes(q.cmd)) {
+        else if (["START", "PAUSE", "RESUME", "STOP", "EXIT"].includes(q.cmd)) {
           const f = feeds.get(`${b.cfg.market}|${b.cfg.tf}`), price = f && f.bars ? f.bars[f.bars.length - 1].close : NaN;
-          MM.control(b.s, q.cmd, { now: nowS(), price, cost: (CFG.markets[b.cfg.market] || {}).cost, evidence: evidenceFor(b.cfg.market, b.cfg.tf) });
+          MM.control(b.s, q.cmd, { now: nowS(), price, seq: q.seq === undefined ? NaN : +q.seq, cost: (CFG.markets[b.cfg.market] || {}).cost, evidence: evidenceFor(b.cfg.market, b.cfg.tf) });
         } else return send(res, 400, { error: "Befehl unbekannt" }, origin);
         writeAtomic(b.file, MM.serialize(b.s));
       }

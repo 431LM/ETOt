@@ -93,6 +93,12 @@ test("Server-API: Gesundheit/Übersicht ohne Token, Steuerung nur mit Token, COR
     await req("POST", "/api/control", { cmd: "RISK", bot: "gold-trend", riskPct: 7 }, { Authorization: "Bearer geheim123" });
     assert.equal(W.bots.get("gold-trend").s.riskPct, 3, "Risiko auf 3 % begrenzt");
     await req("POST", "/api/control", { cmd: "KILL" }, { Authorization: "Bearer geheim123" }); assert.equal(W.worker.killSwitch, true);
+    { // GO: offenen Trade manuell verlassen, Bot läuft weiter
+      const g = W.bots.get("gold-sweep"), f = W.feeds && W.feeds.get ? W.feeds.get("GOLD|300") : null;
+      assert.equal((await req("POST", "/api/control", { cmd: "EXIT", bot: "gold-sweep" })).code, 401, "GO nur mit Token");
+      const ex = await req("POST", "/api/control", { cmd: "EXIT", bot: "gold-sweep" }, { Authorization: "Bearer geheim123" }); assert.equal(ex.code, 200);
+      assert.ok(g.s.log.some((l) => /GO:/.test(l.msg)), "GO protokolliert"); void f;
+    }
     const d = await req("GET", "/api/bot/gold-trend"); assert.equal(d.code, 200); assert.ok(Array.isArray(d.body.state.log));
     assert.ok(fs.existsSync(path.join(dir, "bot-gold-trend.json")), "Zustand persistiert");
   } finally { W.server.close(); }

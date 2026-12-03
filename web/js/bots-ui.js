@@ -59,7 +59,7 @@
       <div class="bkv"><div><span>Konto</span><b>${A.eur(b.balance)}</b></div><div><span>G/V</span><b class="${b.pnl >= 0 ? "ok" : "no"}">${sg(b.pnlPct, 1)} %</b></div><div><span>Trades G:V</span><b>${b.wins}:${b.losses}</b></div><div><span>Ø R</span><b>${sg(w.mean)}</b></div></div>
       <div class="mu" style="font-size:11px">${b.book === "ALWAYS" ? "Dauerbetrieb · " : "nur mit Evidenz · "}Lauf ${b.run || 1}${b.escLevel ? " · nach 1. Scheitern neu gestartet" : ""}${b.killed ? ' · <b class="no">gestoppt: alle Strategien gescheitert</b>' : ""}${(b.runs || []).length ? ` · Gesamt seit Start <b class="${b.totalPnl >= 0 ? "ok" : "no"}">${A.eur(b.totalPnl, true)}</b>` : ""}</div>
       ${pos}<div class="why">${b.evidenceState === "EXCLUDED" ? "⛔ " + A.esc(b.evidenceReason || "") : A.esc((b.decision && b.decision.reasons[0]) || (b.evidenceState ? "Strategie " + b.evidenceState : "—"))}</div>
-      <div class="bctl" onclick="event.stopPropagation()"><button class="btn" data-c="${b.mode === "RUNNING" ? "PAUSE" : b.mode === "PAUSED" ? "RESUME" : "START"}">${b.mode === "RUNNING" ? "❚❚ Pause" : "▶ Start"}</button><button class="btn" data-c="STOP">■ Stop</button>
+      <div class="bctl" onclick="event.stopPropagation()"><button class="btn" data-c="${b.mode === "RUNNING" ? "PAUSE" : b.mode === "PAUSED" ? "RESUME" : "START"}">${b.mode === "RUNNING" ? "❚❚ Pause" : "▶ Start"}</button><button class="btn" data-c="STOP">■ Stop</button>${(b.positions || []).length ? `<button class="btn goBtn" data-c="EXIT" title="Get out – offenen Trade sofort verlassen">GO${b.positions.length > 1 ? " (" + b.positions.length + ")" : ""}</button>` : ""}
         ${b.stake ? `<span class="mu" style="font-size:11.5px;align-self:center">Einsatz ≤ ${A.eur(b.stake.eur)} · Hebel ${b.stake.levMin}–${b.stake.levMax}× · Verlust am Stop ≤ 90 % des Einsatzes</span>` : `<select data-risk aria-label="Risiko je Trade">${[1, 2, 3].map((r) => `<option value="${r}"${Math.round(b.riskPct) === r ? " selected" : ""}>Risiko ${r} % · SL ${Math.round(b.balance * r / 100)} € · TP ≥ ${Math.round(3 * b.balance * r / 100)} €</option>`).join("")}</select>`}</div>
       <div class="mu" style="font-size:10.5px">Quote Gewinner:Verlierer ${Number.isFinite(ratio) ? (ratio === Infinity ? "∞" : f2(ratio, 1)) + " : 1" : "—"} (Forschungsziel 10 : 1 – nur Anzeige, kein Optimierungsziel) · PF ${w.pf === Infinity ? "∞" : f2(w.pf)} · Max DD ${f2(b.ddPct, 1)} %</div></div>`;
   }
@@ -124,10 +124,16 @@
     "martin-triangle": "Martin-Strategie: Der Markt läuft auf 15m/10m/5m in eine Richtung, auf 1m hat sich ein Dreieck gebildet, der Kurs bricht in Marktrichtung aus (weiße Linien).",
   };
   function whyText(id, pattern) { const base = String(id || "").replace(/-3r$/, ""); return WHY[base] || (pattern ? `Formation „${pattern}“ ist bestätigt ausgebrochen.` : ""); }
+  function goExit(id, seq) {
+    const b = ov && ov.bots.find((x) => x.id === id), n = b && b.positions ? b.positions.length : 0; if (!n) { A.toast("Kein offener Trade"); return; }
+    const what = seq !== undefined ? `Trade #${seq}` : n > 1 ? `alle ${n} offenen Trades` : "den offenen Trade";
+    if (!confirm(`GO – ${what} von „${b.name}“ jetzt zum aktuellen Kurs verlassen? (Paper, der Bot läuft weiter)`)) return;
+    control(Object.assign({ cmd: "EXIT", bot: id }, seq !== undefined ? { seq } : {}));
+  }
   function dropChart() { if (tc) { try { tc.chart.remove(); } catch (e) { /* leer */ } } tc = null; tcKey = ""; }
   function renderTrade(b) {
     const host = $("bdTrade"), P = b.positions || [];
-    const head = `<h3><span>${A.esc(b.name)}</span><button class="btn" type="button" id="bdClose">Schließen</button></h3>`;
+    const head = `<h3><span>${A.esc(b.name)}</span><span class="btnrow" style="margin:0">${P.length ? `<button class="btn goBtn" type="button" id="bdGo" title="Get out – Trade sofort verlassen">GO</button>` : ""}<button class="btn" type="button" id="bdClose">Schließen</button></span></h3>`;
     if (!P.length) {
       dropChart();
       host.innerHTML = head + `<div class="tcEmpty">Kein aktiver Trade. Der Chart mit Einstieg, Ziel und Stop-Loss erscheint, sobald ${A.esc(b.name)} eine Position eröffnet.${b.decision && b.decision.reasons && b.decision.reasons[0] ? `<div class="mu" style="margin-top:6px">Gerade: ${A.esc(b.decision.reasons[0])}</div>` : ""}</div>`;
@@ -154,6 +160,7 @@
     }
     tc.b = b; tc.q = q;
     $("bdClose").onclick = () => { $("botDetail").hidden = true; sel = null; dropChart(); };
+    if ($("bdGo")) $("bdGo").onclick = () => goExit(b.id, q.seq);
     const live = $("tcLive"); if (live) { live.textContent = Number.isFinite(q.unrealR) ? `aktuell ${sg(q.unrealR)} R` : ""; live.className = "tcLive " + (q.unrealR >= 0 ? "ok" : "no"); }
     drawTrade(fresh);
   }
@@ -184,7 +191,7 @@
   function init(hooks) {
     A = hooks; load();
     $("botGrid").addEventListener("click", (e) => {
-      const c = e.target.closest("[data-c]"); if (c) { const id = e.target.closest("[data-bot]").dataset.bot; if (c.dataset.c === "STOP" && !confirm("Bot stoppen? Eine offene Paper-Position wird zum aktuellen Kurs geschlossen.")) return; control({ cmd: c.dataset.c, bot: id }); return; }
+      const c = e.target.closest("[data-c]"); if (c) { const id = e.target.closest("[data-bot]").dataset.bot; if (c.dataset.c === "STOP" && !confirm("Bot stoppen? Eine offene Paper-Position wird zum aktuellen Kurs geschlossen.")) return; if (c.dataset.c === "EXIT") { goExit(id); return; } control({ cmd: c.dataset.c, bot: id }); return; }
       const card = e.target.closest("[data-bot]"); if (card && !e.target.closest(".bctl")) openDetail(card.dataset.bot);
     });
     $("botGrid").addEventListener("change", (e) => { const r = e.target.closest("[data-risk]"); if (r) control({ cmd: "RISK", bot: e.target.closest("[data-bot]").dataset.bot, riskPct: +r.value }); });

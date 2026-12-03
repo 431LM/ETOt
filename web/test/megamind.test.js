@@ -137,3 +137,15 @@ test("Ereignis-Journal: bedeutsame Ereignisse 7 Tage, Routine nicht; älter als 
   const n = s.journal.length; MM.note(s, ctx(b).now + 8 * 86400, "CONTROL", "Test später", "info");
   assert.equal(s.journal.length, 1, "Einträge älter als 7 Tage entfernt"); assert.ok(n > 1);
 });
+
+test("GO (Get out): offene Position zum aktuellen Kurs schließen, Bot läuft weiter; ohne Kurs bleibt sie offen", () => {
+  const MMg = require("../js/megamind.js"), T = 1796200000;
+  const s = MMg.newState({ market: "GOLD", tf: 300, balance: 100000, now: T }); MMg.control(s, "START", { now: T });
+  const pos = { id: "x", seq: 1, strategy: "toi-core-3r", strategyName: "TOI", dir: 1, signalTime: T, fillTime: T, entry: 3650, stop: 3640, sl: 3640, risk: 10, units: 1, riskEur: 10, fx: 1, left: 1, realized: 0, costR: 0, slipPx: 0, targets: [{ price: 3680, frac: 1, done: false }], maxBars: 0, barsHeld: 0, mfeR: 0, maeR: 0, features: {}, regime: [] };
+  s.acct.positions.push(pos); s.acct.seq = 1;
+  MMg.control(s, "EXIT", { now: T + 60, price: NaN });
+  assert.equal(s.acct.positions.length, 1, "ohne Kurs nichts schließen");
+  MMg.control(s, "EXIT", { now: T + 60, price: 3655, cost: { spread: 0, slippage: 0 } });
+  assert.equal(s.acct.positions.length, 0); assert.equal(s.mode, "RUNNING", "Bot läuft weiter");
+  const t = s.acct.closed[s.acct.closed.length - 1]; assert.ok(/GO/.test(t.reason)); assert.ok(t.r > 0.4 && t.r <= 0.5);
+});

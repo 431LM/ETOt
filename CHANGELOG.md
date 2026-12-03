@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.9.0 – 2026-12-03 (GO-Knopf: Trade verlassen)
+* Jeder Bot mit offenem Trade hat einen roten **GO**-Knopf („Get out“). Er sitzt auf der Bot-Karte und oben im Trade-Chart.
+* GO schließt die offene Paper-Position nach Bestätigung sofort zum aktuellen Kurs, inklusive Kosten. Der Bot läuft danach weiter.
+* Auf der Karte gilt GO für alle offenen Trades des Bots, im Trade-Chart für den gewählten Trade.
+* Server-Befehl `EXIT` (nur mit Steuer-Token). Der Trade erscheint in der Historie mit dem Grund „GO – manuell verlassen“; ohne gültigen Kurs bleibt die Position offen.
+
 ## 4.8.0 – 2026-12-03 (Regel: Short nur im bearischen Markt)
 * Alle Bot-Strategien (3R-Versionen, jetzt `…-3R.2`) eröffnen Shorts nur noch, wenn der übergeordnete Markt bearish ist: tiefere Hochs und Tiefs auf mindestens 2 von 3 höheren Zeiteinheiten (1m → 5/10/15m, 5m → 15m/30m/1h, 15m → 1h/2h/4h), keine bullish.
 * Blockierte Short-Signale stehen als „Beobachtet“ im Journal des Bots. Longs unverändert.

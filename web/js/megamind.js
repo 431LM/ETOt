@@ -63,6 +63,12 @@
     if (cmd === "START") { if (s.mode === "RUNNING") return s; s.mode = "RUNNING"; log(s, now, "CONTROL", `Autonomer Paper-Modus gestartet (${s.book === "VALIDATED" ? "nur validierte Strategien" : "Exploration: auch nicht validierte Strategien, nur Paper"}, ${s.market} ${s.tf / 60} min)`); }
     else if (cmd === "PAUSE") { if (s.mode !== "RUNNING") return s; s.mode = "PAUSED"; log(s, now, "CONTROL", "Pausiert – keine neuen Einstiege; offene Position wird weiter überwacht"); }
     else if (cmd === "RESUME") { if (s.mode !== "PAUSED") return s; s.mode = "RUNNING"; log(s, now, "CONTROL", "Fortgesetzt"); }
+    else if (cmd === "EXIT") { // GO – Get out: offene Position(en) sofort zum aktuellen Kurs schließen, Bot läuft weiter
+      const sel = s.acct.positions.filter((ps) => !Number.isFinite(ctx.seq) || ps.seq === ctx.seq);
+      if (!sel.length) log(s, now, "CONTROL", "GO: keine offene Position", "info");
+      else if (!Number.isFinite(ctx.price)) log(s, now, "CONTROL", "GO: kein gültiger Kurs – Position bleibt offen", "warn");
+      else for (const ps of sel) { const t = closePos(s, ps, now, ctx.price, "GO – manuell verlassen", false, ctx); log(s, now, "CONTROL", `GO: Position #${t.seq} manuell zum Kurs ${f2(ctx.price)} verlassen: ${f2(t.r)} R / ${f2(t.pnlEur)} €`, t.pnlEur >= 0 ? "ok" : "warn"); afterClose(s, t, ctx); }
+    }
     else if (cmd === "STOP") {
       const was = s.mode; s.mode = "STOPPED";
       if (s.acct.positions.length && Number.isFinite(ctx.price)) for (const ps of s.acct.positions.slice()) { const t = closePos(s, ps, now, ctx.price, "Agent gestoppt (STOP)", false, ctx); log(s, now, "CONTROL", `Position #${t.seq} zum aktuellen Kurs ${f2(ctx.price)} geschlossen: ${f2(t.r)} R / ${f2(t.pnlEur)} €`); afterClose(s, t, ctx); }
