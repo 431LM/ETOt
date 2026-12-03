@@ -196,20 +196,20 @@
   // ═══════════════ Chart ═══════════════
   const chartOpts = (extra) => Object.assign({
     autoSize: true,
-    layout: { background: { type: "solid", color: "#0b0e13" }, textColor: "#7f899b", fontSize: 11 },
-    grid: { vertLines: { color: "#141a24" }, horzLines: { color: "#141a24" } },
-    rightPriceScale: { borderColor: "#1f2633", minimumWidth: 72 },
-    timeScale: { borderColor: "#1f2633", timeVisible: true, secondsVisible: false, rightOffset: 36 },
+    layout: { background: { type: "solid", color: "#000000" }, textColor: "rgba(226,232,240,.78)", fontSize: 11 },
+    grid: { vertLines: { color: "#12141A" }, horzLines: { color: "#12141A" } },
+    rightPriceScale: { borderColor: "#1A1D24", minimumWidth: 72 },
+    timeScale: { borderColor: "#1A1D24", timeVisible: true, secondsVisible: false, rightOffset: 36 },
     crosshair: { mode: LWC.CrosshairMode.Normal },
     localization: { locale: "de-DE", priceFormatter: (p) => p.toFixed(2) },
   }, extra || {});
-  const chart = LWC.createChart($("chartMain"), chartOpts({ rightPriceScale: { borderColor: "#1f2633", minimumWidth: 72, scaleMargins: { top: 0.08, bottom: 0.12 } } }));
-  const sub = LWC.createChart($("chartSub"), chartOpts({ timeScale: { borderColor: "#1f2633", timeVisible: true, rightOffset: 36 }, handleScale: { axisPressedMouseMove: false } }));
-  const candles = chart.addCandlestickSeries({ upColor: "#1fbf8f", downColor: "#f0585c", borderVisible: false, wickUpColor: "#1fbf8f", wickDownColor: "#f0585c" });
+  const chart = LWC.createChart($("chartMain"), chartOpts({ rightPriceScale: { borderColor: "#1A1D24", minimumWidth: 72, scaleMargins: { top: 0.08, bottom: 0.12 } } }));
+  const sub = LWC.createChart($("chartSub"), chartOpts({ timeScale: { borderColor: "#1A1D24", timeVisible: true, rightOffset: 36 }, handleScale: { axisPressedMouseMove: false } }));
+  const candles = chart.addCandlestickSeries({ upColor: "#00FF66", downColor: "#FF1E56", borderVisible: false, wickUpColor: "#00FF66", wickDownColor: "#FF1E56" });
   const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
   chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.86, bottom: 0 }, visible: false });
   const lo = (color, w, extra) => Object.assign({ color, lineWidth: w || 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false }, extra || {});
-  const sE = { ema9: chart.addLineSeries(lo("#22c3e6")), ema20: chart.addLineSeries(lo("#f2d14b")), ema50: chart.addLineSeries(lo("#b07cf0")), ema200: chart.addLineSeries(lo("#e3e7ee", 2)) };
+  const sE = { ema9: chart.addLineSeries(lo("#22c3e6")), ema20: chart.addLineSeries(lo("#f2d14b")), ema50: chart.addLineSeries(lo("#b07cf0")), ema200: chart.addLineSeries(lo("#E2E8F0", 2)) };
   const sVwap = chart.addLineSeries(lo("#f2a33a", 2));
   const subS = {
     rsi: sub.addLineSeries(lo("#8ab4ff", 1.5, { lastValueVisible: true })),
@@ -217,7 +217,7 @@
     macdL: sub.addLineSeries(lo("#22c3e6")), macdS: sub.addLineSeries(lo("#f2a33a")),
     atr: sub.addLineSeries(lo("#b07cf0", 1.5, { lastValueVisible: true })),
   };
-  for (const v of [30, 50, 70]) subS.rsi.createPriceLine({ price: v, color: v === 50 ? "#2a3344" : "#3a4458", lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: false });
+  for (const v of [30, 50, 70]) subS.rsi.createPriceLine({ price: v, color: v === 50 ? "#23272F" : "#2A2F3A", lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: false });
   // Zeitachsen koppeln
   let syncing = false;
   chart.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (syncing || !r || S.sub === "off") return; syncing = true; sub.timeScale().setVisibleLogicalRange(r); syncing = false; });
@@ -247,7 +247,7 @@
         const bs = (ts.options().barSpacing || 6) * hr;
         for (let i = Math.max(0, Math.floor(vis.from)); i <= Math.min(rb.length - 1, Math.ceil(vis.to)); i++) {
           const x = ts.logicalToCoordinate(i); if (x === null) continue;
-          ctx.fillStyle = rb[i] === 1 ? "rgba(31,191,143,.55)" : rb[i] === -1 ? "rgba(240,88,92,.55)" : "rgba(127,137,155,.25)";
+          ctx.fillStyle = rb[i] === 1 ? "rgba(0,255,102,.55)" : rb[i] === -1 ? "rgba(255,30,86,.55)" : "rgba(127,137,155,.25)";
           ctx.fillRect(x * hr - bs / 2, H - 4 * vr, bs + 0.5, 3 * vr);
         }
       }
@@ -256,9 +256,9 @@
         const y1 = Y(z.top), y2 = Y(z.bottom); if (y1 === null || y2 === null) continue;
         let x = ts.timeToCoordinate(z.left); x = x === null ? 0 : Math.max(0, x * hr);
         const top = Math.min(y1, y2), h = Math.max(1, Math.abs(y2 - y1));
-        ctx.fillStyle = z.isRes ? "rgba(240,88,92,.10)" : "rgba(31,191,143,.10)"; ctx.fillRect(x, top, W - x, h);
-        ctx.strokeStyle = z.isRes ? "rgba(240,88,92,.35)" : "rgba(31,191,143,.35)"; ctx.lineWidth = 1; ctx.strokeRect(x + .5, top + .5, W - x, h);
-        ctx.fillStyle = z.isRes ? "rgba(240,88,92,.85)" : "rgba(31,191,143,.85)"; ctx.fillText((z.isRes ? "R" : "S") + " ×" + z.touches, x + 4 * hr, top + h / 2 + 3.5 * vr);
+        ctx.fillStyle = z.isRes ? "rgba(255,30,86,.10)" : "rgba(0,255,102,.10)"; ctx.fillRect(x, top, W - x, h);
+        ctx.strokeStyle = z.isRes ? "rgba(255,30,86,.35)" : "rgba(0,255,102,.35)"; ctx.lineWidth = 1; ctx.strokeRect(x + .5, top + .5, W - x, h);
+        ctx.fillStyle = z.isRes ? "rgba(255,30,86,.85)" : "rgba(0,255,102,.85)"; ctx.fillText((z.isRes ? "R" : "S") + " ×" + z.touches, x + 4 * hr, top + h / 2 + 3.5 * vr);
       }
       // Trade-Level (Positionswerkzeug-Darstellung)
       const t = this.trade;
@@ -268,21 +268,21 @@
         const yE = Y(t.entry), ySL = Y(t.sl), yT4 = Y(t.tp4);
         if (yE !== null && ySL !== null && x1 > x0) {
           ctx.setLineDash(t.prov ? [5 * hr, 4 * hr] : []);
-          ctx.fillStyle = "rgba(240,88,92,.13)"; ctx.fillRect(x0, Math.min(yE, ySL), x1 - x0, Math.abs(ySL - yE));
-          if (yT4 !== null) { ctx.fillStyle = "rgba(31,191,143,.09)"; ctx.fillRect(x0, Math.min(yE, yT4), x1 - x0, Math.abs(yT4 - yE)); }
+          ctx.fillStyle = "rgba(255,30,86,.13)"; ctx.fillRect(x0, Math.min(yE, ySL), x1 - x0, Math.abs(ySL - yE));
+          if (yT4 !== null) { ctx.fillStyle = "rgba(0,255,102,.09)"; ctx.fillRect(x0, Math.min(yE, yT4), x1 - x0, Math.abs(yT4 - yE)); }
           const yZ1 = Y(t.zoneLo), yZ2 = Y(t.zoneHi);
-          if (yZ1 !== null && yZ2 !== null) { ctx.fillStyle = "rgba(61,139,253,.22)"; ctx.fillRect(x0, Math.min(yZ1, yZ2), x1 - x0, Math.max(1, Math.abs(yZ2 - yZ1))); }
-          const lines = [["Entry", t.entry, "#3d8bfd", 0], ["SL", t.sl, "#f0585c", -1], ["TP1", t.tp1, "#1fbf8f", 1], ["TP2", t.tp2, "#1fbf8f", 2], ["TP3", t.tp3, "#1fbf8f", 3], ["TP4", t.tp4, "#1fbf8f", 4]];
+          if (yZ1 !== null && yZ2 !== null) { ctx.fillStyle = "rgba(123,97,255,.22)"; ctx.fillRect(x0, Math.min(yZ1, yZ2), x1 - x0, Math.max(1, Math.abs(yZ2 - yZ1))); }
+          const lines = [["Entry", t.entry, "#7B61FF", 0], ["SL", t.sl, "#FF1E56", -1], ["TP1", t.tp1, "#00FF66", 1], ["TP2", t.tp2, "#00FF66", 2], ["TP3", t.tp3, "#00FF66", 3], ["TP4", t.tp4, "#00FF66", 4]];
           for (const [lab, p, c, rr] of lines) {
             const y = Y(p); if (y === null) continue;
             ctx.strokeStyle = c; ctx.lineWidth = (lab === "Entry" || lab === "SL" ? 1.5 : 1) * hr; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
             const txt = `${lab} ${p.toFixed(2)}${rr ? ` (${rr > 0 ? "+" : ""}${rr}R)` : ""}`;
             const tw = ctx.measureText(txt).width + 8 * hr, lx = Math.max(x0, x1 - tw - 2 * hr);
-            ctx.setLineDash([]); ctx.fillStyle = "rgba(11,14,19,.85)"; ctx.fillRect(lx, y - 8 * vr, tw, 15 * vr);
+            ctx.setLineDash([]); ctx.fillStyle = "rgba(0,0,0,.85)"; ctx.fillRect(lx, y - 8 * vr, tw, 15 * vr);
             ctx.fillStyle = c; ctx.fillText(txt, lx + 4 * hr, y + 3.5 * vr); ctx.setLineDash(t.prov ? [5 * hr, 4 * hr] : []);
           }
           ctx.setLineDash([]);
-          if (t.label) { ctx.fillStyle = t.dir === 1 ? "rgba(31,191,143,.95)" : "rgba(240,88,92,.95)"; ctx.fillText(t.label, x0 + 4 * hr, (t.dir === 1 ? Math.min(yE, ySL) : Math.max(yE, ySL)) + (t.dir === 1 ? -6 : 14) * vr); }
+          if (t.label) { ctx.fillStyle = t.dir === 1 ? "rgba(0,255,102,.95)" : "rgba(255,30,86,.95)"; ctx.fillText(t.label, x0 + 4 * hr, (t.dir === 1 ? Math.min(yE, ySL) : Math.max(yE, ySL)) + (t.dir === 1 ? -6 : 14) * vr); }
         }
       }
       // Projektion
@@ -294,13 +294,13 @@
         for (let k = 0; k < c.up.length; k++) { const q = pt(k, c.up[k]); if (!q) continue; if (!st) { ctx.moveTo(q[0], q[1]); st = true; } else ctx.lineTo(q[0], q[1]); }
         for (let k = c.dn.length - 1; k >= 0; k--) { const q = pt(k, c.dn[k]); if (q) ctx.lineTo(q[0], q[1]); }
         ctx.closePath(); ctx.fillStyle = "rgba(127,137,155,.10)"; if (st) ctx.fill();
-        const L = [[c.up, "rgba(31,191,143,.9)", c.wU, [6, 4], `Bull ${Math.round(c.pU)}%`], [c.base, "rgba(180,186,198,.85)", 1, [2, 4], `Basis ${Math.round(c.pN)}%`], [c.dn, "rgba(240,88,92,.9)", c.wD, [6, 4], `Bear ${Math.round(c.pD)}%`]];
+        const L = [[c.up, "rgba(0,255,102,.9)", c.wU, [6, 4], `Bull ${Math.round(c.pU)}%`], [c.base, "rgba(180,186,198,.85)", 1, [2, 4], `Basis ${Math.round(c.pN)}%`], [c.dn, "rgba(255,30,86,.9)", c.wD, [6, 4], `Bear ${Math.round(c.pD)}%`]];
         for (const [arr, colr, w, dash, label] of L) {
           ctx.setLineDash(dash.map((v) => v * hr)); ctx.lineWidth = w * hr; ctx.strokeStyle = colr; ctx.beginPath(); let s2 = false;
           for (let k = 0; k < arr.length; k++) { const q = pt(k, arr[k]); if (!q) continue; if (!s2) { ctx.moveTo(q[0], q[1]); s2 = true; } else ctx.lineTo(q[0], q[1]); }
           if (s2) ctx.stroke();
           const e = pt(arr.length - 1, arr[arr.length - 1]);
-          if (e) { const tw = ctx.measureText(label).width + 8 * hr, x = Math.min(e[0] + 4 * hr, W - tw - 2 * hr), y = Math.max(8 * vr, Math.min(H - 10 * vr, e[1])); ctx.setLineDash([]); ctx.fillStyle = colr; ctx.fillRect(x, y - 8 * vr, tw, 16 * vr); ctx.fillStyle = "#0b0e13"; ctx.fillText(label, x + 4 * hr, y + 4 * vr); }
+          if (e) { const tw = ctx.measureText(label).width + 8 * hr, x = Math.min(e[0] + 4 * hr, W - tw - 2 * hr), y = Math.max(8 * vr, Math.min(H - 10 * vr, e[1])); ctx.setLineDash([]); ctx.fillStyle = colr; ctx.fillRect(x, y - 8 * vr, tw, 16 * vr); ctx.fillStyle = "#000000"; ctx.fillText(label, x + 4 * hr, y + 4 * vr); }
         }
         ctx.setLineDash([]);
       }
@@ -310,23 +310,23 @@
     drawAnalysis(ctx, ts, Y, hr, vr, W) {
       const dw = this.dw, X = (i) => { const x = ts.logicalToCoordinate(i); return x === null ? null : x * hr; };
       const seg = (x1, y1, x2, y2) => { if (x1 === null || x2 === null || y1 === null || y2 === null) return; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
-      const tag = (txt, x, y, colr) => { if (x === null || y === null) return; const tw = ctx.measureText(txt).width + 8 * hr; const lx = Math.min(Math.max(2, x), W - tw - 2); ctx.fillStyle = "rgba(11,14,19,.88)"; ctx.fillRect(lx, y - 8 * vr, tw, 15 * vr); ctx.fillStyle = colr; ctx.fillText(txt, lx + 4 * hr, y + 3.5 * vr); };
+      const tag = (txt, x, y, colr) => { if (x === null || y === null) return; const tw = ctx.measureText(txt).width + 8 * hr; const lx = Math.min(Math.max(2, x), W - tw - 2); ctx.fillStyle = "rgba(0,0,0,.88)"; ctx.fillRect(lx, y - 8 * vr, tw, 15 * vr); ctx.fillStyle = colr; ctx.fillText(txt, lx + 4 * hr, y + 3.5 * vr); };
       for (const z of dw.liq) {
         const x = X(z.i0), y1 = Y(z.top), y2 = Y(z.bottom); if (x === null || y1 === null || y2 === null) continue;
         ctx.fillStyle = "rgba(242,163,58,.09)"; ctx.fillRect(x, Math.min(y1, y2), W - x, Math.max(2, Math.abs(y2 - y1)));
         tag(`Liquidität ×${z.n}`, x + 2 * hr, Math.min(y1, y2) - 2 * vr, "rgba(242,163,58,.95)");
       }
       ctx.lineWidth = 1.2 * hr; ctx.setLineDash([7 * hr, 5 * hr]);
-      for (const L of dw.trend) { ctx.strokeStyle = L.dir === 1 ? "rgba(31,191,143,.6)" : "rgba(240,88,92,.6)"; seg(X(L.i1), Y(L.p1), X(L.i2), Y(L.p2)); }
+      for (const L of dw.trend) { ctx.strokeStyle = L.dir === 1 ? "rgba(0,255,102,.6)" : "rgba(255,30,86,.6)"; seg(X(L.i1), Y(L.p1), X(L.i2), Y(L.p2)); }
       ctx.setLineDash([]);
       for (const p of dw.patterns) {
-        const focus = p.id === dw.focus, colr = p.dead ? "rgba(127,137,155,.6)" : p.dir === 1 ? "rgba(31,191,143,.95)" : p.dir === -1 ? "rgba(240,88,92,.95)" : "rgba(138,180,255,.95)";
+        const focus = p.id === dw.focus, colr = p.dead ? "rgba(127,137,155,.6)" : p.dir === 1 ? "rgba(0,255,102,.95)" : p.dir === -1 ? "rgba(255,30,86,.95)" : "rgba(138,180,255,.95)";
         if (p.zones && !p.dead) {
           const x0 = X(p.zones.i0), x1 = X(p.zones.i1);
           if (x0 !== null && x1 !== null) {
             const box = (a, b, f) => { const ya = Y(a), yb = Y(b); if (ya === null || yb === null) return; ctx.fillStyle = f; ctx.fillRect(x0, Math.min(ya, yb), x1 - x0, Math.max(1, Math.abs(yb - ya))); };
-            box(p.zones.target[0], p.zones.target[1], "rgba(31,191,143,.10)"); box(p.zones.stop[0], p.zones.stop[1], "rgba(240,88,92,.12)"); box(p.zones.entry[0], p.zones.entry[1], "rgba(61,139,253,.28)");
-            tag("Ziel " + p.zones.target[1].toFixed(2), x1, Y(p.zones.target[1]), "rgba(31,191,143,.95)"); tag("Stop " + p.zones.stop[1].toFixed(2), x1, Y(p.zones.stop[1]), "rgba(240,88,92,.95)");
+            box(p.zones.target[0], p.zones.target[1], "rgba(0,255,102,.10)"); box(p.zones.stop[0], p.zones.stop[1], "rgba(255,30,86,.12)"); box(p.zones.entry[0], p.zones.entry[1], "rgba(123,97,255,.28)");
+            tag("Ziel " + p.zones.target[1].toFixed(2), x1, Y(p.zones.target[1]), "rgba(0,255,102,.95)"); tag("Stop " + p.zones.stop[1].toFixed(2), x1, Y(p.zones.stop[1]), "rgba(255,30,86,.95)");
           }
         }
         ctx.strokeStyle = colr; ctx.lineWidth = (focus ? 2.6 : 1.6) * hr;
@@ -339,7 +339,7 @@
       const a = dw.agent;
       if (a) {
         const x0 = X(a.i0) ?? 0;
-        for (const [lab, v, c2] of [["MEGAMIND #" + a.seq + " Entry", a.entry, "#3d8bfd"], ["Stop", a.sl, "#f0585c"], ...a.targets.map((t, k) => ["Ziel " + (k + 1), t, "#1fbf8f"])]) {
+        for (const [lab, v, c2] of [["MEGAMIND #" + a.seq + " Entry", a.entry, "#7B61FF"], ["Stop", a.sl, "#FF1E56"], ...a.targets.map((t, k) => ["Ziel " + (k + 1), t, "#00FF66"])]) {
           const y = Y(v); if (y === null) continue; ctx.strokeStyle = c2; ctx.lineWidth = 1.4 * hr; ctx.setLineDash([2 * hr, 3 * hr]); seg(x0, y, W, y); ctx.setLineDash([]); tag(`${lab} ${v.toFixed(2)}`, W - 160 * hr, y, c2);
         }
       }
@@ -424,7 +424,7 @@
       if (performance.now() - lastPaint < 120) { livePending = livePending || x; liveRaf = requestAnimationFrame(run); return; }
       lastPaint = performance.now();
       safeUpd(candles, cbar(x));
-      if (S.ind.vol) safeUpd(vol, { time: chartTime(x.time), value: x.volume, color: x.close >= x.open ? "rgba(31,191,143,.35)" : "rgba(240,88,92,.35)" });
+      if (S.ind.vol) safeUpd(vol, { time: chartTime(x.time), value: x.volume, color: x.close >= x.open ? "rgba(0,255,102,.35)" : "rgba(255,30,86,.35)" });
       if (projCache && formingBar() && projCache.t0 === formingBar().time) { projCache.delta = x.close - projCache.p0; overlay.proj = projCache; overlay.update(); }
       flash($("sPx"), x.close);
     };
@@ -434,7 +434,7 @@
   const lastFlash = new WeakMap();
   function flash(el, v) {
     if (!el) return; const prev = lastFlash.get(el); el.textContent = px(v); lastFlash.set(el, v);
-    if (prev !== undefined && v !== prev && el.animate) el.animate([{ backgroundColor: v > prev ? "rgba(31,191,143,.35)" : "rgba(240,88,92,.35)" }, { backgroundColor: "rgba(0,0,0,0)" }], { duration: 800, easing: "ease-out" });
+    if (prev !== undefined && v !== prev && el.animate) el.animate([{ backgroundColor: v > prev ? "rgba(0,255,102,.35)" : "rgba(255,30,86,.35)" }, { backgroundColor: "rgba(0,0,0,0)" }], { duration: 800, easing: "ease-out" });
   }
 
   let fullBusy = false, fullAgain = false, provBusy = false, provAgain = false;
@@ -598,7 +598,7 @@
   function render(closed, forming, p) {
     const rows = lastRun.rows, all = forming ? closed.concat([forming]) : closed;
     candles.setData(all.map(cbar));
-    vol.setData(S.ind.vol ? all.map((b) => ({ time: chartTime(b.time), value: Number.isFinite(b.volume) ? b.volume : 0, color: b.close >= b.open ? "rgba(31,191,143,.35)" : "rgba(240,88,92,.35)" })) : []);
+    vol.setData(S.ind.vol ? all.map((b) => ({ time: chartTime(b.time), value: Number.isFinite(b.volume) ? b.volume : 0, color: b.close >= b.open ? "rgba(0,255,102,.35)" : "rgba(255,30,86,.35)" })) : []);
     const line = (k) => rows.map((r) => (na(r[k]) ? { time: chartTime(r.time) } : { time: chartTime(r.time), value: r[k] }));
     for (const [k, key] of [["ema9", "emaFast"], ["ema20", "emaMid"], ["ema50", "emaSlow"], ["ema200", "emaTrend"]]) { sE[k].setData(S.ind[k] ? line(key) : []); }
     sVwap.setData(S.ind.vwap ? rows.map((r) => (r.vwapValid ? { time: chartTime(r.time), value: r.vwap } : { time: chartTime(r.time) })) : []);
@@ -606,20 +606,20 @@
 
     const mk = [], recent = rows.length > 800 ? rows.slice(-800) : rows;
     if (S.ind.struct) for (const r of recent) {
-      if (r.newPH && r.phTime !== null) mk.push({ time: chartTime(r.phTime), position: "aboveBar", color: "rgba(240,88,92,.7)", shape: "arrowDown", size: 0.45, text: na(r.prevSH) ? "" : r.lastSH > r.prevSH ? "HH" : "LH" });
-      if (r.newPL && r.plTime !== null) mk.push({ time: chartTime(r.plTime), position: "belowBar", color: "rgba(31,191,143,.7)", shape: "arrowUp", size: 0.45, text: na(r.prevSL) ? "" : r.lastSL > r.prevSL ? "HL" : "LL" });
-      if (r.bosUp) mk.push({ time: chartTime(r.time), position: "aboveBar", color: "rgba(31,191,143,.9)", shape: "square", size: 0.35, text: "BOS" });
-      if (r.bosDn) mk.push({ time: chartTime(r.time), position: "belowBar", color: "rgba(240,88,92,.9)", shape: "square", size: 0.35, text: "BOS" });
+      if (r.newPH && r.phTime !== null) mk.push({ time: chartTime(r.phTime), position: "aboveBar", color: "rgba(255,30,86,.7)", shape: "arrowDown", size: 0.45, text: na(r.prevSH) ? "" : r.lastSH > r.prevSH ? "HH" : "LH" });
+      if (r.newPL && r.plTime !== null) mk.push({ time: chartTime(r.plTime), position: "belowBar", color: "rgba(0,255,102,.7)", shape: "arrowUp", size: 0.45, text: na(r.prevSL) ? "" : r.lastSL > r.prevSL ? "HL" : "LL" });
+      if (r.bosUp) mk.push({ time: chartTime(r.time), position: "aboveBar", color: "rgba(0,255,102,.9)", shape: "square", size: 0.35, text: "BOS" });
+      if (r.bosDn) mk.push({ time: chartTime(r.time), position: "belowBar", color: "rgba(255,30,86,.9)", shape: "square", size: 0.35, text: "BOS" });
       if (r.retestUp) mk.push({ time: chartTime(r.time), position: "belowBar", color: "rgba(138,180,255,.95)", shape: "circle", size: 0.4, text: "Retest" });
       if (r.retestDn) mk.push({ time: chartTime(r.time), position: "aboveBar", color: "rgba(138,180,255,.95)", shape: "circle", size: 0.4, text: "Retest" });
     }
     if (S.ind.patterns) for (const r of recent) {
-      if (r.patBull.length) mk.push({ time: chartTime(r.time), position: "belowBar", color: "rgba(77,208,160,.9)", shape: "circle", size: 0.35, text: S.patternNames ? r.patBull.map((x) => SHORT[x] || x).join(" · ") : "" });
-      if (r.patBear.length) mk.push({ time: chartTime(r.time), position: "aboveBar", color: "rgba(255,128,124,.9)", shape: "circle", size: 0.35, text: S.patternNames ? r.patBear.map((x) => SHORT[x] || x).join(" · ") : "" });
+      if (r.patBull.length) mk.push({ time: chartTime(r.time), position: "belowBar", color: "rgba(0,255,102,.9)", shape: "circle", size: 0.35, text: S.patternNames ? r.patBull.map((x) => SHORT[x] || x).join(" · ") : "" });
+      if (r.patBear.length) mk.push({ time: chartTime(r.time), position: "aboveBar", color: "rgba(255,30,86,.9)", shape: "circle", size: 0.35, text: S.patternNames ? r.patBear.map((x) => SHORT[x] || x).join(" · ") : "" });
     }
     if (S.ind.signals) for (const s of lastRun.signals) {
       const strong = /STRONG/.test(s.grade || "");
-      mk.push({ time: chartTime(s.time), position: s.dir === 1 ? "belowBar" : "aboveBar", color: s.dir === 1 ? (strong ? "#26e0a6" : "#1fbf8f") : (strong ? "#ff6f73" : "#f0585c"), shape: s.dir === 1 ? "arrowUp" : "arrowDown", size: strong ? 1.8 : 1.4, text: `${s.grade || (s.dir === 1 ? "BUY" : "SELL")} ${Math.round(s.score)}` });
+      mk.push({ time: chartTime(s.time), position: s.dir === 1 ? "belowBar" : "aboveBar", color: s.dir === 1 ? (strong ? "#66FFA3" : "#00FF66") : (strong ? "#FF5C85" : "#FF1E56"), shape: s.dir === 1 ? "arrowUp" : "arrowDown", size: strong ? 1.8 : 1.4, text: `${s.grade || (s.dir === 1 ? "BUY" : "SELL")} ${Math.round(s.score)}` });
     }
     mk.sort((a, b) => a.time - b.time);
     baseMarkers = mk; lastMarkerSig = ""; candles.setMarkers(mk);
@@ -647,7 +647,7 @@
     const pad = (arr) => (forming ? arr.concat([{ time: chartTime(forming.time) }]) : arr);
     const L = (k) => pad(rows.map((r) => (na(r[k]) ? { time: chartTime(r.time) } : { time: chartTime(r.time), value: r[k] })));
     subS.rsi.setData(show === "rsi" ? L("rsi") : []);
-    subS.macdH.setData(show === "macd" ? pad(rows.map((r) => (na(r.macdHist) ? { time: chartTime(r.time) } : { time: chartTime(r.time), value: r.macdHist, color: r.macdHist >= 0 ? "rgba(31,191,143,.6)" : "rgba(240,88,92,.6)" }))) : []);
+    subS.macdH.setData(show === "macd" ? pad(rows.map((r) => (na(r.macdHist) ? { time: chartTime(r.time) } : { time: chartTime(r.time), value: r.macdHist, color: r.macdHist >= 0 ? "rgba(0,255,102,.6)" : "rgba(255,30,86,.6)" }))) : []);
     subS.macdL.setData(show === "macd" ? L("macdLine") : []); subS.macdS.setData(show === "macd" ? L("macdSignal") : []);
     subS.atr.setData(show === "atr" ? L("atr") : []);
     $("subLabel").textContent = show === "rsi" ? "RSI 14 · 30 / 70" : show === "macd" ? "MACD 12/26/9 · Histogramm, Linie, Signal" : show === "atr" ? "ATR 14" : "";
@@ -677,7 +677,7 @@
       const atr = last ? last.atr : 0, n = lastClosedArr ? lastClosedArr.length : 0;
       overlay.trade = { t0: chartTime(t.t0), endLogical: n + 18, entry: t.s.entry, sl: t.s.sl, tp1: t.s.tp1, tp2: t.s.tp2, tp3: t.s.tp3, tp4: t.s.tp4, zoneLo: t.s.entry - 0.15 * atr, zoneHi: t.s.entry + 0.15 * atr, dir: t.s.dir, prov: t.prov, label: t.label };
       const add = (p, c, title) => axisLines.push(candles.createPriceLine({ price: p, color: c, lineWidth: 1, lineVisible: false, axisLabelVisible: true, title }));
-      add(t.s.sl, "#f0585c", "SL"); add(t.s.entry, "#3d8bfd", "Entry"); add(t.s.tp1, "#1fbf8f", "TP1"); add(t.s.tp2, "#1fbf8f", "TP2");
+      add(t.s.sl, "#FF1E56", "SL"); add(t.s.entry, "#7B61FF", "Entry"); add(t.s.tp1, "#00FF66", "TP1"); add(t.s.tp2, "#00FF66", "TP2");
     }
     overlay.update();
   }
@@ -693,10 +693,10 @@
     const pv = provisional, f = pv && pv._forming, mk = baseMarkers.slice();
     if (pv && f) {
       const t = chartTime(f.time);
-      if (S.ind.patterns && pv.patBull.length) mk.push({ time: t, position: "belowBar", color: "rgba(77,208,160,.55)", shape: "circle", size: 0.5, text: pv.patBull[0] + "?" });
-      if (S.ind.patterns && pv.patBear.length) mk.push({ time: t, position: "aboveBar", color: "rgba(255,128,124,.55)", shape: "circle", size: 0.5, text: pv.patBear[0] + "?" });
-      if (S.ind.signals && pv.rawBuy) mk.push({ time: t, position: "belowBar", color: "rgba(31,191,143,.6)", shape: "arrowUp", size: 1.2, text: pv.grade + "?" });
-      if (S.ind.signals && pv.rawSell) mk.push({ time: t, position: "aboveBar", color: "rgba(240,88,92,.6)", shape: "arrowDown", size: 1.2, text: pv.grade + "?" });
+      if (S.ind.patterns && pv.patBull.length) mk.push({ time: t, position: "belowBar", color: "rgba(0,255,102,.55)", shape: "circle", size: 0.5, text: pv.patBull[0] + "?" });
+      if (S.ind.patterns && pv.patBear.length) mk.push({ time: t, position: "aboveBar", color: "rgba(255,30,86,.55)", shape: "circle", size: 0.5, text: pv.patBear[0] + "?" });
+      if (S.ind.signals && pv.rawBuy) mk.push({ time: t, position: "belowBar", color: "rgba(0,255,102,.6)", shape: "arrowUp", size: 1.2, text: pv.grade + "?" });
+      if (S.ind.signals && pv.rawSell) mk.push({ time: t, position: "aboveBar", color: "rgba(255,30,86,.6)", shape: "arrowDown", size: 1.2, text: pv.grade + "?" });
       if (S.projLive !== false) drawProjection(pv, f.time, bars[bars.length - 1].close, pv._logical);
       rowByTime.set(t, Object.assign({}, pv, { _prov: true }));
     }
@@ -831,7 +831,7 @@
   function renderQuote() {
     const m = M(), t = tickers[m.binance] || {}, src = srcFor(S.market);
     const last = src.id === "binance" && t.last ? t.last : bars.length ? bars[bars.length - 1].close : NaN;
-    setTxt($("qPx"), px(last)); const q = $("qPx"); const pv = +q.dataset.v; if (Number.isFinite(last) && pv && last !== pv) q.style.color = last > pv ? "#7ff0c4" : "#ffb1ae"; else if (!Number.isFinite(pv)) q.style.color = ""; q.dataset.v = last;
+    setTxt($("qPx"), px(last)); const q = $("qPx"); const pv = +q.dataset.v; if (Number.isFinite(last) && pv && last !== pv) q.style.color = last > pv ? "#7DFFB0" : "#FF8FA8"; else if (!Number.isFinite(pv)) q.style.color = ""; q.dataset.v = last;
     if (src.id === "binance" && Number.isFinite(t.changePct)) { setTxt($("qChg"), `${t.change >= 0 ? "+" : ""}${px(t.change)} (${pct(t.changePct)}) 24h`); $("qChg").className = "num " + col(t.change); }
     else { setTxt($("qChg"), src.id === "sim" ? "Simulation" : "24h n. v."); $("qChg").className = "num mu"; }
     setTxt($("qHi"), src.id === "binance" ? px(t.high) : "—"); setTxt($("qLo"), src.id === "binance" ? px(t.low) : "—");
@@ -1097,7 +1097,7 @@
     document.querySelectorAll("#memMode button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.m === "server") === server)));
     for (const id of ["memNew", "memBacktest", "memCfgBtn", "memRestoreL"]) $(id).style.display = server ? "none" : "";
     $("memOverview").innerHTML = server && serverOverview ? `<div class="tw"><table><thead><tr><th class="l">TF</th><th class="l">Zustand</th><th>Konto</th><th>G/V</th><th>Trades</th><th>W/L</th><th>Quote</th><th>PF</th><th>Max DD</th><th>offen</th></tr></thead><tbody>` +
-      serverOverview.accounts.map((x) => `<tr class="click" data-tf="${x.tf}" style="${x.tf === S.tf ? "background:rgba(61,139,253,.08)" : ""}"><td class="l"><b>${x.label}</b></td><td class="l">${esc(x.state || "")}</td><td>${eur(x.balance)}</td><td class="${col(x.pnl)}">${eur(x.pnl, true)}</td><td>${x.trades}</td><td><span class="ok">${x.wins}</span>/<span class="no">${x.losses}</span></td><td>${x.winRate === null ? "—" : Math.round(x.winRate) + " %"}</td><td>${x.profitFactor === null ? "—" : x.profitFactor === Infinity ? "∞" : x.profitFactor.toFixed(2)}</td><td>${x.maxDrawdownPct.toFixed(1)} %</td><td>${x.open}</td></tr>`).join("") +
+      serverOverview.accounts.map((x) => `<tr class="click" data-tf="${x.tf}" style="${x.tf === S.tf ? "background:rgba(123,97,255,.08)" : ""}"><td class="l"><b>${x.label}</b></td><td class="l">${esc(x.state || "")}</td><td>${eur(x.balance)}</td><td class="${col(x.pnl)}">${eur(x.pnl, true)}</td><td>${x.trades}</td><td><span class="ok">${x.wins}</span>/<span class="no">${x.losses}</span></td><td>${x.winRate === null ? "—" : Math.round(x.winRate) + " %"}</td><td>${x.profitFactor === null ? "—" : x.profitFactor === Infinity ? "∞" : x.profitFactor.toFixed(2)}</td><td>${x.maxDrawdownPct.toFixed(1)} %</td><td>${x.open}</td></tr>`).join("") +
       `</tbody></table></div><div class="hint" style="margin-top:4px">Letzter Server-Lauf vor ${ago(nowS() - serverOverview.updatedAt)} · GitHub startet die Läufe oft verzögert (beobachtet: alle 60–90 min statt 15).</div>` : server ? `<div class="warnbox">${esc(serverErr || "Lade …")}</div>` : "";
     if (!a) {
       $("memChip").textContent = server ? (S.market !== "GOLD" ? "24/7-Konten gibt es nur für Gold." : `24/7 · ${TF_LABEL[S.tf]}: noch keine Daten für diesen Timeframe.`) : `Kein Browser-Konto für ${M().symbol} ${TF_LABEL[S.tf]}. Jeder Markt/Timeframe hat sein eigenes Konto.`;
@@ -1128,8 +1128,8 @@
   let eqChart = null, eqSeries = null;
   function drawEquity(a) {
     if (!eqChart) {
-      eqChart = LWC.createChart($("equity"), { autoSize: true, layout: { background: { type: "solid", color: "#0b0e13" }, textColor: "#7f899b", fontSize: 11 }, grid: { vertLines: { visible: false }, horzLines: { color: "#141a24" } }, rightPriceScale: { borderColor: "#1f2633" }, timeScale: { borderColor: "#1f2633", timeVisible: true }, localization: { locale: "de-DE", priceFormatter: (v) => v.toFixed(2) + " €" }, handleScroll: false, handleScale: false });
-      eqSeries = eqChart.addBaselineSeries({ baseValue: { type: "price", price: 100 }, topLineColor: "#1fbf8f", bottomLineColor: "#f0585c", topFillColor1: "rgba(31,191,143,.25)", topFillColor2: "rgba(31,191,143,.02)", bottomFillColor1: "rgba(240,88,92,.02)", bottomFillColor2: "rgba(240,88,92,.25)", lineWidth: 2 });
+      eqChart = LWC.createChart($("equity"), { autoSize: true, layout: { background: { type: "solid", color: "#000000" }, textColor: "rgba(226,232,240,.78)", fontSize: 11 }, grid: { vertLines: { visible: false }, horzLines: { color: "#12141A" } }, rightPriceScale: { borderColor: "#1A1D24" }, timeScale: { borderColor: "#1A1D24", timeVisible: true }, localization: { locale: "de-DE", priceFormatter: (v) => v.toFixed(2) + " €" }, handleScroll: false, handleScale: false });
+      eqSeries = eqChart.addBaselineSeries({ baseValue: { type: "price", price: 100 }, topLineColor: "#00FF66", bottomLineColor: "#FF1E56", topFillColor1: "rgba(0,255,102,.25)", topFillColor2: "rgba(0,255,102,.02)", bottomFillColor1: "rgba(255,30,86,.02)", bottomFillColor2: "rgba(255,30,86,.25)", lineWidth: 2 });
     }
     if (!a || !a.closed.length) { eqSeries.setData([]); $("equityEmpty").style.display = "flex"; return; }
     $("equityEmpty").style.display = "none";
@@ -1254,7 +1254,7 @@
       return `<tr><td class="l"><b>${esc(st.name)}</b><br><span class="mu" style="font-size:11px;white-space:normal">${esc(st.source || "")}</span></td><td class="l">${esc(st.version || "—")}</td><td class="l">${esc(st.evidence || "—")}</td><td class="l">${lcTag(st.status)}</td><td class="l" style="white-space:normal">${deps || '<span class="mu">DATEN FEHLEN / nicht rekonstruiert</span>'}</td></tr>`;
     }).join("");
     $("labInfo").textContent = RESEARCH.results.generated ? `Lauf ${new Date(RESEARCH.results.generated).toLocaleString("de-DE")} · ${res.length} Kombinationen` : "noch kein Lauf";
-    $("labBody").innerHTML = res.map((x, i) => `<tr class="click" data-lab="${i}"${labSel === i ? ' style="background:rgba(61,139,253,.08)"' : ""}><td class="l">${esc(stratName(x.strategy))}</td><td class="l">${x.market}</td><td class="l">${TF_LABEL[x.tf]}</td><td>${x.oos.trades}</td><td class="${col(x.oos.expR)}">${f2(x.oos.expR, 3)}</td><td>${f2(x.oos.profitFactor)}</td><td class="${col(x.walkForward.metrics.expR)}">${f2(x.walkForward.metrics.expR, 3)}</td><td>${x.walkForward.positiveFolds}/5</td><td class="${col(x.costSensitivity[2].expR)}">${f2(x.costSensitivity[2].expR, 3)}</td><td>${x.monteCarlo ? f2(x.monteCarlo.pMeanLE0) : "—"}</td><td>${f2(x.pbo)}</td><td>${f2(x.dsr)}</td><td class="l">${x.gate.passed ? '<span class="lc lc-PAPER_TEST">bestanden</span>' : '<span class="lc lc-REJECTED">abgelehnt</span>'}</td></tr>`).join("") || '<tr><td class="l" colspan="13">DATEN FEHLEN – noch kein Lab-Lauf.</td></tr>';
+    $("labBody").innerHTML = res.map((x, i) => `<tr class="click" data-lab="${i}"${labSel === i ? ' style="background:rgba(123,97,255,.08)"' : ""}><td class="l">${esc(stratName(x.strategy))}</td><td class="l">${x.market}</td><td class="l">${TF_LABEL[x.tf]}</td><td>${x.oos.trades}</td><td class="${col(x.oos.expR)}">${f2(x.oos.expR, 3)}</td><td>${f2(x.oos.profitFactor)}</td><td class="${col(x.walkForward.metrics.expR)}">${f2(x.walkForward.metrics.expR, 3)}</td><td>${x.walkForward.positiveFolds}/5</td><td class="${col(x.costSensitivity[2].expR)}">${f2(x.costSensitivity[2].expR, 3)}</td><td>${x.monteCarlo ? f2(x.monteCarlo.pMeanLE0) : "—"}</td><td>${f2(x.pbo)}</td><td>${f2(x.dsr)}</td><td class="l">${x.gate.passed ? '<span class="lc lc-PAPER_TEST">bestanden</span>' : '<span class="lc lc-REJECTED">abgelehnt</span>'}</td></tr>`).join("") || '<tr><td class="l" colspan="13">DATEN FEHLEN – noch kein Lab-Lauf.</td></tr>';
     if (labSel !== null && res[labSel]) renderLabDetail(res[labSel]);
     const ov = serverOverview, sa = ov && ov.strategyAccounts ? ov.strategyAccounts : [];
     $("stratPaper").innerHTML = sa.length ? `<div class="tw"><table><thead><tr><th class="l">Strategie</th><th class="l">Markt · TF</th><th class="l">Status</th><th>Konto</th><th>Trades</th><th>offen</th><th>E[R]</th><th class="l">seit</th></tr></thead><tbody>${sa.map((x) => `<tr><td class="l">${esc(stratName(x.strategy))} ${esc(x.version)}</td><td class="l">${x.market} ${x.label}</td><td class="l">${lcTag(x.status)}</td><td>${eur(x.balance)}</td><td>${x.trades}</td><td>${x.open}</td><td>${x.expR === null ? "—" : f2(x.expR, 3)}</td><td class="l">${x.startedAt ? fmtT(x.startedAt) : "—"}</td></tr>`).join("")}</tbody></table></div><div class="hint" style="margin-top:4px">Vorwärtstest ab Start ohne Rückrechnung: Einstieg erst bei einem NEUEN Signal, Ausführung zum Kurs bei Erkennung. Zu wenige Trades erlauben noch keine Aussage.</div>` : `<div class="hint">${esc(serverErr || (ov ? "Noch keine Strategie im Paper-Test auf dem Server (Runner 3.0 nötig)." : "Lade …"))}</div>`;

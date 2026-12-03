@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.4.0 – 2026-12-03 (OLED-Neon-Theme)
+* Ganze Seite im OLED-Neon-Design, alle Funktionen unverändert: Hauptfläche #000000; Karten #0A0B0E mit 1px #1A1D24; Long/Bullish #00FF66; Short/Bearish #FF1E56; Chart-Gitter #12141A; Zahlen und Text #E2E8F0; Akzent Violett #7B61FF.
+* Kerzen (Körper und Docht), Overlay-Zonen, Trade-Level, Muster und Bot-Karten in denselben Neon-Farben; leichter Glow auf Gewinn/Verlust-Zahlen; dunkle Eingabefelder mit violettem Fokus.
+
 ## 4.3.1 – 2026-12-03
 * Ereignis-Journal je Bot: Signale, Risikoprüfungen, Einstiege/Ausstiege, Analysen, Lern-Anpassungen und Research-Wechsel bleiben 7 Tage erhalten (Detail-Log weiterhin kurz). Sichtbar in den Bot-Details.
 * Research-Meldung korrigiert: Ist die qualifizierte Strategie schon von einem anderen Bot belegt, steht das jetzt so im Log (statt „keine Strategie qualifiziert“).
