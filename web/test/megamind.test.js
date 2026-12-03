@@ -96,7 +96,7 @@ test("PAUSE: keine neuen Einstiege, offene Position wird weiter verwaltet; STOP 
 test("Persistenz und Neustart: Zustand als JSON, nach Laden geht es nahtlos weiter", () => {
   const s = started(), b = withSignal(); MM.onBar(s, ctx(b));
   const json = MM.serialize(s), r = MM.restore(json, T0 + 99);
-  assert.equal(r.mode, "RUNNING"); assert.deepEqual(r.acct.pos, JSON.parse(json).acct.pos);
+  assert.equal(r.mode, "RUNNING"); assert.deepEqual(r.acct.positions, JSON.parse(json).acct.positions); assert.equal(r.acct.pos, r.acct.positions[0], "Alias auf erste Position");
   assert.ok(/Neustart/.test(r.log[r.log.length - 1].msg));
   assert.deepEqual(r.learn.histCache, {}, "Replay-Cache wird nicht gespeichert");
   const p = r.acct.pos; MM.onBar(r, ctx(b.concat([bar(b[b.length - 1], p.entry, p.targets[0].price + 1, p.entry - 0.5, p.targets[0].price)])));
@@ -110,4 +110,21 @@ test("Re-Ranking: ausgeschlossene Strategien (klar negative Evidenz) nie im Rank
   assert.ok(ex.every((r) => r.state === "EXCLUDED" && r.rank === null));
   const v = MM.newState({ tf: TF, book: "VALIDATED" }); MM.control(v, "START", { now: T0 }); MM.onBar(v, ctx(b));
   assert.equal(v.acct.pos, null); assert.equal(v.learn.ranking.find((r) => r.id === "zz-test").state, "EXCLUDED");
+});
+
+test("Mehrere Positionen gleichzeitig bis maxPositions und Gesamtrisiko; Tagesende schließt alle und sperrt neue Einstiege", () => {
+  const s = started(); let b = withSignal();
+  const lim = { riskPct: 1, maxRiskPct: 3, minRR: 1, maxPositions: 2, maxOpenRiskPct: 3, maxExposurePct: 5000, maxLeverage: 100 };
+  MM.onBar(s, ctx(b, { limits: lim })); assert.equal(s.acct.positions.length, 1);
+  // neues Signal auf der nächsten Kerze → zweite Position
+  b = b.concat([bar(b[b.length - 1], b[b.length - 1].close, b[b.length - 1].close + 0.5, b[b.length - 1].close - 0.5, b[b.length - 1].close + 0.2)]); SIGNAL_AT = b[b.length - 1].time;
+  MM.onBar(s, ctx(b, { limits: lim })); assert.equal(s.acct.positions.length, 2, "zweite Position offen");
+  b = b.concat([bar(b[b.length - 1], b[b.length - 1].close, b[b.length - 1].close + 0.5, b[b.length - 1].close - 0.5, b[b.length - 1].close + 0.2)]); SIGNAL_AT = b[b.length - 1].time;
+  MM.onBar(s, ctx(b, { limits: lim })); assert.equal(s.acct.positions.length, 2, "Maximum 2 erreicht"); assert.match(s.decision.reasons[0], /Maximum 2/);
+  const c = ctx(b, { limits: lim, flat: true }); c.now += 30;
+  MM.onTick(s, c); assert.equal(s.acct.positions.length, 0, "Tagesende: alle geschlossen");
+  assert.ok(s.acct.closed.slice(-2).every((t) => /Tagesende/.test(t.reason)));
+  b = b.concat([bar(b[b.length - 1], b[b.length - 1].close, b[b.length - 1].close + 0.5, b[b.length - 1].close - 0.5, b[b.length - 1].close + 0.2)]); SIGNAL_AT = b[b.length - 1].time;
+  MM.onBar(s, ctx(b, { limits: lim, flat: true })); assert.equal(s.acct.positions.length, 0); assert.match(s.decision.reasons[0], /Tagesende/);
+  const json = MM.serialize(s); assert.ok(!/"pos":/.test(json), "Alias wird nicht doppelt gespeichert");
 });

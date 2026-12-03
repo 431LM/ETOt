@@ -12,7 +12,9 @@
  *  · Nur Paper. Keine Echtgeld-Orders, keine Broker-Anbindung.
  *  · Einstieg zum Kurs bei Erkennung (nie rückwirkend zum Signal-Schlusskurs); zu späte Signale verfallen.
  *  · Jeder Einstieg durch die Risk Engine. Kill-Switch und Datenstatus blockieren neue Einstiege.
- *  · PAUSE: keine neuen Einstiege, offene Position wird weiter verwaltet. STOP: Schleife aus, offene Position wird zum aktuellen Kurs geschlossen.
+ *  · PAUSE: keine neuen Einstiege, offene Positionen werden weiter verwaltet. STOP: Schleife aus, offene Positionen werden zum aktuellen Kurs geschlossen.
+ *  · Mehrere Positionen gleichzeitig nur bis limits.maxPositions und bis zum Gesamtrisiko limits.maxOpenRiskPct (Summe der Verluste am SL).
+ *  · Daytrading: ctx.flat = true schließt alle Positionen (Tagesende) und sperrt neue Einstiege.
  *  · Lernen ist nur einschränkend (Filter/WATCH/PAUSED); nichts davon erhöht Risiko oder ändert die Strategy Registry.
  */
 (function (root, factory) {
@@ -32,7 +34,7 @@
     o = o || {};
     return {
       v: 1, version: VERSION, mode: "STOPPED", book: o.book || "EXPLORATION", market: o.market || "GOLD", tf: o.tf || 900,
-      acct: { start: o.balance || 100, balance: o.balance || 100, peak: o.balance || 100, pos: null, closed: [], seq: 0 },
+      acct: { start: o.balance || 100, balance: o.balance || 100, peak: o.balance || 100, positions: [], pos: null, closed: [], seq: 0 }, params: {},
       lastBar: null, log: [], cur: { step: null, at: null }, decision: null, candidates: [], patternsSeen: [],
       learn: { hyps: [], filters: [], adaptations: [], states: {}, rankings: [], ranking: [], current: null, previous: null, histCache: {} },
       created: o.now || null, updated: o.now || null,
@@ -52,8 +54,8 @@
     else if (cmd === "RESUME") { if (s.mode !== "PAUSED") return s; s.mode = "RUNNING"; log(s, now, "CONTROL", "Fortgesetzt"); }
     else if (cmd === "STOP") {
       const was = s.mode; s.mode = "STOPPED";
-      if (s.acct.pos && Number.isFinite(ctx.price)) { const t = closePos(s, now, ctx.price, "Agent gestoppt (STOP)", false, ctx); log(s, now, "CONTROL", `Offene Position zum aktuellen Kurs ${f2(ctx.price)} geschlossen: ${f2(t.r)} R / ${f2(t.pnlEur)} €`); afterClose(s, t, ctx); }
-      else if (s.acct.pos) log(s, now, "CONTROL", "STOP: kein gültiger Kurs – offene Position bleibt bis zum nächsten Kurs stehen", "warn");
+      if (s.acct.positions.length && Number.isFinite(ctx.price)) for (const ps of s.acct.positions.slice()) { const t = closePos(s, ps, now, ctx.price, "Agent gestoppt (STOP)", false, ctx); log(s, now, "CONTROL", `Position #${t.seq} zum aktuellen Kurs ${f2(ctx.price)} geschlossen: ${f2(t.r)} R / ${f2(t.pnlEur)} €`); afterClose(s, t, ctx); }
+      else if (s.acct.positions.length) log(s, now, "CONTROL", "STOP: kein gültiger Kurs – offene Positionen bleiben bis zum nächsten Kurs stehen", "warn");
       log(s, now, "CONTROL", `Gestoppt (vorher ${was})`);
     }
     s.updated = now; return s;
@@ -83,17 +85,18 @@
   };
 
   // ───────────── Position ─────────────
-  function closePos(s, time, price, reason, isStop, ctx) {
-    const a = s.acct, ps = a.pos, c = ctx.cost;
+  const sync = (a) => { a.positions = a.positions || []; a.pos = a.positions[0] || null; };
+  function closePos(s, ps, time, price, reason, isStop, ctx) {
+    const c = ctx.cost;
     const px = price;
     ps.realized += ps.left * ps.dir * (px - ps.entry) / ps.risk;
     ps.costR += ps.left * (sideCost(c, px) + (isStop ? slipOnly(c, px) : 0)) / ps.risk;
     ps.slipPx += ps.left * (slipOnly(c, px) + (isStop ? slipOnly(c, px) : 0));
     ps.left = 0;
-    return finish(s, time, px, reason);
+    return finish(s, ps, time, px, reason);
   }
-  function finish(s, time, px, reason) {
-    const a = s.acct, ps = a.pos, fx = ps.fx || 1;
+  function finish(s, ps, time, px, reason) {
+    const a = s.acct, fx = ps.fx || 1;
     const r = ps.realized - ps.costR, pnlEur = r * ps.riskEur;
     const balanceBefore = a.balance;
     a.balance += pnlEur; a.peak = Math.max(a.peak, a.balance);
@@ -103,7 +106,7 @@
       riskEur: ps.riskEur, units: ps.units, balanceBefore, balanceAfter: a.balance, mfeR: ps.mfeR, maeR: ps.maeR, bars: ps.barsHeld || 0,
       dataStatus: ps.dataStatus, riskOk: ps.riskOk, features: ps.features, regime: ps.regime, book: s.book };
     a.closed.push(t); if (a.closed.length > TRADES_MAX) a.closed.splice(0, a.closed.length - TRADES_MAX);
-    a.pos = null;
+    a.positions = a.positions.filter((x) => x !== ps); sync(a);
     return t;
   }
   function track(ps, hi, lo) {
@@ -111,29 +114,36 @@
     ps.mfeR = Math.max(ps.mfeR, fav / ps.risk); ps.maeR = Math.min(ps.maeR, adv / ps.risk);
   }
   /** Kerze gegen offene Position prüfen (Stop zuerst). Gibt den geschlossenen Trade zurück oder null. */
-  function checkBar(s, b, ctx) {
-    const ps = s.acct.pos, d = ps.dir, c = ctx.cost;
-    if (d === 1 ? b.open <= ps.sl : b.open >= ps.sl) return closePos(s, b.time + s.tf, b.open, "Stop (Gap)", true, ctx);
-    if (d === 1 ? b.low <= ps.sl : b.high >= ps.sl) { track(ps, d === 1 ? b.high : ps.sl, d === 1 ? ps.sl : b.low); return closePos(s, b.time + s.tf, ps.sl, ps.sl === ps.stop ? "Stop" : "Stop (Einstand)", true, ctx); }
+  function checkBar(s, ps, b, ctx) {
+    const d = ps.dir, c = ctx.cost;
+    if (d === 1 ? b.open <= ps.sl : b.open >= ps.sl) return closePos(s, ps, b.time + s.tf, b.open, "Stop (Gap)", true, ctx);
+    if (d === 1 ? b.low <= ps.sl : b.high >= ps.sl) { track(ps, d === 1 ? b.high : ps.sl, d === 1 ? ps.sl : b.low); return closePos(s, ps, b.time + s.tf, ps.sl, ps.sl === ps.stop ? "Stop" : "Stop (Einstand)", true, ctx); }
     track(ps, b.high, b.low);
     for (const t of ps.targets) {
       if (t.done || !(d === 1 ? b.high >= t.price : b.low <= t.price)) continue;
       const fr = Math.min(t.frac, ps.left);
       ps.realized += fr * d * (t.price - ps.entry) / ps.risk; ps.costR += fr * sideCost(c, t.price) / ps.risk; ps.slipPx += fr * slipOnly(c, t.price); ps.left -= fr; t.done = true;
       if (t.be) ps.sl = ps.entry;
-      if (ps.left <= 1e-9) { ps.left = 0; return finish(s, b.time + s.tf, t.price, "Ziel"); }
+      if (ps.left <= 1e-9) { ps.left = 0; return finish(s, ps, b.time + s.tf, t.price, "Ziel"); }
     }
     ps.barsHeld = (ps.barsHeld || 0) + 1;
-    if (ps.maxBars && ps.barsHeld >= ps.maxBars) return closePos(s, b.time + s.tf, b.close, "Zeit-Stop", false, ctx);
+    if (ps.maxBars && ps.barsHeld >= ps.maxBars) return closePos(s, ps, b.time + s.tf, b.close, "Zeit-Stop", false, ctx);
     return null;
   }
 
   /** Intrabar: aktueller Kurs gegen Stop/Ziel (zwischen zwei Kerzenschlüssen). */
   function onTick(s, ctx) {
-    const ps = s.acct.pos; if (!ps || !Number.isFinite(ctx.price)) return null;
+    sync(s.acct); if (!s.acct.positions.length || !Number.isFinite(ctx.price)) return null;
+    let lastT = null;
+    if (ctx.flat) { for (const ps of s.acct.positions.slice()) { const t = closePos(s, ps, ctx.now, ctx.price, "Tagesende (Daytrading)", false, ctx); log(s, ctx.now, "TRADE CLOSED", `Trade #${t.seq} zum Tagesende geschlossen @ ${f2(t.exitPrice)} → ${f2(t.r)} R`, t.r >= 0 ? "ok" : "bad", t.id); afterClose(s, t, ctx); lastT = t; } s.updated = ctx.now; return lastT; }
+    for (const ps of s.acct.positions.slice()) { const t = tickOne(s, ps, ctx); if (t) lastT = t; }
+    s.updated = ctx.now;
+    return lastT;
+  }
+  function tickOne(s, ps, ctx) {
     const p = ctx.price, d = ps.dir; track(ps, p, p);
     let t = null;
-    if (d === 1 ? p <= ps.sl : p >= ps.sl) t = closePos(s, ctx.now, p, ps.sl === ps.stop ? "Stop" : "Stop (Einstand)", true, ctx);
+    if (d === 1 ? p <= ps.sl : p >= ps.sl) t = closePos(s, ps, ctx.now, p, ps.sl === ps.stop ? "Stop" : "Stop (Einstand)", true, ctx);
     else {
       for (const tg of ps.targets) {
         if (tg.done || !(d === 1 ? p >= tg.price : p <= tg.price)) continue;
@@ -141,11 +151,10 @@
         ps.realized += fr * d * (tg.price - ps.entry) / ps.risk; ps.costR += fr * sideCost(c, tg.price) / ps.risk; ps.slipPx += fr * slipOnly(c, tg.price); ps.left -= fr; tg.done = true;
         log(s, ctx.now, "POSITION MANAGEMENT", `Teilziel ${f2(tg.price)} erreicht (${Math.round(fr * 100)} %)${tg.be ? " – Stop auf Einstand" : ""}`, "ok", ps.id);
         if (tg.be) ps.sl = ps.entry;
-        if (ps.left <= 1e-9) { ps.left = 0; t = finish(s, ctx.now, tg.price, "Ziel"); break; }
+        if (ps.left <= 1e-9) { ps.left = 0; t = finish(s, ps, ctx.now, tg.price, "Ziel"); break; }
       }
     }
     if (t) { log(s, ctx.now, "TRADE CLOSED", `Trade #${t.seq} geschlossen (${t.reason}) @ ${f2(t.exitPrice)}`, t.r >= 0 ? "ok" : "bad", t.id); afterClose(s, t, ctx); }
-    s.updated = ctx.now;
     return t;
   }
 
@@ -155,7 +164,7 @@
     const key = `${id}|${ctx.histBars.length}|${ctx.histBars[ctx.histBars.length - 1].time}`;
     if (s.learn.histCache[id] && s.learn.histCache[id].key === key) return s.learn.histCache[id].trades;
     const strat = Lab.STRATEGIES[id], hb = ctx.histBars;
-    const bt = Lab.backtest(strat, hb, {}, { tf: s.tf, goldHours: ctx.goldHours }, ctx.cost);
+    const bt = Lab.backtest(strat, hb, (s.params || {})[id] || {}, { tf: s.tf, goldHours: ctx.goldHours }, ctx.cost);
     const trades = bt.trades.map((t) => { const i = Math.max(0, t.entryIdx - 1); return { r: t.r, time: t.entryTime, features: featuresAt(hb, ind, regs, i, t.dir, t.stop, t.entry) }; });
     s.learn.histCache[id] = { key, trades: trades.slice(-400) }; // nur Kennzahlen speichern (persistierbar)
     return s.learn.histCache[id].trades;
@@ -253,21 +262,24 @@
     const brk = sc.patterns.filter((p) => p.bIdx === n - 1);
     s.patternsSeen = active.map((p) => ({ id: p.id, type: p.type, name: p.name, status: p.status, dir: p.dir, detTime: p.detTime }));
     log(s, now, "PATTERN DETECTION", `${sc.patterns.length} Formationen in ${n} Kerzen geprüft · ${active.filter((p) => p.status === "FORMING").length} in Bildung · ${active.filter((p) => p.closedStatus).length} kürzlich beendet` + (active.length ? ": " + active.slice(-3).map((p) => `${p.name} ${p.status}`).join(", ") : "") + (brk.length ? ` · Ausbruch jetzt: ${brk.map((p) => p.name).join(", ")}` : ""));
-    // 5) POSITION MANAGEMENT
-    if (s.acct.pos) {
-      const ps = s.acct.pos;
-      let closed = null;
-      for (const b of bars) { if (b.time <= ps.checkedTo) continue; ps.checkedTo = b.time; closed = checkBar(s, b, ctx); if (closed) break; }
-      if (!closed && s.acct.pos) {
-        const strat = Lab.STRATEGIES[ps.strategy];
-        if (strat && !strat.pattern) {
-          const st = strat.prepare(bars, Object.assign({}, strat.defaults), { tf: s.tf, goldHours: ctx.goldHours });
-          const o = strat.decide(st, n - 1, { dir: ps.dir, entry: ps.entry, stop: ps.stop, sl: ps.sl, entryIdx: bars.findIndex((b) => b.time >= ps.fillTime) });
-          if (o && o.side === "exit" && Number.isFinite(ctx.price)) closed = closePos(s, now, ctx.price, "Strategie-Ausstieg: " + o.reason, false, ctx);
+    // 5) POSITION MANAGEMENT (jede offene Position einzeln; Tagesende schließt alle)
+    sync(s.acct);
+    if (s.acct.positions.length) {
+      for (const ps of s.acct.positions.slice()) {
+        let closed = null;
+        for (const b of bars) { if (b.time <= ps.checkedTo) continue; ps.checkedTo = b.time; closed = checkBar(s, ps, b, ctx); if (closed) break; }
+        if (!closed && ctx.flat && Number.isFinite(ctx.price)) closed = closePos(s, ps, now, ctx.price, "Tagesende (Daytrading)", false, ctx);
+        if (!closed) {
+          const strat = Lab.STRATEGIES[ps.strategy];
+          if (strat && !strat.pattern) {
+            const st = strat.prepare(bars, Object.assign({}, strat.defaults, (s.params || {})[ps.strategy] || {}), { tf: s.tf, goldHours: ctx.goldHours, cost: ctx.cost });
+            const o = strat.decide(st, n - 1, { dir: ps.dir, entry: ps.entry, stop: ps.stop, sl: ps.sl, entryIdx: bars.findIndex((b) => b.time >= ps.fillTime) });
+            if (o && o.side === "exit" && Number.isFinite(ctx.price)) closed = closePos(s, ps, now, ctx.price, "Strategie-Ausstieg: " + o.reason, false, ctx);
+          }
         }
+        if (closed) { log(s, now, "TRADE CLOSED", `Trade #${closed.seq} geschlossen (${closed.reason}) @ ${f2(closed.exitPrice)} → ${f2(closed.r)} R / ${f2(closed.pnlEur)} €`, closed.r >= 0 ? "ok" : "bad", closed.id); afterClose(s, closed, ctx); }
+        else log(s, now, "POSITION MANAGEMENT", `Position #${ps.seq} ${ps.dir === 1 ? "Long" : "Short"} überwacht · Stop ${f2(ps.sl)} · MFE ${f2(ps.mfeR)} R · MAE ${f2(ps.maeR)} R`);
       }
-      if (closed) { log(s, now, "TRADE CLOSED", `Trade #${closed.seq} geschlossen (${closed.reason}) @ ${f2(closed.exitPrice)} → ${f2(closed.r)} R / ${f2(closed.pnlEur)} €`, closed.r >= 0 ? "ok" : "bad", closed.id); afterClose(s, closed, ctx); }
-      else log(s, now, "POSITION MANAGEMENT", `Position #${ps.seq} ${ps.dir === 1 ? "Long" : "Short"} überwacht · Stop ${f2(ps.sl)} · MFE ${f2(ps.mfeR)} R · MAE ${f2(ps.maeR)} R`);
     } else log(s, now, "POSITION MANAGEMENT", "keine offene Position");
     // PAUSED-Strategien nach 50 Kerzen erneut prüfen (→ WATCH)
     if (newBar) for (const [id, st] of Object.entries(s.learn.states)) if (st.state === "PAUSED") { st.pausedBars = (st.pausedBars || 0) + 1; if (st.pausedBars >= 50) { st.state = "WATCH"; st.since = now; st.reason = "Pause abgelaufen (50 Kerzen) – unter Beobachtung"; s.learn.adaptations.push({ t: now, kind: "STATUS", strategy: id, from: "PAUSED", to: "WATCH", reason: st.reason }); log(s, now, "ADAPTIVE LEARNING", `${id}: PAUSED → WATCH (${st.reason})`); } }
@@ -284,7 +296,10 @@
     const decision = { t: now, bar: last.time, trade: false, reasons: [], candidates: [] };
     s.decision = decision;
     if (s.mode !== "RUNNING") { decision.reasons.push(s.mode === "PAUSED" ? "Agent pausiert – keine neuen Einstiege" : "Agent gestoppt"); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
-    if (s.acct.pos) { decision.reasons.push("Position offen – maximal eine Position"); log(s, now, "NEXT SCAN", "Position offen – kein neuer Einstieg"); s.updated = now; return s; }
+    const L0 = ctx.limits || {}, maxPos = L0.maxPositions || 1, openRiskPct = s.acct.positions.reduce((x, p) => x + p.riskEur, 0) / s.acct.balance * 100;
+    if (ctx.flat) { decision.reasons.push("Tagesende – Daytrading: keine neuen Einstiege"); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
+    if (s.acct.positions.length >= maxPos) { decision.reasons.push(`${s.acct.positions.length} Positionen offen – Maximum ${maxPos}`); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
+    if (L0.maxOpenRiskPct && openRiskPct + (L0.riskPct || 1) > L0.maxOpenRiskPct + 1e-9) { decision.reasons.push(`Offenes Risiko ${openRiskPct.toFixed(1)} % + neuer Trade > ${L0.maxOpenRiskPct} %`); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
     if (!ctx.dataGate.ok) { decision.reasons.push("Daten: " + ctx.dataGate.reason); log(s, now, "SETUP EVALUATION", "Kein Trade – Datenqualität unzureichend", "warn"); log(s, now, "NEXT SCAN", "warte auf nächste Kerze"); s.updated = now; return s; }
     // 7) SETUP EVALUATION
     const fresh = now - (last.time + s.tf) <= Math.max(s.tf, 900);
@@ -293,7 +308,7 @@
       if (!r.rank) continue;
       const strat = Lab.STRATEGIES[r.id]; let o = null, patternId = null;
       if (strat.pattern) { const x = brk.find((p) => p.type === strat.pattern); if (x) { o = strat.decide({ bars, byB: new Map([[n - 1, x]]) }, n - 1, null); patternId = x.id; } }
-      else { const bt = Lab.backtest(strat, bars, {}, { tf: s.tf, goldHours: ctx.goldHours }, ctx.cost); if (bt.lastOrder && bt.lastOrder.side === "entry") o = bt.lastOrder; }
+      else { const bt = Lab.backtest(strat, bars, (s.params || {})[r.id] || {}, { tf: s.tf, goldHours: ctx.goldHours }, ctx.cost); if (bt.lastOrder && bt.lastOrder.side === "entry") o = bt.lastOrder; }
       if (!o) continue;
       const feat = featuresAt(bars, ind, regs, n - 1, o.dir, o.stop, last.close);
       const filt = s.learn.filters.find((f) => f.strategy === r.id && feat[f.key] === f.value);
@@ -318,18 +333,19 @@
       }
       const targets = (o.targets || []).map((t) => price + o.dir * t.r * riskDist);
       const rc = Risk.evaluate({ dir: o.dir, entry: price, sl: o.stop, targets, noTarget: !targets.length, spread: c.spread, slippage: c.slippage + (c.slipPct || 0) / 100 * price, commissionPct: c.commissionPct || 0, time: now, dataStatus: ctx.dataGate.status },
-        { balance: s.acct.balance, peak: s.acct.peak, open: [], closed: s.acct.closed.map((t) => ({ exitTime: t.exitTime, entryTime: t.fillTime, pnlEur: t.pnlEur })), killSwitch: !!ctx.killSwitch, eurusd: fx },
+        { balance: s.acct.balance, peak: s.acct.peak, open: s.acct.positions.map((x) => ({ units: x.units * x.left, entry: x.entry, riskEur: x.riskEur, fillTime: x.fillTime })), closed: s.acct.closed.map((t) => ({ exitTime: t.exitTime, entryTime: t.fillTime, pnlEur: t.pnlEur })), killSwitch: !!ctx.killSwitch, eurusd: fx },
         Object.assign({ maxPositions: 1, minRR: 1.0 }, ctx.limits || {}));
       if (!rc.ok) { decision.reasons.push(`${cd.name}: Risk-Engine – ${rc.reasons[0]}`); log(s, now, "RISK CHECK", `${cd.name} abgelehnt: ${rc.reasons.join("; ")}`, "warn"); continue; }
       log(s, now, "RISK CHECK", `${cd.name}: freigegeben · Risiko ${f2(rc.sizing.riskEur)} € · Kosten ${f2(rc.sizing.costR)} R${rc.warnings.length ? " · " + rc.warnings[0] : ""}`, "ok");
       const strat = Lab.STRATEGIES[cd.id], a = s.acct;
       a.seq++;
-      a.pos = { id: `${s.market}-${s.tf}-${now}-${a.seq}`, seq: a.seq, strategy: cd.id, strategyName: cd.name, version: strat.version, pattern: strat.pattern ? PAT.CATALOG[strat.pattern].name : null, patternId: cd.patternId,
+      const np = { id: `${s.market}-${s.tf}-${now}-${a.seq}`, seq: a.seq, strategy: cd.id, strategyName: cd.name, version: strat.version, pattern: strat.pattern ? PAT.CATALOG[strat.pattern].name : null, patternId: cd.patternId,
         dir: o.dir, signalTime: last.time, signalPrice: last.close, fillTime: now, entry: price, stop: o.stop, sl: o.stop, risk: riskDist, units: rc.sizing.units, riskEur: rc.sizing.units * riskDist / fx, fx,
         left: 1, realized: 0, costR: sideCost(c, price) / riskDist, slipPx: slipOnly(c, price), targets: (o.targets || []).map((t) => ({ price: price + o.dir * t.r * riskDist, frac: t.frac, be: !!t.be, done: false })),
-        maxBars: o.maxBars || 0, barsHeld: 0, checkedTo: last.time, mfeR: 0, maeR: 0, features: cd.features, regime: reg.labels, dataStatus: ctx.dataGate.status, riskOk: true, tag: o.tag };
-      decision.trade = true; decision.opened = a.pos.id;
-      log(s, now, "PAPER EXECUTION", `Paper-Trade #${a.seq} eröffnet: ${o.dir === 1 ? "Long" : "Short"} ${cd.name} @ ${f2(price)} (Signal ${f2(last.close)}) · Stop ${f2(o.stop)}${targets.length ? " · Ziel " + f2(targets[targets.length - 1]) : " · Ausstieg per Strategieregel"} · ${rc.sizing.units.toFixed(4)} Einheiten`, "ok", a.pos.id);
+        maxBars: o.maxBars || 0, barsHeld: 0, checkedTo: last.time, mfeR: 0, maeR: 0, features: cd.features, regime: reg.labels, dataStatus: ctx.dataGate.status, riskOk: true, tag: o.tag, params: (s.params || {})[cd.id] || null };
+      a.positions.push(np); sync(a);
+      decision.trade = true; decision.opened = np.id;
+      log(s, now, "PAPER EXECUTION", `Paper-Trade #${a.seq} eröffnet: ${o.dir === 1 ? "Long" : "Short"} ${cd.name} @ ${f2(price)} (Signal ${f2(last.close)}) · Stop ${f2(o.stop)}${targets.length ? " · Ziel " + f2(targets[targets.length - 1]) : " · Ausstieg per Strategieregel"} · ${rc.sizing.units.toFixed(4)} Einheiten · offen ${a.positions.length}/${maxPos}`, "ok", np.id);
       break;
     }
     if (!decision.trade) log(s, now, "NEXT SCAN", "Kein Trade: " + (decision.reasons[0] || "—"));
@@ -347,10 +363,12 @@
       wins: tr.filter((t) => t.pnlEur > 0).length, losses: tr.filter((t) => t.pnlEur < 0).length, ddPct: s.acct.peak > 0 ? (s.acct.peak - s.acct.balance) / s.acct.peak * 100 : 0 };
   }
   /** Persistierbarer Zustand (ohne Replay-Cache, der jederzeit neu berechnet werden kann). */
-  function serialize(s) { return JSON.stringify(s, (k, v) => (k === "histCache" ? {} : v)); }
+  function serialize(s) { return JSON.stringify(s, function (k, v) { if (k === "histCache") return {}; if (k === "pos" && this && Array.isArray(this.positions)) return undefined; return v; }); }
   function restore(json, now) {
     const s = typeof json === "string" ? JSON.parse(json) : json;
     if (!s || s.v !== 1) return null;
+    if (!Array.isArray(s.acct.positions)) s.acct.positions = s.acct.pos ? [s.acct.pos] : []; // Migration (eine Position → Liste)
+    sync(s.acct); s.params = s.params || {};
     if (now) log(s, now, "CONTROL", `Neustart: Zustand geladen (Modus ${s.mode}, ${s.acct.closed.length} Trades${s.acct.pos ? ", Position offen" : ""})`);
     return s;
   }
@@ -372,5 +390,5 @@
     if (last && ["REGIME DETECTION", "PATTERN DETECTION", "STRATEGY SELECTION", "SETUP EVALUATION"].includes(last.step) && nowS - last.t < 20) return "ANALYZING";
     return "SCANNING";
   }
-  return { VERSION, STEPS, newState, control, onBar, onTick, performance, serialize, restore, closePos, rerank, robotState, evidenceOk };
+  return { VERSION, STEPS, newState, control, onBar, onTick, performance, serialize, restore, closePos, rerank, robotState, evidenceOk, sync };
 });

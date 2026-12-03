@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.2.0 – 2026-12-03
+* Alle 9 Bots als Scalper/Daytrader (5m/15m) mit je 100.000 € virtuell, Dauerbetrieb, bis 3 Positionen gleichzeitig (Gesamtrisiko ≤ 3 %), flat zum Tagesende.
+* Agent: mehrere Positionen (`acct.positions`, Migration alter Zustände), Tagesende-Regel, Parameter je Strategie.
+* Neuer Research-Prozess (`server/research.js`, alle 6 h): Strategie-Suche je Bot mit Walk-Forward nach Kosten, Wechsel zur besten qualifizierten Strategie, Feinnachstellung, keine Doppelbelegung. Erster Lauf: nur TOI-Core · 3R Gold 5m qualifiziert.
+* Bot-Karten: alle offenen Positionen, Research-Rangliste je Bot, aktuelle Feineinstellung.
+* Tests: 124 Node-Tests (+4), 32 Python-Tests, 41 E2E-Prüfungen.
+
 ## 4.1.0 – 2026-12-02
 * **Scalping-Bots im Dauerbetrieb** (Gold Trend Scalper, BTC Trend Scalper) mit **Eskalation**: 1. Scheitern → Lernen + Neustart, 2. Scheitern → Bot-Kill-Switch + nächste Strategie; alle Läufe archiviert, Gesamt-G/V sichtbar.
 * **Gold Trend Swing (4h, TOI-Core · 3R, validiert)** ersetzt „BTC VWAP Reversion“.

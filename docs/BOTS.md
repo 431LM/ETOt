@@ -1,4 +1,18 @@
-# TOI 4.0 – Bots (gewinnorientiert, nur Paper)
+# TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
+
+## Stand 4.2 (2026-12-03)
+
+* **Alle 9 Bots** sind Scalper bzw. Daytrader (Gold 5m/15m, BTC 15m), jeder mit **100.000 € virtuell**, **Dauerbetrieb**, **bis zu 3 Positionen gleichzeitig**. Das offene Gesamtrisiko je Bot ist auf 3 % gedeckelt (Summe der Verluste am SL), höchstens 30 Trades pro Tag.
+* **Daytrading:** Gold schließt 15 min vor der Handelspause bzw. dem Wochenschluss alles, Krypto ab 23:45 UTC. Danach keine neuen Einstiege bis zur Öffnung.
+* **Strategie-Suche** (`server/research.js`, eigener Prozess, alle 6 h): Jeder Bot testet alle Kandidaten-Strategien mit ihren Parametern auf frischen Daten (Walk-Forward, Kosten ×1/×2, Bootstrap).
+  * „Qualifiziert“ heißt: WF ≥ 30 Trades, WF-E > 0 R, ≥ 3/5 Folds positiv, ×2 Kosten > 0 R, P(E ≤ 0) < 0,5.
+  * Der Bot wechselt zur besten qualifizierten Strategie und übernimmt die Parameter des jüngsten Walk-Forward-Fensters (Feinnachstellung).
+  * Dieselbe Strategie auf demselben Markt/TF bekommt nur EIN Bot, sonst gäbe es doppeltes Risiko auf dasselbe Signal.
+* **Eskalation** wie bisher: 10 % Drawdown oder nachhaltige Verschlechterung → 1. Neustart mit Feinnachstellung, 2. Kill-Switch + nächste Strategie (Reihenfolge nach Research).
+* **Erster Suchlauf (2026-12-03, echte Daten):** Qualifiziert hat sich nur **TOI-Core · 3R auf Gold 5m** (Walk-Forward 143 Trades, +0,28 R pro Trade nach Kosten, 4/5 Folds positiv, ×2 Kosten +0,30 R). Auf Gold 15m keine Strategie, auf BTC 15m alle stark negativ (−3 bis −12 R pro Trade wegen 1 % Gebühr je Seite). Die übrigen Bots handeln im Dauerbetrieb trotzdem mit ihrer besten verfügbaren Strategie, BTC blockiert der Kostenfilter.
+
+---
+
 
 ## Prinzip „maximal gewinnorientiert“
 

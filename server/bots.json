@@ -1,6 +1,6 @@
 {
-  "_info": "Bot-Konfiguration (anpassbar). strategy = Strategie-ID aus web/js/lab.js, tf in Sekunden, riskPct 1–3 (Verlust am SL). mode \"always\" = Dauerbetrieb (Scalping-Bots, nur Risk Engine + Eskalation), sonst nur bei Freigabe/positiver Evidenz. candidates = Ersatzstrategien bei zweimaligem Scheitern, failDdPct = Drawdown-Schwelle für Scheitern. Siehe docs/BOTS.md.",
-  "startBalance": 1000,
+  "_info": "Alle 9 Bots: Scalper/Daytrader (5m/15m), je 100.000 € virtuell, Dauerbetrieb, bis 3 Positionen gleichzeitig (Gesamtrisiko ≤ 3 % am SL), flat zum Tagesende. Research testet alle 6 h alle Kandidaten je Bot und wechselt zur besten qualifizierten Strategie. Siehe docs/BOTS.md.",
+  "startBalance": 100000,
   "bots": [
     {
       "id": "gold-trend",
@@ -17,80 +17,170 @@
         "momentum-3r",
         "turtle-soup-3r"
       ],
-      "failDdPct": 10
+      "failDdPct": 10,
+      "maxPositions": 3,
+      "maxOpenRiskPct": 3,
+      "maxTradesPerDay": 30
     },
     {
       "id": "gold-breakout",
-      "name": "Gold Breakout",
+      "name": "Gold Breakout Scalper",
       "market": "GOLD",
       "strategy": "turtle-donchian-3r",
-      "tf": 14400,
-      "riskPct": 1
+      "tf": 900,
+      "riskPct": 1,
+      "mode": "always",
+      "candidates": [
+        "toi-core-3r",
+        "rsi2-connors-3r",
+        "vwap-reversion-3r",
+        "momentum-3r",
+        "turtle-soup-3r"
+      ],
+      "failDdPct": 10,
+      "maxPositions": 3,
+      "maxOpenRiskPct": 3,
+      "maxTradesPerDay": 30
     },
     {
       "id": "gold-sweep",
       "name": "Gold Liquidity Sweep",
       "market": "GOLD",
       "strategy": "turtle-soup-3r",
-      "tf": 14400,
-      "riskPct": 1
+      "tf": 300,
+      "riskPct": 1,
+      "mode": "always",
+      "candidates": [
+        "toi-core-3r",
+        "rsi2-connors-3r",
+        "turtle-donchian-3r",
+        "vwap-reversion-3r",
+        "momentum-3r"
+      ],
+      "failDdPct": 10,
+      "maxPositions": 3,
+      "maxOpenRiskPct": 3,
+      "maxTradesPerDay": 30
     },
     {
       "id": "gold-momentum",
-      "name": "Gold Momentum",
+      "name": "Gold Momentum Scalper",
       "market": "GOLD",
       "strategy": "momentum-3r",
-      "tf": 14400,
-      "riskPct": 1
+      "tf": 900,
+      "riskPct": 1,
+      "mode": "always",
+      "candidates": [
+        "toi-core-3r",
+        "rsi2-connors-3r",
+        "turtle-donchian-3r",
+        "vwap-reversion-3r",
+        "turtle-soup-3r"
+      ],
+      "failDdPct": 10,
+      "maxPositions": 3,
+      "maxOpenRiskPct": 3,
+      "maxTradesPerDay": 30
+    },
+    {
+      "id": "gold-vwap",
+      "name": "Gold VWAP Scalper",
+      "market": "GOLD",
+      "strategy": "vwap-reversion-3r",
+      "tf": 900,
+      "riskPct": 1,
+      "mode": "always",
+      "candidates": [
+        "toi-core-3r",
+        "rsi2-connors-3r",
+        "turtle-donchian-3r",
+        "momentum-3r",
+        "turtle-soup-3r"
+      ],
+      "failDdPct": 10,
+      "maxPositions": 3,
+      "maxOpenRiskPct": 3,
+      "maxTradesPerDay": 30
     },
     {
       "id": "btc-trend",
       "name": "BTC Trend Scalper",
       "market": "BTC",
       "strategy": "toi-core-3r",
-      "tf": 3600,
+      "tf": 900,
       "riskPct": 1,
       "mode": "always",
       "candidates": [
-        "momentum-3r",
-        "turtle-donchian-3r",
         "rsi2-connors-3r",
+        "turtle-donchian-3r",
         "vwap-reversion-3r",
+        "momentum-3r",
         "turtle-soup-3r"
       ],
-      "failDdPct": 10
+      "failDdPct": 10,
+      "maxPositions": 3,
+      "maxOpenRiskPct": 3,
+      "maxTradesPerDay": 30
     },
     {
       "id": "btc-breakout",
-      "name": "BTC Breakout",
+      "name": "BTC Breakout Scalper",
       "market": "BTC",
       "strategy": "turtle-donchian-3r",
-      "tf": 14400,
-      "riskPct": 1
+      "tf": 900,
+      "riskPct": 1,
+      "mode": "always",
+      "candidates": [
+        "toi-core-3r",
+        "rsi2-connors-3r",
+        "vwap-reversion-3r",
+        "momentum-3r",
+        "turtle-soup-3r"
+      ],
+      "failDdPct": 10,
+      "maxPositions": 3,
+      "maxOpenRiskPct": 3,
+      "maxTradesPerDay": 30
     },
     {
       "id": "btc-sweep",
       "name": "BTC Liquidity Sweep",
       "market": "BTC",
       "strategy": "turtle-soup-3r",
-      "tf": 3600,
-      "riskPct": 1
-    },
-    {
-      "id": "gold-trend-4h",
-      "name": "Gold Trend Swing",
-      "market": "GOLD",
-      "strategy": "toi-core-3r",
-      "tf": 14400,
-      "riskPct": 1
+      "tf": 900,
+      "riskPct": 1,
+      "mode": "always",
+      "candidates": [
+        "toi-core-3r",
+        "rsi2-connors-3r",
+        "turtle-donchian-3r",
+        "vwap-reversion-3r",
+        "momentum-3r"
+      ],
+      "failDdPct": 10,
+      "maxPositions": 3,
+      "maxOpenRiskPct": 3,
+      "maxTradesPerDay": 30
     },
     {
       "id": "btc-momentum",
-      "name": "BTC Momentum",
+      "name": "BTC Momentum Scalper",
       "market": "BTC",
       "strategy": "momentum-3r",
-      "tf": 14400,
-      "riskPct": 1
+      "tf": 900,
+      "riskPct": 1,
+      "mode": "always",
+      "candidates": [
+        "toi-core-3r",
+        "rsi2-connors-3r",
+        "turtle-donchian-3r",
+        "vwap-reversion-3r",
+        "turtle-soup-3r"
+      ],
+      "failDdPct": 10,
+      "maxPositions": 3,
+      "maxOpenRiskPct": 3,
+      "maxTradesPerDay": 30
     },
     {
       "id": "research",
