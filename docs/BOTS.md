@@ -1,5 +1,39 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## Stand 4.6 (2026-12-03) – Golden Martin Ratio (11. Eintrag, 10. handelnder Bot)
+
+Neuer Gold-Bot mit der **Martin-Strategie** (Vorgabe des Nutzers): `martin-triangle-3r` auf PAXG/USDT **1m**. Einsatz und Grenzen wie bei den anderen Gold-Bots (100 €, Hebel 20–100×, 100.000 € Konto, Daytrading).
+
+**Übersetzung der visuellen Regeln** (`web/js/lab.js`, keine Prozentwerte, keine festen Kerzengrößen):
+1. **Hoch/Tief:** Eine Kerze, deren Hoch über den k Kerzen links liegt und von den k Kerzen rechts nicht übertroffen wird (Tief entsprechend). Es zählt erst, wenn die k Kerzen rechts geschlossen sind.
+2. **Marktrichtung** je 5m, 10m und 15m. Die Kerzen werden aus 1m gebildet, es zählen nur abgeschlossene. Sind die letzten zwei Hochs und Tiefs höher, ist der Markt bullish; sind beide tiefer, bearish. „Überwiegend“ heißt: mindestens 2 von 3 Zeiteinheiten gleich, keine dagegen.
+3. **Dreieck auf 1m:**
+   * Die obere Linie läuft durch die letzten zwei Hochs, die untere durch die letzten zwei Tiefs; die Berührungen greifen ineinander.
+   * Die Linien laufen aufeinander zu.
+   * Seit der ersten Berührung schließen alle Kerzen innerhalb.
+   * Die Spitze ist noch nicht erreicht. Danach gilt das Dreieck als verworfen.
+4. **Ausbruch:** Eine Kerze schließt außerhalb einer Linie, der Einstieg erfolgt zur nächsten Eröffnung.
+   * Gehandelt wird **nur in Richtung des übergeordneten Marktes**.
+   * Ausbrüche gegen die Richtung oder ohne klare Richtung werden nur beobachtet und im Journal festgehalten.
+5. **Ausstieg:** Der Stop liegt hinter der gegenüberliegenden Dreieckslinie bzw. dem letzten Tief/Hoch (der weiter entfernte Wert). Das Ziel liegt bei 3 R nach Kosten.
+6. **Strategie fest** (`lockStrategy`):
+   * Research und Eskalation tauschen die Strategie nicht aus, sie stellen nur die Parameter k und hk fein.
+   * 1. Scheitern: Neustart.
+   * 2. Scheitern: Kill-Switch. Ein Neustart geht nur manuell.
+
+**Kein Blick in die Zukunft:** Ein Test (`web/test/martin.test.js`) prüft, dass jede Entscheidung auf der abgeschnittenen Historie gleich ausfällt wie auf der vollen.
+
+**Erster Test auf echten Daten** (PAXG/USDT 1m, 04.10.–03.12.2026, 57.402 Kerzen, Kosten Spread 0,45 + Slippage 0,10 USD je Seite). Das ist eine Messung, keine Prognose:
+
+| Variante (k = 2) | Trades | Treffer | brutto | netto |
+|---|---|---|---|---|
+| Ausbruch **mit** der Marktrichtung (gehandelt) | 203 | 25 % | +0,22 R | −0,07 R |
+| Ausbruch **gegen** die Marktrichtung | 216 | 21 % | +0,03 R | −0,24 R |
+| ohne klare Richtung | 394 | 25 % | +0,21 R | −0,08 R |
+
+* Mit der Richtung ist es brutto besser als gegen die Richtung. Die Kosten (Ø 0,2–0,3 R je Trade auf 1m) verbrauchen den Vorteil.
+* Walk-Forward (Standardwerte k = 3, hk = 2): 114 Trades, −0,34 R, 1/5 Folds positiv. **Nicht qualifiziert.** Der Bot handelt als Paper-Test im Dauerbetrieb.
+
 ## Stand 4.3 (2026-12-03) – Gold im Einsatz-Modus
 
 * **7 Gold-Bots** (6 × 5m mit je einer eigenen Strategie, 1 × 15m), **2 BTC-Bots** (15m).

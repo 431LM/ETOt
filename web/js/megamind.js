@@ -320,7 +320,7 @@
       if (!r.rank) continue;
       const strat = Lab.STRATEGIES[r.id]; let o = null, patternId = null;
       if (strat.pattern) { const x = brk.find((p) => p.type === strat.pattern); if (x) { o = strat.decide({ bars, byB: new Map([[n - 1, x]]) }, n - 1, null); patternId = x.id; } }
-      else { const bt = Lab.backtest(strat, bars, (s.params || {})[r.id] || {}, { tf: s.tf, goldHours: ctx.goldHours }, ctx.cost); if (bt.lastOrder && bt.lastOrder.side === "entry") o = bt.lastOrder; }
+      else { const bt = Lab.backtest(strat, bars, (s.params || {})[r.id] || {}, { tf: s.tf, goldHours: ctx.goldHours }, ctx.cost); if (bt.lastOrder && bt.lastOrder.side === "entry") o = bt.lastOrder; else if (bt.lastOrder && bt.lastOrder.side === "observe" && newBar && fresh) log(s, now, "SETUP EVALUATION", `Beobachtet: ${bt.lastOrder.tag}`, "info"); }
       if (!o) continue;
       const feat = featuresAt(bars, ind, regs, n - 1, o.dir, o.stop, last.close);
       const filt = s.learn.filters.find((f) => f.strategy === r.id && feat[f.key] === f.value);

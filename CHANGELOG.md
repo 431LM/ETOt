@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.6.0 – 2026-12-03 (Golden Martin Ratio)
+* Neuer Gold-Bot **Golden Martin Ratio** (1m, 100 € Einsatz, 20–100×, 100.000 € Konto) mit der Martin-Strategie: Marktrichtung 15m/10m/5m, Dreieck auf 1m, Ausbruch nur mit der Marktrichtung, Stop hinter dem Dreieck, Ziel 3 R nach Kosten.
+* Strategie fest: kein Wechsel durch Research oder Eskalation, nur Feinjustierung; beim 2. Scheitern Kill-Switch.
+* Ausbrüche gegen die Marktrichtung werden nicht gehandelt, aber im Journal des Bots festgehalten.
+* Test gegen Blick in die Zukunft; erster Test auf echten Daten in docs/BOTS.md (nach Kosten nicht qualifiziert – Paper-Test).
+
 ## 4.5.0 – 2026-12-03 (Neue Struktur: Dashboard-Startseite)
 * Startseite neu aufgebaut, Bedienung unverändert: Kopf „Dashboard + Datum“ mit Konto-Auswahl (alle Gold-/BTC-Bots oder ein einzelner Bot), Tabs „Konto-Übersicht“ / „Trading-Übersicht“.
 * Konto-Übersicht: Kontostand-Karte mit Equity-Kurve und Ergebnis je Trade (1T/1W/1M/Alle), Gewinn/Verlust-Karte mit Gewinner/Verlierer-Streifen und Risiko-Ampel, Leiste „Trading-Ziele“ (8 Kennzahlen), Trading-Historie mit Suche (Einsatz · Hebel, Stop, Ziel, Netto nach Kosten).

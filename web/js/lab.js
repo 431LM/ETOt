@@ -216,6 +216,95 @@
       return null;
     },
   };
+  // 8b) Martin-Strategie (Vorgabe des Nutzers, „Golden Martin Ratio“): Marktrichtung auf 15m/10m/5m, Dreieck auf 1m, Ausbruch an der Spitze
+  //     Übersetzung der visuellen Regeln in messbare Regeln – ohne Prozentwerte oder feste Kerzengrößen:
+  //     · Hoch/Tief = Kerze, deren Hoch (Tief) über (unter) den k Kerzen links und nicht unter (über) den k Kerzen rechts liegt;
+  //       es zählt erst, wenn die k Kerzen rechts geschlossen sind (kein Blick in die Zukunft, nichts „rückblickend eingezeichnet“).
+  //     · Richtung je Zeiteinheit (5m, 10m, 15m – aus 1m-Kerzen gebildet, nur abgeschlossene Kerzen): letzte zwei Hochs und Tiefs
+  //       höher → bullish, beide tiefer → bearish, sonst keine klare Richtung. „Überwiegend“ = mindestens 2 von 3 gleich, keine dagegen.
+  //     · Dreieck auf 1m: obere Linie durch die letzten zwei Hochs, untere durch die letzten zwei Tiefs, beide Seiten mindestens zweimal
+  //       berührt, die Linien laufen aufeinander zu, seit der ersten Berührung schließen alle Kerzen innerhalb, Spitze noch nicht erreicht.
+  //     · Ausbruch = Schluss außerhalb einer Linie. Gehandelt wird nur in Richtung des übergeordneten Marktes (Vorgabe);
+  //       Ausbrüche gegen die Richtung werden nur beobachtet (side "observe", kein Trade).
+  //     · Stop hinter der gegenüberliegenden Dreieckslinie bzw. dem letzten Tief/Hoch (der weiter entfernte Wert); Ziel über die 3R-Version.
+  function pivotsFor(h, l, k) { // bestätigt bei Index j+k
+    const ph = [], pl = [];
+    for (let j = k; j + k < h.length; j++) {
+      let isH = true, isL = true;
+      for (let m = 1; m <= k && (isH || isL); m++) {
+        if (!(h[j] > h[j - m] && h[j] >= h[j + m])) isH = false;
+        if (!(l[j] < l[j - m] && l[j] <= l[j + m])) isL = false;
+      }
+      if (isH) ph.push({ j, v: h[j], at: j + k }); if (isL) pl.push({ j, v: l[j], at: j + k });
+    }
+    return { ph, pl };
+  }
+  function swingDir(ph, pl) { // aus den letzten zwei Hochs und Tiefs
+    if (ph.length < 2 || pl.length < 2) return 0;
+    const hu = ph[ph.length - 1].v > ph[ph.length - 2].v, hd = ph[ph.length - 1].v < ph[ph.length - 2].v;
+    const lu = pl[pl.length - 1].v > pl[pl.length - 2].v, ld = pl[pl.length - 1].v < pl[pl.length - 2].v;
+    return hu && lu ? 1 : hd && ld ? -1 : 0;
+  }
+  function htfDirection(bars, T, k) { // Richtung der Zeiteinheit T (Sekunden) je 1m-Index, nur abgeschlossene T-Kerzen
+    const n = bars.length, agg = [], availAt = [];
+    for (let i = 0; i < n; i++) {
+      const b = bars[i], key = Math.floor(b.time / T) * T, last = agg[agg.length - 1];
+      if (last && last.time === key) { last.high = Math.max(last.high, b.high); last.low = Math.min(last.low, b.low); last.close = b.close; }
+      else { if (last && availAt[agg.length - 1] === undefined) availAt[agg.length - 1] = i; agg.push({ time: key, high: b.high, low: b.low, close: b.close }); }
+      if (b.time + 60 >= key + T) availAt[agg.length - 1] = i; // letzte Minute der T-Kerze geschlossen
+    }
+    const pv = pivotsFor(agg.map((x) => x.high), agg.map((x) => x.low), k), dirAtHtf = new Array(agg.length).fill(0);
+    let a = 0, c = 0; const ph = [], pl = [];
+    for (let m = 0; m < agg.length; m++) {
+      while (a < pv.ph.length && pv.ph[a].at <= m) ph.push(pv.ph[a++]);
+      while (c < pv.pl.length && pv.pl[c].at <= m) pl.push(pv.pl[c++]);
+      dirAtHtf[m] = swingDir(ph, pl);
+    }
+    const out = new Array(n).fill(0); let m = -1;
+    for (let i = 0; i < n; i++) { while (m + 1 < agg.length && availAt[m + 1] !== undefined && availAt[m + 1] <= i) m++; out[i] = m >= 0 ? dirAtHtf[m] : 0; }
+    return out;
+  }
+  STRATEGIES["martin-triangle"] = {
+    id: "martin-triangle", version: "1.0", name: "Martin-Strategie (Richtung 15m/10m/5m · Dreieck 1m · Ausbruch)", tfs: [60],
+    defaults: { k: 3, hk: 2 }, grid: { k: [2, 3, 5], hk: [2, 3] },
+    prepare(bars, p) {
+      const h = bars.map((b) => b.high), l = bars.map((b) => b.low), c = bars.map((b) => b.close);
+      const d5 = htfDirection(bars, 300, p.hk), d10 = htfDirection(bars, 600, p.hk), d15 = htfDirection(bars, 900, p.hk);
+      const trend = bars.map((_, i) => { const v = [d5[i], d10[i], d15[i]], up = v.filter((x) => x === 1).length, dn = v.filter((x) => x === -1).length; return up >= 2 && !dn ? 1 : dn >= 2 && !up ? -1 : 0; });
+      const pv = pivotsFor(h, l, p.k), phAt = [], plAt = []; let a = 0, b = 0; const ph = [], pl = [];
+      for (let i = 0; i < bars.length; i++) {
+        while (a < pv.ph.length && pv.ph[a].at <= i) ph.push(pv.ph[a++]);
+        while (b < pv.pl.length && pv.pl[b].at <= i) pl.push(pv.pl[b++]);
+        phAt[i] = ph.length >= 2 ? [ph[ph.length - 2], ph[ph.length - 1]] : null; plAt[i] = pl.length >= 2 ? [pl[pl.length - 2], pl[pl.length - 1]] : null;
+      }
+      return { bars, c, trend, d5, d10, d15, phAt, plAt, p };
+    },
+    triangle(st, i) { // Dreieck, das bei Kerze i aus bestätigten Hochs/Tiefs erkennbar ist (oder null)
+      const H = st.phAt[i], L = st.plAt[i]; if (!H || !L) return null;
+      const [H1, H2] = H, [L1, L2] = L;
+      if (!(Math.max(H1.j, L1.j) < Math.min(H2.j, L2.j))) return null;          // Berührungen greifen ineinander
+      const su = (H2.v - H1.v) / (H2.j - H1.j), sl = (L2.v - L1.v) / (L2.j - L1.j);
+      if (!(su < sl)) return null;                                             // Linien laufen aufeinander zu
+      const up = (x) => H1.v + su * (x - H1.j), lo = (x) => L1.v + sl * (x - L1.j);
+      const start = Math.min(H1.j, L1.j); if (!(up(start) > lo(start))) return null;
+      const apex = (L1.v - sl * L1.j - H1.v + su * H1.j) / (su - sl);          // Schnittpunkt der Linien (Kerzenindex)
+      if (!(apex > i)) return null;                                            // Spitze schon überschritten → verworfen
+      for (let x = start; x <= i; x++) if (st.c[x] > up(x) || st.c[x] < lo(x)) return null; // Kurs bis einschließlich i innerhalb
+      return { H1, H2, L1, L2, up: up(i), lo: lo(i), apex, start };
+    },
+    decide(st, i, pos) {
+      if (pos || i < 1) return null;
+      const t = STRATEGIES["martin-triangle"].triangle(st, i - 1); if (!t || !(t.apex > i)) return null; // Dreieck bis zur Vorkerze intakt, Spitze noch vor uns …
+      const c = st.c[i], su = (t.H2.v - t.H1.v) / (t.H2.j - t.H1.j), sl = (t.L2.v - t.L1.v) / (t.L2.j - t.L1.j);
+      const upI = t.H1.v + su * (i - t.H1.j), loI = t.L1.v + sl * (i - t.L1.j);
+      const brk = c > upI ? 1 : c < loI ? -1 : 0; if (!brk) return null;    // … und Kerze i schließt außerhalb
+      const tr = st.trend[i], info = `Richtung 5m/10m/15m: ${[st.d5[i], st.d10[i], st.d15[i]].map((x) => (x > 0 ? "↑" : x < 0 ? "↓" : "–")).join(" ")}`;
+      if (brk !== tr) return { side: "observe", dir: brk, tag: `Dreiecksausbruch ${brk > 0 ? "nach oben" : "nach unten"} ${tr ? "gegen die Marktrichtung" : "ohne klare Marktrichtung"} – nicht gehandelt (${info})` };
+      const stop = brk === 1 ? Math.min(loI, t.L2.v) : Math.max(upI, t.H2.v);
+      if (!(brk === 1 ? stop < c : stop > c)) return null;
+      return { side: "entry", dir: brk, stop, targets: [], maxBars: 0, tag: `Dreiecksausbruch ${brk > 0 ? "oben" : "unten"} mit dem Markt (${info})` };
+    },
+  };
   // 9) 3R-Versionen (Vorgabe Bots: Ziel ≥ 3 R NACH geschätzten Kosten). Eigene Strategieversionen – eigene Lab-Validierung.
   //    Gewinnziel = Kursweg, der nach Kosten 3 R ergibt: Weg = 3·(Stopabstand + Kosten) + Kosten. Ausstiegsregeln der Basis bleiben aktiv.
   function with3R(base) {
@@ -230,7 +319,7 @@
       },
     };
   }
-  for (const id of ["toi-core", "turtle-donchian", "rsi2-connors", "turtle-soup", "momentum", "vwap-reversion"]) STRATEGIES[id + "-3r"] = with3R(STRATEGIES[id]);
+  for (const id of ["toi-core", "turtle-donchian", "rsi2-connors", "turtle-soup", "momentum", "vwap-reversion", "martin-triangle"]) STRATEGIES[id + "-3r"] = with3R(STRATEGIES[id]);
 
   // ───────────── Backtester ─────────────
   /**

@@ -78,13 +78,13 @@ test("Server-API: Gesundheit/Übersicht ohne Token, Steuerung nur mit Token, COR
     q.on("error", rej); if (body) q.write(JSON.stringify(body)); q.end();
   });
   try {
-    const h = await req("GET", "/api/health"); assert.equal(h.code, 200); assert.equal(h.body.bots, 9);
+    const h = await req("GET", "/api/health"); assert.equal(h.code, 200); assert.equal(h.body.bots, 10);
     const o = await req("GET", "/api/overview", null, { Origin: "https://431lm.github.io" });
     assert.equal(o.headers["access-control-allow-origin"], "https://431lm.github.io");
-    assert.equal(o.body.bots.length, 9); assert.ok(o.body.bots.every((b) => b.balance === 100000 && b.start === 100000 && b.book === "ALWAYS" && b.tf <= 900), "9 Scalper/Daytrader mit 100.000 €");
+    assert.equal(o.body.bots.length, 10); assert.ok(o.body.bots.every((b) => b.balance === 100000 && b.start === 100000 && b.book === "ALWAYS" && b.tf <= 900), "10 Scalper/Daytrader mit 100.000 €");
     assert.ok(o.body.bots.every((b) => /^(GOLD|BTC)$/.test(b.market)) && o.body.markets.BTC.maxLeverage === 2 && o.body.markets.GOLD.maxLeverage === 100);
     const tr = await req("GET", "/api/trades?limit=50"); assert.equal(tr.code, 200);
-    assert.equal(tr.body.bots.length, 9); assert.ok(Array.isArray(tr.body.trades) && tr.body.bots.every((b) => Number.isFinite(b.run)), "Trade-Historie mit Lauf-Nummer je Bot");
+    assert.equal(tr.body.bots.length, 10); assert.ok(Array.isArray(tr.body.trades) && tr.body.bots.every((b) => Number.isFinite(b.run)), "Trade-Historie mit Lauf-Nummer je Bot");
     const evil = await req("GET", "/api/overview", null, { Origin: "https://evil.example" }); assert.equal(evil.headers["access-control-allow-origin"], undefined);
     assert.equal((await req("POST", "/api/control", { cmd: "PAUSE", bot: "gold-trend" })).code, 401);
     assert.equal((await req("POST", "/api/control", { cmd: "PAUSE", bot: "gold-trend" }, { Authorization: "Bearer falsch" })).code, 401);
@@ -101,7 +101,7 @@ test("Server-API: Gesundheit/Übersicht ohne Token, Steuerung nur mit Token, COR
 test("Eskalation: 1. Scheitern → Lernen + Neustart, 2. Scheitern → Kill-Switch + neue Strategie, ohne Kandidaten → Bot gestoppt; Historie und Gesamt-G/V bleiben", () => {
   const W = require("../../server/worker.js"), b = W.bots.get("gold-trend"), s = b.s, now = Math.floor(Date.now() / 1000);
   assert.equal(s.book, "ALWAYS", "Scalping-Bot im Dauerbetrieb");
-  assert.equal(W.bots.get("gold-breakout").s.book, "ALWAYS", "alle 9 Bots im Dauerbetrieb");
+  assert.equal(W.bots.get("gold-breakout").s.book, "ALWAYS", "alle Bots im Dauerbetrieb");
   assert.equal(W.escalate(b, now), null, "ohne Scheitern keine Eskalation");
   s.acct.positions = [{ dir: 1, riskEur: 1 }]; s.acct.balance = 85000; assert.equal(W.escalate(b, now), null, "offene Position → keine Eskalation"); s.acct.positions = [];
   s.acct.closed = [{ fillTime: now - 100, r: -1, pnlEur: -15000 }];
@@ -161,10 +161,24 @@ test("Einsatz-Modus (Gold): Einsatz ≤ 100 €, Hebel 20–100×, Verlust am St
   assert.ok(sh.ok && sh.sizing.liqPrice > 3656, "Short: Liquidation oberhalb des Stops");
 });
 
-test("Konfiguration: 7 Gold-Bots im Einsatz-Modus (100 €, 20–100×), 2 BTC-Bots mit ≤ 2×; jede Gold-Strategie je TF nur einmal", () => {
+test("Konfiguration: 8 Gold-Bots im Einsatz-Modus (100 €, 20–100×, inkl. Golden Martin Ratio auf 1m), 2 BTC-Bots mit ≤ 2×; jede Gold-Strategie je TF nur einmal", () => {
   const cfg = require("../../server/bots.json"), gold = cfg.bots.filter((b) => b.market === "GOLD"), btc = cfg.bots.filter((b) => b.market === "BTC");
-  assert.equal(gold.length, 7); assert.equal(btc.length, 2);
+  assert.equal(gold.length, 8); assert.equal(btc.length, 2);
   assert.ok(gold.every((b) => b.stakeEur === 100 && b.levMin === 20 && b.levMax === 100 && b.tf <= 900 && b.mode === "always"));
   const keys = gold.map((b) => b.strategy + "|" + b.tf); assert.equal(new Set(keys).size, keys.length);
   assert.equal(cfg.markets.BTC.maxLeverage, 2);
+});
+
+test("Golden Martin Ratio: 1m-Bot mit fester Martin-Strategie – Research tauscht nicht, 2. Scheitern → Kill-Switch ohne Strategiewechsel", () => {
+  const W = require("../../server/worker.js"), b = W.bots.get("gold-martin"), s = b.s, now = Math.floor(Date.now() / 1000);
+  assert.equal(b.cfg.name, "Golden Martin Ratio"); assert.equal(b.cfg.tf, 60); assert.equal(s.only[0], "martin-triangle-3r"); assert.equal(b.cfg.stakeEur, 100);
+  const rank = [{ strategy: "toi-core-3r", qualified: true, params: {} }, { strategy: "martin-triangle-3r", qualified: false, failed: ["x"], params: { k: 2, hk: 2 } }];
+  W.setResearch({ at: new Date().toISOString(), bots: { "gold-martin": { best: rank[0], ranking: rank } } });
+  s.acct.positions = []; W.applyResearch(now);
+  assert.equal(s.only[0], "martin-triangle-3r", "kein Wechsel trotz qualifizierter anderer Strategie"); assert.deepEqual(s.params["martin-triangle-3r"], { k: 2, hk: 2 }, "nur Feinjustierung");
+  s.acct.closed = [{ fillTime: now - 100, r: -1, pnlEur: -3000 }]; s.acct.balance = 97000;
+  assert.equal(W.escalate(b, now), "restart"); assert.equal(s.only[0], "martin-triangle-3r");
+  s.acct.balance = 97000; assert.equal(W.escalate(b, now), "killed");
+  assert.equal(s.only[0], "martin-triangle-3r", "Strategie bleibt fest"); assert.ok(s.esc.killed); assert.equal(s.mode, "STOPPED");
+  assert.ok(s.log.some((l) => /Strategie ist fest/.test(l.msg)));
 });

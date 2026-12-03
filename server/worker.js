@@ -102,6 +102,12 @@ function escalate(b, now) {
     return "restart";
   }
   archiveRun(s, "Stufe 2: " + why, now);
+  if (b.cfg.lockStrategy) { // feste Strategie (Vorgabe): kein Wechsel – Kill-Switch, Feinjustierung für einen späteren manuellen Neustart
+    const tp = tune(strat); MM.control(s, "STOP", { now, price: NaN }); s.esc.killed = true; s.esc.level = 0; freshAccount(s, start);
+    s.learn.adaptations.push({ t: now, kind: "KILL-SWITCH", strategy: strat, reason: why });
+    MM.note(s, now, "CONTROL", `SCHEITERN (Stufe 2): ${why} → Kill-Switch. Strategie ist fest (${strat}), kein Wechsel. ${tp ? "Feinjustierte Parameter " + JSON.stringify(tp) + " liegen bereit" : "Keine neuen Parameter aus dem Research"} – Neustart nur manuell (START).`, "bad");
+    return "killed";
+  }
   const cand = candidateOrder(b).filter((id) => Lab.STRATEGIES[id] && !s.esc.tried.includes(id));
   MM.note(s, now, "CONTROL", `SCHEITERN (Stufe 2): ${why} → Bot-Kill-Switch für ${strat}`, "bad");
   if (!cand.length) { MM.control(s, "STOP", { now, price: NaN }); s.esc.killed = true; MM.note(s, now, "CONTROL", "Keine weitere Kandidaten-Strategie – Bot gestoppt (Kill-Switch). Historie bleibt erhalten.", "bad"); return "killed"; }
@@ -213,6 +219,7 @@ function applyResearch(now) {
     // keine Doppelbelegung: dieselbe Strategie auf demselben Markt/TF nur in EINEM Bot (sonst doppeltes Risiko auf dasselbe Signal)
     const taken = new Set([...bots.values()].filter((x) => x !== b && x.cfg.market === b.cfg.market && x.cfg.tf === b.cfg.tf).map((x) => x.s.only[0]));
     const best = rr.ranking.find((r) => r.qualified && (r.strategy === cur || !taken.has(r.strategy))) || null;
+    if (b.cfg.lockStrategy) { if (curRow && curRow.params && JSON.stringify(curRow.params) !== JSON.stringify(s.params[cur] || {})) { s.params[cur] = curRow.params; MM.note(s, now, "ADAPTIVE LEARNING", `Research: Feinjustierung ${cur} (Strategie fest) → Parameter ${JSON.stringify(curRow.params)} · WF ${curRow.wfTrades ?? "—"} Trades, ${fx3(curRow.wfExpR)} R nach Kosten`, "info"); } continue; }
     if (best && best.strategy !== cur && b.cfg.mode === "always" && !s.acct.positions.length && !s.esc.killed) {
       if (s.acct.closed.length) archiveRun(s, `Research: Wechsel zu qualifizierter Strategie ${best.strategy}`, now);
       freshAccount(s, CFG.startBalance || 1000); s.only = [best.strategy]; s.esc.strategy = best.strategy; s.esc.level = 0; if (!s.esc.tried.includes(best.strategy)) s.esc.tried.push(best.strategy);

@@ -171,6 +171,26 @@
       "failDdEur": 2000
     },
     {
+      "id": "gold-martin",
+      "name": "Golden Martin Ratio",
+      "market": "GOLD",
+      "strategy": "martin-triangle-3r",
+      "tf": 60,
+      "mode": "always",
+      "candidates": [],
+      "lockStrategy": true,
+      "_strategy": "Martin-Strategie (Vorgabe): Richtung 15m/10m/5m, Dreieck auf 1m, Ausbruch nur mit der Marktrichtung; Stop hinter Dreieck, Ziel 3R nach Kosten. Strategie fest, kein Wechsel.",
+      "stakeEur": 100,
+      "levMin": 20,
+      "levMax": 100,
+      "maxPositions": 10,
+      "maxOpenRiskPct": 1,
+      "maxTradesPerDay": 100,
+      "cooldownMin": 5,
+      "maxConsecLosses": 8,
+      "failDdEur": 2000
+    },
+    {
       "id": "btc-trend",
       "name": "BTC Trend Scalper",
       "market": "BTC",
