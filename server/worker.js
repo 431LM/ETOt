@@ -70,7 +70,8 @@ for (const b of CFG.bots.filter((x) => x.role !== "research")) {
 function failureOf(b) {
   const s = b.s, a = s.acct; if ((a.positions && a.positions.length) || s.mode === "STOPPED") return null;
   const lim = b.cfg.failDdPct || 10, dd = a.peak > 0 ? (a.peak - a.balance) / a.peak * 100 : 0;
-  if (dd >= lim) return `Drawdown ${dd.toFixed(1)} % ≥ ${lim} % im laufenden Lauf`;
+  if (b.cfg.failDdEur && a.peak - a.balance >= b.cfg.failDdEur) return `Drawdown ${(a.peak - a.balance).toFixed(0)} € ≥ ${b.cfg.failDdEur} € im laufenden Lauf`;
+  if (!b.cfg.failDdEur && dd >= lim) return `Drawdown ${dd.toFixed(1)} % ≥ ${lim} % im laufenden Lauf`;
   const st = s.learn.states[s.only[0]];
   if (st && st.state === "PAUSED" && /NACHHALTIGE VERSCHLECHTERUNG/.test(st.reason || "")) return "Lern-Engine: " + st.reason;
   return null;
@@ -164,7 +165,9 @@ async function cycle() {
       const mk = CFG.markets[cfg.market] || {};
       const ctx = { now, bars: closed.slice(-900), histBars: closed, price, dataGate: { ok: gate.ok, reason: gate.reason || "", status: ds.status }, eurusd: fx, evidence: evidenceFor(cfg.market, tf),
         cost: mk.cost, killSwitch: worker.killSwitch, goldHours: gold, minNetR: 3,
-        limits: { riskPct: s.riskPct, maxRiskPct: 3, minRR: 2.999, maxLeverage: mk.maxLeverage || 1, maxExposurePct: (mk.maxLeverage || 1) * 100, isolatedMargin: true, maxPositions: cfg.maxPositions || 1, maxOpenRiskPct: cfg.maxOpenRiskPct || 3, maxTradesPerDay: cfg.maxTradesPerDay || 6 } };
+        limits: Object.assign({ riskPct: s.riskPct, maxRiskPct: 3, minRR: 2.999, maxLeverage: mk.maxLeverage || 1, maxExposurePct: (mk.maxLeverage || 1) * 100, isolatedMargin: true, maxPositions: cfg.maxPositions || 1, maxOpenRiskPct: cfg.maxOpenRiskPct || 3, maxTradesPerDay: cfg.maxTradesPerDay || 6 },
+          cfg.stakeEur ? { stakeEur: cfg.stakeEur, levMin: cfg.levMin || 20, levMax: Math.min(cfg.levMax || 100, mk.maxLeverage || 100), maxLeverage: Math.min(cfg.levMax || 100, mk.maxLeverage || 100), maxExposurePct: 100000 } : {},
+          cfg.cooldownMin !== undefined ? { cooldownMin: cfg.cooldownMin } : {}, cfg.maxConsecLosses ? { maxConsecLosses: cfg.maxConsecLosses } : {}) };
       const lastClosed = closed.length ? closed[closed.length - 1].time : null, before = s.acct.closed.length, hadN = s.acct.positions.length;
       ctx.flat = dayEnd(cfg.market, now);
       if (ctx.flat && s.acct.positions.length && Number.isFinite(price)) { MM.onTick(s, ctx); b.dirty = true; }
@@ -234,7 +237,8 @@ function botSummary(b) {
     mode: s.mode, robot: b.robot || "IDLE", riskPct: s.riskPct, evidenceState: st.state || null, evidenceReason: st.stateReason || null, evidence: { e: st.eHist, n: st.nHist, src: st.src },
     balance: s.acct.balance, start: s.acct.start, pnl: p.pnl, pnlPct: p.pnlPct, trades: p.trades, wins: p.wins, losses: p.losses, ddPct: p.ddPct, fees: p.fees, w: p.windows.all,
     pos: ps ? { seq: ps.seq, dir: ps.dir, entry: ps.entry, sl: ps.sl, stop: ps.stop, targets: ps.targets.map((t) => t.price), fillTime: ps.fillTime, riskEur: ps.riskEur, units: ps.units, unrealR: Number.isFinite(px) ? ps.realized + ps.left * ps.dir * (px - ps.entry) / ps.risk - ps.costR : null } : null,
-    positions: s.acct.positions.map((q) => ({ seq: q.seq, dir: q.dir, entry: q.entry, sl: q.sl, targets: q.targets.map((t) => t.price), riskEur: q.riskEur, unrealR: Number.isFinite(px) ? q.realized + q.left * q.dir * (px - q.entry) / q.risk - q.costR : null })),
+    stake: b.cfg.stakeEur ? { eur: b.cfg.stakeEur, levMin: b.cfg.levMin || 20, levMax: b.cfg.levMax || 100 } : null,
+    positions: s.acct.positions.map((q) => ({ seq: q.seq, dir: q.dir, entry: q.entry, sl: q.sl, targets: q.targets.map((t) => t.price), riskEur: q.riskEur, lev: q.lev || null, margin: q.margin || null, unrealR: Number.isFinite(px) ? q.realized + q.left * q.dir * (px - q.entry) / q.risk - q.costR : null })),
     openRiskEur: s.acct.positions.reduce((x, q) => x + q.riskEur, 0), params: s.params[sid] || null,
     research: research && research.bots && research.bots[b.cfg.id] ? { at: research.at, best: research.bots[b.cfg.id].best, ranking: research.bots[b.cfg.id].ranking.map(({ params, ...r }) => r) } : null,
     decision: s.decision ? { t: s.decision.t, trade: s.decision.trade, reasons: s.decision.reasons.slice(0, 3) } : null,

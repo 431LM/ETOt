@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.3.0 – 2026-12-03
+* Gold-Bots im Einsatz-Modus: Einsatz ≤ 100 € je Trade, Hebel 20–100× (höchster Hebel, bei dem der Verlust am Stop inkl. Kosten ≤ 90 % des Einsatzes bleibt), Spread-Filter.
+* 7 Gold-Bots (6 × 5m, je eigene Strategie; 1 × 15m), 2 BTC-Bots; bis 10 Positionen, 100 Trades/Tag, kürzere Verlustpausen, Scheitern ab 2.000 € Drawdown.
+* Bot-Karten zeigen Einsatz und Hebel je Position. Tests: 126 Node-Tests.
+
 ## 4.2.0 – 2026-12-03
 * Alle 9 Bots als Scalper/Daytrader (5m/15m) mit je 100.000 € virtuell, Dauerbetrieb, bis 3 Positionen gleichzeitig (Gesamtrisiko ≤ 3 %), flat zum Tagesende.
 * Agent: mehrere Positionen (`acct.positions`, Migration alter Zustände), Tagesende-Regel, Parameter je Strategie.

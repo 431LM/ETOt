@@ -84,10 +84,25 @@
     if (capped) { units = maxUnits; warnings.push("Größe durch Exposure-/Hebellimit reduziert (Risiko sinkt, steigt nie)"); }
     if (!(units > 0)) reasons.push("Kein Spielraum für weiteres Exposure");
     let notional = units * p.entry / fx;
+    // 8b) Einsatz-Modus (eToro-Logik): fester Einsatz (Margin) je Trade, Hebel levMin…levMax.
+    //     Hebel so hoch wie möglich, aber der Verlust am Stop (inkl. Kosten) bleibt ≤ stakeLossShare des Einsatzes
+    //     (Standard 0,9 → Puffer vor der Liquidation bei 100 %). Hebel unter levMin nötig → kein Trade.
+    let stakeInfo = null;
+    if (L.stakeEur > 0 && dist > 0) {
+      const share = L.stakeLossShare || 0.9, levFit = Math.floor(share * p.entry / (dist + costPerUnit));
+      const lev = Math.min(L.levMax || 100, levFit), stake = Math.min(L.stakeEur, bal);
+      if (lev < (L.levMin || 1)) { reasons.push(`Stop zu weit: selbst ${L.levMin}× Hebel würde mehr als ${Math.round(share * 100)} % des Einsatzes riskieren`); units = 0; notional = 0; }
+      else {
+        notional = stake * lev; units = notional * fx / p.entry;
+        const lossEur = units * (dist + costPerUnit) / fx;
+        stakeInfo = { stakeEur: stake, leverage: lev, lossAtStopEur: lossEur, lossShare: lossEur / stake, liqPrice: p.entry - p.dir * p.entry / lev, costEur: units * costPerUnit / fx };
+        if (lossEur > stake + 1e-9) reasons.push("Verlust am Stop wäre größer als der Einsatz");
+      }
+    }
     // 9) Isolierte Margin (Bots): eingestellter Hebel so klein wie möglich, Liquidation weit jenseits des Stops.
     //    Der Hebel bestimmt nur die Margin – der Verlust am Stop bleibt riskPct. Höchsthebel wird nie erzwungen.
     let levSet = null, liqPrice = null, liqDist = null;
-    if (L.isolatedMargin && units > 0) {
+    if (L.isolatedMargin && units > 0 && !stakeInfo) {
       const share = L.maxMarginShare || 0.5, buf = L.liqBuffer || 2;
       levSet = Math.max(1, notional / (share * bal));                       // nötig, damit Margin ≤ share × Konto
       const levLiq = (0.9 * p.entry) / (buf * dist);                         // höchster Hebel, bei dem Liquidation ≥ buf × Stopabstand entfernt ist
@@ -102,7 +117,7 @@
     }
     const sizing = {
       units, riskPct, riskEur: units * (dist + costPerUnit) / fx, riskWithSlippageEur: units * (dist + spread / 2 + 2 * slip) / fx,
-      costEur: units * costPerUnit / fx, notionalEur: notional, marginEur: notional / (levSet || L.maxLeverage), leverage: bal > 0 ? (openNotional + notional) / bal : Infinity, leverageSet: levSet, liqPrice, liqDist,
+      costEur: units * costPerUnit / fx, notionalEur: notional, marginEur: stakeInfo ? stakeInfo.stakeEur : notional / (levSet || L.maxLeverage), leverage: bal > 0 ? (openNotional + notional) / bal : Infinity, leverageSet: stakeInfo ? stakeInfo.leverage : levSet, liqPrice: stakeInfo ? stakeInfo.liqPrice : liqPrice, liqDist, stake: stakeInfo,
       exposurePct: bal > 0 ? (openNotional + notional) / bal * 100 : Infinity, rr, costR, drawdownPct: dd, dayPnlEur: dayPnl,
     };
     return { ok: reasons.length === 0, reasons, warnings, sizing };

@@ -1,5 +1,17 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## Stand 4.3 (2026-12-03) – Gold im Einsatz-Modus
+
+* **7 Gold-Bots** (6 × 5m mit je einer eigenen Strategie, 1 × 15m), **2 BTC-Bots** (15m).
+* **Einsatz-Modus (nur Gold), eToro-Logik:**
+  * **Einsatz (Margin) höchstens 100 € je Trade, Hebel 20–100×.** Gewählt wird der höchste Hebel, bei dem der **Verlust am Stop inklusive Spread/Slippage ≤ 90 % des Einsatzes** bleibt. Das sind 10 % Puffer zur Liquidation bei 100 %.
+  * Bräuchte ein Stop weniger als 20× Hebel, gibt es keinen Trade.
+  * Beispiel bei Gold 3.650 und 5m-Stop 6,4 USD: Hebel 100×, Verlust am Stop 19 €, Kosten 1,78 €, Ziel ≥ 3 R ≈ +58 €.
+* **Spread:** Kosten (Spread + 2× Slippage) ≤ 0,25 R. Zu enge Stops werden abgelehnt, weil der Spread sonst den Vorteil auffrisst.
+* **Viele Trades für schnelles Lernen:** bis 10 Positionen je Bot (offenes Risiko zusammen ≤ 1 % des Kontos = 1.000 €), 100 Trades/Tag, Pause nach Verlust 5 min, Tagespause erst nach 8 Verlusten in Folge. **Tagesverlust-Limit 3 % (3.000 €)** bleibt als Kapitalschutz.
+* **Scheitern** (Gold) ab 2.000 € Drawdown im laufenden Lauf (≈ 20 volle Einsätze) → Eskalation wie unten.
+* Hinweis: Bei eToro EU sind für Privatkunden auf Gold höchstens 20× möglich. 20–100× ist hier eine Paper-Simulation.
+
 ## Stand 4.2 (2026-12-03)
 
 * **Alle 9 Bots** sind Scalper bzw. Daytrader (Gold 5m/15m, BTC 15m), jeder mit **100.000 € virtuell**, **Dauerbetrieb**, **bis zu 3 Positionen gleichzeitig**. Das offene Gesamtrisiko je Bot ist auf 3 % gedeckelt (Summe der Verluste am SL), höchstens 30 Trades pro Tag.

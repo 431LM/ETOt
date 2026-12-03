@@ -51,7 +51,7 @@
   function card(b) {
     const w = b.w || {}, ratio = b.losses ? b.wins / b.losses : b.wins ? Infinity : NaN, robot = b.mode === "PAUSED" ? "PAUSED" : b.mode === "STOPPED" ? "IDLE" : b.robot;
     const plist = b.positions || (b.pos ? [b.pos] : []);
-    const pos = plist.map((q) => `<div class="bpos"><b class="${q.dir === 1 ? "ok" : "no"}">${q.dir === 1 ? "LONG" : "SHORT"}</b> #${q.seq} · Entry ${A.px(q.entry)} · SL ${A.px(q.sl)} · TP ${q.targets.map((x) => A.px(x)).join(" / ") || "Regel"} · Risiko ${A.eur(q.riskEur)} · <span class="${q.unrealR >= 0 ? "ok" : "no"}">${sg(q.unrealR)} R</span></div>`).join("");
+    const pos = plist.map((q) => `<div class="bpos"><b class="${q.dir === 1 ? "ok" : "no"}">${q.dir === 1 ? "LONG" : "SHORT"}</b> #${q.seq} · Entry ${A.px(q.entry)} · SL ${A.px(q.sl)} · TP ${q.targets.map((x) => A.px(x)).join(" / ") || "Regel"} · ${q.lev ? `Einsatz ${A.eur(q.margin)} · ${q.lev}× · ` : ""}max. Verlust ${A.eur(q.riskEur)} · <span class="${q.unrealR >= 0 ? "ok" : "no"}">${sg(q.unrealR)} R</span></div>`).join("");
     return `<div class="botCard ${b.market === "BTC" ? "btc" : ""}" data-bot="${b.id}"><div class="hd"><b>${A.esc(b.name)}</b><span class="bt bt-${robot.replace(/ /g, "_")}">${robot}</span></div>
       <div class="mu" style="font-size:11.5px">${A.esc(b.instrument)} · ${A.TF_LABEL[b.tf]} · ${A.esc(b.strategyName || b.strategy)} v${A.esc(b.version || "")} · Risiko ${f2(b.riskPct, 1)} %</div>
       ${spark(b.curve, b.pnl >= 0)}
@@ -59,7 +59,7 @@
       <div class="mu" style="font-size:11px">${b.book === "ALWAYS" ? "Dauerbetrieb · " : "nur mit Evidenz · "}Lauf ${b.run || 1}${b.escLevel ? " · nach 1. Scheitern neu gestartet" : ""}${b.killed ? ' · <b class="no">gestoppt: alle Strategien gescheitert</b>' : ""}${(b.runs || []).length ? ` · Gesamt seit Start <b class="${b.totalPnl >= 0 ? "ok" : "no"}">${A.eur(b.totalPnl, true)}</b>` : ""}</div>
       ${pos}<div class="why">${b.evidenceState === "EXCLUDED" ? "⛔ " + A.esc(b.evidenceReason || "") : A.esc((b.decision && b.decision.reasons[0]) || (b.evidenceState ? "Strategie " + b.evidenceState : "—"))}</div>
       <div class="bctl" onclick="event.stopPropagation()"><button class="btn" data-c="${b.mode === "RUNNING" ? "PAUSE" : b.mode === "PAUSED" ? "RESUME" : "START"}">${b.mode === "RUNNING" ? "❚❚ Pause" : "▶ Start"}</button><button class="btn" data-c="STOP">■ Stop</button>
-        <select data-risk aria-label="Risiko je Trade">${[1, 2, 3].map((r) => `<option value="${r}"${Math.round(b.riskPct) === r ? " selected" : ""}>Risiko ${r} % · SL ${Math.round(b.balance * r / 100)} € · TP ≥ ${Math.round(3 * b.balance * r / 100)} €</option>`).join("")}</select></div>
+        ${b.stake ? `<span class="mu" style="font-size:11.5px;align-self:center">Einsatz ≤ ${A.eur(b.stake.eur)} · Hebel ${b.stake.levMin}–${b.stake.levMax}× · Verlust am Stop ≤ 90 % des Einsatzes</span>` : `<select data-risk aria-label="Risiko je Trade">${[1, 2, 3].map((r) => `<option value="${r}"${Math.round(b.riskPct) === r ? " selected" : ""}>Risiko ${r} % · SL ${Math.round(b.balance * r / 100)} € · TP ≥ ${Math.round(3 * b.balance * r / 100)} €</option>`).join("")}</select>`}</div>
       <div class="mu" style="font-size:10.5px">Quote Gewinner:Verlierer ${Number.isFinite(ratio) ? (ratio === Infinity ? "∞" : f2(ratio, 1)) + " : 1" : "—"} (Forschungsziel 10 : 1 – nur Anzeige, kein Optimierungsziel) · PF ${w.pf === Infinity ? "∞" : f2(w.pf)} · Max DD ${f2(b.ddPct, 1)} %</div></div>`;
   }
   function render() {

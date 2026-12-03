@@ -2823,10 +2823,25 @@ const EXAMPLES = {
     if (capped) { units = maxUnits; warnings.push("Größe durch Exposure-/Hebellimit reduziert (Risiko sinkt, steigt nie)"); }
     if (!(units > 0)) reasons.push("Kein Spielraum für weiteres Exposure");
     let notional = units * p.entry / fx;
+    // 8b) Einsatz-Modus (eToro-Logik): fester Einsatz (Margin) je Trade, Hebel levMin…levMax.
+    //     Hebel so hoch wie möglich, aber der Verlust am Stop (inkl. Kosten) bleibt ≤ stakeLossShare des Einsatzes
+    //     (Standard 0,9 → Puffer vor der Liquidation bei 100 %). Hebel unter levMin nötig → kein Trade.
+    let stakeInfo = null;
+    if (L.stakeEur > 0 && dist > 0) {
+      const share = L.stakeLossShare || 0.9, levFit = Math.floor(share * p.entry / (dist + costPerUnit));
+      const lev = Math.min(L.levMax || 100, levFit), stake = Math.min(L.stakeEur, bal);
+      if (lev < (L.levMin || 1)) { reasons.push(`Stop zu weit: selbst ${L.levMin}× Hebel würde mehr als ${Math.round(share * 100)} % des Einsatzes riskieren`); units = 0; notional = 0; }
+      else {
+        notional = stake * lev; units = notional * fx / p.entry;
+        const lossEur = units * (dist + costPerUnit) / fx;
+        stakeInfo = { stakeEur: stake, leverage: lev, lossAtStopEur: lossEur, lossShare: lossEur / stake, liqPrice: p.entry - p.dir * p.entry / lev, costEur: units * costPerUnit / fx };
+        if (lossEur > stake + 1e-9) reasons.push("Verlust am Stop wäre größer als der Einsatz");
+      }
+    }
     // 9) Isolierte Margin (Bots): eingestellter Hebel so klein wie möglich, Liquidation weit jenseits des Stops.
     //    Der Hebel bestimmt nur die Margin – der Verlust am Stop bleibt riskPct. Höchsthebel wird nie erzwungen.
     let levSet = null, liqPrice = null, liqDist = null;
-    if (L.isolatedMargin && units > 0) {
+    if (L.isolatedMargin && units > 0 && !stakeInfo) {
       const share = L.maxMarginShare || 0.5, buf = L.liqBuffer || 2;
       levSet = Math.max(1, notional / (share * bal));                       // nötig, damit Margin ≤ share × Konto
       const levLiq = (0.9 * p.entry) / (buf * dist);                         // höchster Hebel, bei dem Liquidation ≥ buf × Stopabstand entfernt ist
@@ -2841,7 +2856,7 @@ const EXAMPLES = {
     }
     const sizing = {
       units, riskPct, riskEur: units * (dist + costPerUnit) / fx, riskWithSlippageEur: units * (dist + spread / 2 + 2 * slip) / fx,
-      costEur: units * costPerUnit / fx, notionalEur: notional, marginEur: notional / (levSet || L.maxLeverage), leverage: bal > 0 ? (openNotional + notional) / bal : Infinity, leverageSet: levSet, liqPrice, liqDist,
+      costEur: units * costPerUnit / fx, notionalEur: notional, marginEur: stakeInfo ? stakeInfo.stakeEur : notional / (levSet || L.maxLeverage), leverage: bal > 0 ? (openNotional + notional) / bal : Infinity, leverageSet: stakeInfo ? stakeInfo.leverage : levSet, liqPrice: stakeInfo ? stakeInfo.liqPrice : liqPrice, liqDist, stake: stakeInfo,
       exposurePct: bal > 0 ? (openNotional + notional) / bal * 100 : Infinity, rr, costR, drawdownPct: dd, dayPnlEur: dayPnl,
     };
     return { ok: reasons.length === 0, reasons, warnings, sizing };
@@ -3393,7 +3408,8 @@ const EXAMPLES = {
     const L0 = ctx.limits || {}, maxPos = L0.maxPositions || 1, openRiskPct = s.acct.positions.reduce((x, p) => x + p.riskEur, 0) / s.acct.balance * 100;
     if (ctx.flat) { decision.reasons.push("Tagesende – Daytrading: keine neuen Einstiege"); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
     if (s.acct.positions.length >= maxPos) { decision.reasons.push(`${s.acct.positions.length} Positionen offen – Maximum ${maxPos}`); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
-    if (L0.maxOpenRiskPct && openRiskPct + (L0.riskPct || 1) > L0.maxOpenRiskPct + 1e-9) { decision.reasons.push(`Offenes Risiko ${openRiskPct.toFixed(1)} % + neuer Trade > ${L0.maxOpenRiskPct} %`); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
+    const newRiskPct = L0.stakeEur ? L0.stakeEur / s.acct.balance * 100 : (L0.riskPct || 1);
+    if (L0.maxOpenRiskPct && openRiskPct + newRiskPct > L0.maxOpenRiskPct + 1e-9) { decision.reasons.push(`Offenes Risiko ${openRiskPct.toFixed(1)} % + neuer Trade > ${L0.maxOpenRiskPct} %`); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
     if (!ctx.dataGate.ok) { decision.reasons.push("Daten: " + ctx.dataGate.reason); log(s, now, "SETUP EVALUATION", "Kein Trade – Datenqualität unzureichend", "warn"); log(s, now, "NEXT SCAN", "warte auf nächste Kerze"); s.updated = now; return s; }
     // 7) SETUP EVALUATION
     const fresh = now - (last.time + s.tf) <= Math.max(s.tf, 900);
@@ -3430,13 +3446,13 @@ const EXAMPLES = {
         { balance: s.acct.balance, peak: s.acct.peak, open: s.acct.positions.map((x) => ({ units: x.units * x.left, entry: x.entry, riskEur: x.riskEur, fillTime: x.fillTime })), closed: s.acct.closed.map((t) => ({ exitTime: t.exitTime, entryTime: t.fillTime, pnlEur: t.pnlEur })), killSwitch: !!ctx.killSwitch, eurusd: fx },
         Object.assign({ maxPositions: 1, minRR: 1.0 }, ctx.limits || {}));
       if (!rc.ok) { decision.reasons.push(`${cd.name}: Risk-Engine – ${rc.reasons[0]}`); log(s, now, "RISK CHECK", `${cd.name} abgelehnt: ${rc.reasons.join("; ")}`, "warn"); continue; }
-      log(s, now, "RISK CHECK", `${cd.name}: freigegeben · Risiko ${f2(rc.sizing.riskEur)} € · Kosten ${f2(rc.sizing.costR)} R${rc.warnings.length ? " · " + rc.warnings[0] : ""}`, "ok");
+      log(s, now, "RISK CHECK", `${cd.name}: freigegeben · ${rc.sizing.stake ? `Einsatz ${f2(rc.sizing.stake.stakeEur)} € · Hebel ${rc.sizing.stake.leverage}× · Verlust am Stop ${f2(rc.sizing.stake.lossAtStopEur)} € (${Math.round(rc.sizing.stake.lossShare * 100)} % des Einsatzes)` : `Risiko ${f2(rc.sizing.riskEur)} €`} · Kosten ${f2(rc.sizing.costR)} R${rc.warnings.length ? " · " + rc.warnings[0] : ""}`, "ok");
       const strat = Lab.STRATEGIES[cd.id], a = s.acct;
       a.seq++;
       const np = { id: `${s.market}-${s.tf}-${now}-${a.seq}`, seq: a.seq, strategy: cd.id, strategyName: cd.name, version: strat.version, pattern: strat.pattern ? PAT.CATALOG[strat.pattern].name : null, patternId: cd.patternId,
         dir: o.dir, signalTime: last.time, signalPrice: last.close, fillTime: now, entry: price, stop: o.stop, sl: o.stop, risk: riskDist, units: rc.sizing.units, riskEur: rc.sizing.units * riskDist / fx, fx,
         left: 1, realized: 0, costR: sideCost(c, price) / riskDist, slipPx: slipOnly(c, price), targets: (o.targets || []).map((t) => ({ price: price + o.dir * t.r * riskDist, frac: t.frac, be: !!t.be, done: false })),
-        maxBars: o.maxBars || 0, barsHeld: 0, checkedTo: last.time, mfeR: 0, maeR: 0, features: cd.features, regime: reg.labels, dataStatus: ctx.dataGate.status, riskOk: true, tag: o.tag, params: (s.params || {})[cd.id] || null };
+        maxBars: o.maxBars || 0, barsHeld: 0, checkedTo: last.time, mfeR: 0, maeR: 0, features: cd.features, regime: reg.labels, dataStatus: ctx.dataGate.status, riskOk: true, tag: o.tag, params: (s.params || {})[cd.id] || null, lev: rc.sizing.leverageSet || null, margin: rc.sizing.marginEur || null };
       a.positions.push(np); sync(a);
       decision.trade = true; decision.opened = np.id;
       log(s, now, "PAPER EXECUTION", `Paper-Trade #${a.seq} eröffnet: ${o.dir === 1 ? "Long" : "Short"} ${cd.name} @ ${f2(price)} (Signal ${f2(last.close)}) · Stop ${f2(o.stop)}${targets.length ? " · Ziel " + f2(targets[targets.length - 1]) : " · Ausstieg per Strategieregel"} · ${rc.sizing.units.toFixed(4)} Einheiten · offen ${a.positions.length}/${maxPos}`, "ok", np.id);
@@ -3937,7 +3953,7 @@ const EXAMPLES = {
   function card(b) {
     const w = b.w || {}, ratio = b.losses ? b.wins / b.losses : b.wins ? Infinity : NaN, robot = b.mode === "PAUSED" ? "PAUSED" : b.mode === "STOPPED" ? "IDLE" : b.robot;
     const plist = b.positions || (b.pos ? [b.pos] : []);
-    const pos = plist.map((q) => `<div class="bpos"><b class="${q.dir === 1 ? "ok" : "no"}">${q.dir === 1 ? "LONG" : "SHORT"}</b> #${q.seq} · Entry ${A.px(q.entry)} · SL ${A.px(q.sl)} · TP ${q.targets.map((x) => A.px(x)).join(" / ") || "Regel"} · Risiko ${A.eur(q.riskEur)} · <span class="${q.unrealR >= 0 ? "ok" : "no"}">${sg(q.unrealR)} R</span></div>`).join("");
+    const pos = plist.map((q) => `<div class="bpos"><b class="${q.dir === 1 ? "ok" : "no"}">${q.dir === 1 ? "LONG" : "SHORT"}</b> #${q.seq} · Entry ${A.px(q.entry)} · SL ${A.px(q.sl)} · TP ${q.targets.map((x) => A.px(x)).join(" / ") || "Regel"} · ${q.lev ? `Einsatz ${A.eur(q.margin)} · ${q.lev}× · ` : ""}max. Verlust ${A.eur(q.riskEur)} · <span class="${q.unrealR >= 0 ? "ok" : "no"}">${sg(q.unrealR)} R</span></div>`).join("");
     return `<div class="botCard ${b.market === "BTC" ? "btc" : ""}" data-bot="${b.id}"><div class="hd"><b>${A.esc(b.name)}</b><span class="bt bt-${robot.replace(/ /g, "_")}">${robot}</span></div>
       <div class="mu" style="font-size:11.5px">${A.esc(b.instrument)} · ${A.TF_LABEL[b.tf]} · ${A.esc(b.strategyName || b.strategy)} v${A.esc(b.version || "")} · Risiko ${f2(b.riskPct, 1)} %</div>
       ${spark(b.curve, b.pnl >= 0)}
@@ -3945,7 +3961,7 @@ const EXAMPLES = {
       <div class="mu" style="font-size:11px">${b.book === "ALWAYS" ? "Dauerbetrieb · " : "nur mit Evidenz · "}Lauf ${b.run || 1}${b.escLevel ? " · nach 1. Scheitern neu gestartet" : ""}${b.killed ? ' · <b class="no">gestoppt: alle Strategien gescheitert</b>' : ""}${(b.runs || []).length ? ` · Gesamt seit Start <b class="${b.totalPnl >= 0 ? "ok" : "no"}">${A.eur(b.totalPnl, true)}</b>` : ""}</div>
       ${pos}<div class="why">${b.evidenceState === "EXCLUDED" ? "⛔ " + A.esc(b.evidenceReason || "") : A.esc((b.decision && b.decision.reasons[0]) || (b.evidenceState ? "Strategie " + b.evidenceState : "—"))}</div>
       <div class="bctl" onclick="event.stopPropagation()"><button class="btn" data-c="${b.mode === "RUNNING" ? "PAUSE" : b.mode === "PAUSED" ? "RESUME" : "START"}">${b.mode === "RUNNING" ? "❚❚ Pause" : "▶ Start"}</button><button class="btn" data-c="STOP">■ Stop</button>
-        <select data-risk aria-label="Risiko je Trade">${[1, 2, 3].map((r) => `<option value="${r}"${Math.round(b.riskPct) === r ? " selected" : ""}>Risiko ${r} % · SL ${Math.round(b.balance * r / 100)} € · TP ≥ ${Math.round(3 * b.balance * r / 100)} €</option>`).join("")}</select></div>
+        ${b.stake ? `<span class="mu" style="font-size:11.5px;align-self:center">Einsatz ≤ ${A.eur(b.stake.eur)} · Hebel ${b.stake.levMin}–${b.stake.levMax}× · Verlust am Stop ≤ 90 % des Einsatzes</span>` : `<select data-risk aria-label="Risiko je Trade">${[1, 2, 3].map((r) => `<option value="${r}"${Math.round(b.riskPct) === r ? " selected" : ""}>Risiko ${r} % · SL ${Math.round(b.balance * r / 100)} € · TP ≥ ${Math.round(3 * b.balance * r / 100)} €</option>`).join("")}</select>`}</div>
       <div class="mu" style="font-size:10.5px">Quote Gewinner:Verlierer ${Number.isFinite(ratio) ? (ratio === Infinity ? "∞" : f2(ratio, 1)) + " : 1" : "—"} (Forschungsziel 10 : 1 – nur Anzeige, kein Optimierungsziel) · PF ${w.pf === Infinity ? "∞" : f2(w.pf)} · Max DD ${f2(b.ddPct, 1)} %</div></div>`;
   }
   function render() {

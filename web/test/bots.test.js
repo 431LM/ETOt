@@ -123,10 +123,10 @@ test("Daytrading-Tagesende: Gold 15 min vor Handelspause, Krypto ab 23:45 UTC", 
   assert.equal(W.dayEnd("GOLD", Date.UTC(2026, 11, 5, 20, 50) / 1000), true, "Freitagabend vor Wochenschluss");
 });
 
-test("Research-Übernahme: beste qualifizierte Strategie + Feineinstellung, alter Lauf archiviert", () => {
-  const W = require("../../server/worker.js"), b = W.bots.get("gold-vwap"), now = Math.floor(Date.now() / 1000);
-  b.s.acct.positions = []; b.s.acct.closed = [{ fillTime: now - 50, r: 1, pnlEur: 1000 }]; b.s.acct.balance = 101000;
-  W.setResearch({ at: new Date().toISOString(), bots: { "gold-vwap": { best: { strategy: "rsi2-connors-3r", params: { rsiLo: 10 }, wfTrades: 40, wfExpR: 0.12, x2: 0.05 }, ranking: [{ strategy: "rsi2-connors-3r", qualified: true, params: { rsiLo: 10 } }, { strategy: "vwap-reversion-3r", qualified: false, failed: ["x"], params: { k: 2 } }] } } });
+test("Research-Übernahme: beste qualifizierte (freie) Strategie + Feineinstellung, alter Lauf archiviert", () => {
+  const W = require("../../server/worker.js"), b = W.bots.get("btc-trend"), now = Math.floor(Date.now() / 1000);
+  b.s.acct.positions = []; b.s.acct.closed = [{ fillTime: now - 50, r: 1, pnlEur: 1000 }]; b.s.acct.balance = 101000; b.s.esc.killed = false; b.s.only = ["toi-core-3r"];
+  W.setResearch({ at: new Date().toISOString(), bots: { "btc-trend": { best: null, ranking: [{ strategy: "rsi2-connors-3r", qualified: true, params: { rsiLo: 10 } }, { strategy: "toi-core-3r", qualified: false, failed: ["x"], params: {} }] } } });
   W.applyResearch(now);
   assert.equal(b.s.only[0], "rsi2-connors-3r"); assert.deepEqual(b.s.params["rsi2-connors-3r"], { rsiLo: 10 });
   assert.equal(b.s.acct.balance, 100000); assert.ok(b.s.esc.runs.some((r) => r.pnl === 1000 && /Research/.test(r.reason)));
@@ -139,4 +139,30 @@ test("Research: keine Doppelbelegung derselben Strategie auf demselben Markt/TF"
   W.setResearch({ at: new Date().toISOString(), bots: { "gold-sweep": { best: rank[0], ranking: rank } } });
   W.applyResearch(now);
   assert.equal(b.s.only[0], "turtle-soup-3r", "bleibt, weil toi-core-3r auf GOLD 5m schon vom Trend-Scalper gehandelt wird");
+});
+
+test("Einsatz-Modus (Gold): Einsatz ≤ 100 €, Hebel 20–100×, Verlust am Stop inkl. Kosten ≤ 90 % des Einsatzes, sonst kein Trade", () => {
+  const L = { stakeEur: 100, levMin: 20, levMax: 100, maxLeverage: 100, maxExposurePct: 100000, minRR: 2.999 };
+  for (const dist of [3, 6.4, 14, 40, 80, 160]) {
+    const r = R.evaluate({ dir: 1, entry: 3650, sl: 3650 - dist, targets: [3650 + 3 * (dist + 0.65) + 0.65], spread: 0.45, slippage: 0.1, time: T, dataStatus: "LIVE" }, acct(100000), L);
+    assert.ok(r.ok, `${dist}: ${r.reasons.join(";")}`);
+    const k = r.sizing.stake; assert.equal(k.stakeEur, 100);
+    assert.ok(k.leverage >= 20 && k.leverage <= 100, `Hebel ${k.leverage}`);
+    assert.ok(k.lossAtStopEur <= 90 + 1e-9, `Verlust ${k.lossAtStopEur}`);
+    assert.ok(Math.abs(r.sizing.riskEur - k.lossAtStopEur) < 1e-9);
+  }
+  const wide = R.evaluate({ dir: 1, entry: 3650, sl: 3450, targets: [4400], spread: 0.45, slippage: 0.1, time: T, dataStatus: "LIVE" }, acct(100000), L);
+  assert.ok(!wide.ok && wide.reasons.some((x) => /Stop zu weit/.test(x)));
+  const tight = R.evaluate({ dir: 1, entry: 3650, sl: 3648.5, targets: [3660], spread: 0.45, slippage: 0.1, time: T, dataStatus: "LIVE" }, acct(100000), L);
+  assert.ok(!tight.ok && tight.reasons.some((x) => /Kosten/.test(x)), "Spread-Filter: zu enger Stop für die Kosten");
+  const sh = R.evaluate({ dir: -1, entry: 3650, sl: 3656, targets: [3620], spread: 0.45, slippage: 0.1, time: T, dataStatus: "LIVE" }, acct(100000), L);
+  assert.ok(sh.ok && sh.sizing.liqPrice > 3656, "Short: Liquidation oberhalb des Stops");
+});
+
+test("Konfiguration: 7 Gold-Bots im Einsatz-Modus (100 €, 20–100×), 2 BTC-Bots mit ≤ 2×; jede Gold-Strategie je TF nur einmal", () => {
+  const cfg = require("../../server/bots.json"), gold = cfg.bots.filter((b) => b.market === "GOLD"), btc = cfg.bots.filter((b) => b.market === "BTC");
+  assert.equal(gold.length, 7); assert.equal(btc.length, 2);
+  assert.ok(gold.every((b) => b.stakeEur === 100 && b.levMin === 20 && b.levMax === 100 && b.tf <= 900 && b.mode === "always"));
+  const keys = gold.map((b) => b.strategy + "|" + b.tf); assert.equal(new Set(keys).size, keys.length);
+  assert.equal(cfg.markets.BTC.maxLeverage, 2);
 });

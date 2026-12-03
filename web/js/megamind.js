@@ -299,7 +299,8 @@
     const L0 = ctx.limits || {}, maxPos = L0.maxPositions || 1, openRiskPct = s.acct.positions.reduce((x, p) => x + p.riskEur, 0) / s.acct.balance * 100;
     if (ctx.flat) { decision.reasons.push("Tagesende – Daytrading: keine neuen Einstiege"); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
     if (s.acct.positions.length >= maxPos) { decision.reasons.push(`${s.acct.positions.length} Positionen offen – Maximum ${maxPos}`); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
-    if (L0.maxOpenRiskPct && openRiskPct + (L0.riskPct || 1) > L0.maxOpenRiskPct + 1e-9) { decision.reasons.push(`Offenes Risiko ${openRiskPct.toFixed(1)} % + neuer Trade > ${L0.maxOpenRiskPct} %`); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
+    const newRiskPct = L0.stakeEur ? L0.stakeEur / s.acct.balance * 100 : (L0.riskPct || 1);
+    if (L0.maxOpenRiskPct && openRiskPct + newRiskPct > L0.maxOpenRiskPct + 1e-9) { decision.reasons.push(`Offenes Risiko ${openRiskPct.toFixed(1)} % + neuer Trade > ${L0.maxOpenRiskPct} %`); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
     if (!ctx.dataGate.ok) { decision.reasons.push("Daten: " + ctx.dataGate.reason); log(s, now, "SETUP EVALUATION", "Kein Trade – Datenqualität unzureichend", "warn"); log(s, now, "NEXT SCAN", "warte auf nächste Kerze"); s.updated = now; return s; }
     // 7) SETUP EVALUATION
     const fresh = now - (last.time + s.tf) <= Math.max(s.tf, 900);
@@ -336,13 +337,13 @@
         { balance: s.acct.balance, peak: s.acct.peak, open: s.acct.positions.map((x) => ({ units: x.units * x.left, entry: x.entry, riskEur: x.riskEur, fillTime: x.fillTime })), closed: s.acct.closed.map((t) => ({ exitTime: t.exitTime, entryTime: t.fillTime, pnlEur: t.pnlEur })), killSwitch: !!ctx.killSwitch, eurusd: fx },
         Object.assign({ maxPositions: 1, minRR: 1.0 }, ctx.limits || {}));
       if (!rc.ok) { decision.reasons.push(`${cd.name}: Risk-Engine – ${rc.reasons[0]}`); log(s, now, "RISK CHECK", `${cd.name} abgelehnt: ${rc.reasons.join("; ")}`, "warn"); continue; }
-      log(s, now, "RISK CHECK", `${cd.name}: freigegeben · Risiko ${f2(rc.sizing.riskEur)} € · Kosten ${f2(rc.sizing.costR)} R${rc.warnings.length ? " · " + rc.warnings[0] : ""}`, "ok");
+      log(s, now, "RISK CHECK", `${cd.name}: freigegeben · ${rc.sizing.stake ? `Einsatz ${f2(rc.sizing.stake.stakeEur)} € · Hebel ${rc.sizing.stake.leverage}× · Verlust am Stop ${f2(rc.sizing.stake.lossAtStopEur)} € (${Math.round(rc.sizing.stake.lossShare * 100)} % des Einsatzes)` : `Risiko ${f2(rc.sizing.riskEur)} €`} · Kosten ${f2(rc.sizing.costR)} R${rc.warnings.length ? " · " + rc.warnings[0] : ""}`, "ok");
       const strat = Lab.STRATEGIES[cd.id], a = s.acct;
       a.seq++;
       const np = { id: `${s.market}-${s.tf}-${now}-${a.seq}`, seq: a.seq, strategy: cd.id, strategyName: cd.name, version: strat.version, pattern: strat.pattern ? PAT.CATALOG[strat.pattern].name : null, patternId: cd.patternId,
         dir: o.dir, signalTime: last.time, signalPrice: last.close, fillTime: now, entry: price, stop: o.stop, sl: o.stop, risk: riskDist, units: rc.sizing.units, riskEur: rc.sizing.units * riskDist / fx, fx,
         left: 1, realized: 0, costR: sideCost(c, price) / riskDist, slipPx: slipOnly(c, price), targets: (o.targets || []).map((t) => ({ price: price + o.dir * t.r * riskDist, frac: t.frac, be: !!t.be, done: false })),
-        maxBars: o.maxBars || 0, barsHeld: 0, checkedTo: last.time, mfeR: 0, maeR: 0, features: cd.features, regime: reg.labels, dataStatus: ctx.dataGate.status, riskOk: true, tag: o.tag, params: (s.params || {})[cd.id] || null };
+        maxBars: o.maxBars || 0, barsHeld: 0, checkedTo: last.time, mfeR: 0, maeR: 0, features: cd.features, regime: reg.labels, dataStatus: ctx.dataGate.status, riskOk: true, tag: o.tag, params: (s.params || {})[cd.id] || null, lev: rc.sizing.leverageSet || null, margin: rc.sizing.marginEur || null };
       a.positions.push(np); sync(a);
       decision.trade = true; decision.opened = np.id;
       log(s, now, "PAPER EXECUTION", `Paper-Trade #${a.seq} eröffnet: ${o.dir === 1 ? "Long" : "Short"} ${cd.name} @ ${f2(price)} (Signal ${f2(last.close)}) · Stop ${f2(o.stop)}${targets.length ? " · Ziel " + f2(targets[targets.length - 1]) : " · Ausstieg per Strategieregel"} · ${rc.sizing.units.toFixed(4)} Einheiten · offen ${a.positions.length}/${maxPos}`, "ok", np.id);
