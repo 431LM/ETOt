@@ -130,11 +130,23 @@
     const fav = ps.dir === 1 ? hi - ps.entry : ps.entry - lo, adv = ps.dir === 1 ? lo - ps.entry : ps.entry - hi;
     ps.mfeR = Math.max(ps.mfeR, fav / ps.risk); ps.maeR = Math.min(ps.maeR, adv / ps.risk);
   }
+  /** R-Stufen-Regel: Sobald eine volle R-Stufe (1 R, 2 R, …) erreicht ist, liegt der Stop (= gesicherter TP) auf der zuletzt
+   *  erreichten Stufe. Beispiel: Hoch bei 2,34 R → Stop auf 2 R; fällt der Kurs wieder unter 2 R, wird bei 2 R geschlossen.
+   *  Das 3R-Ziel bleibt bestehen. Der Stop wird nur nachgezogen, nie zurückgesetzt. */
+  function ratchet(s, ps, hi, lo, now) {
+    if (!ps.stepR || !(ps.risk > 0)) return;
+    const d = ps.dir, k = Math.floor((d === 1 ? hi - ps.entry : ps.entry - lo) / ps.risk + 1e-9);
+    if (k < 1 || k <= (ps.stepK || 0)) return;
+    const nsl = ps.entry + d * k * ps.risk; if (!(d === 1 ? nsl > ps.sl : nsl < ps.sl)) return;
+    ps.stepK = k; ps.sl = nsl;
+    log(s, now, "POSITION MANAGEMENT", `+${k} R erreicht – Stop/TP auf ${k} R nachgezogen (${f2(nsl)}); schließt nur, wenn der Kurs wieder unter ${k} R fällt`, "ok", ps.id);
+  }
+  const stopLabel = (ps) => ps.stepK ? `R-Stufe ${ps.stepK} R gesichert` : ps.sl === ps.stop ? "Stop" : "Stop (Einstand)";
   /** Kerze gegen offene Position prüfen (Stop zuerst). Gibt den geschlossenen Trade zurück oder null. */
   function checkBar(s, ps, b, ctx) {
     const d = ps.dir, c = ctx.cost;
     if (d === 1 ? b.open <= ps.sl : b.open >= ps.sl) return closePos(s, ps, b.time + s.tf, b.open, "Stop (Gap)", true, ctx);
-    if (d === 1 ? b.low <= ps.sl : b.high >= ps.sl) { track(ps, d === 1 ? b.high : ps.sl, d === 1 ? ps.sl : b.low); return closePos(s, ps, b.time + s.tf, ps.sl, ps.sl === ps.stop ? "Stop" : "Stop (Einstand)", true, ctx); }
+    if (d === 1 ? b.low <= ps.sl : b.high >= ps.sl) { track(ps, d === 1 ? b.high : ps.sl, d === 1 ? ps.sl : b.low); return closePos(s, ps, b.time + s.tf, ps.sl, stopLabel(ps), true, ctx); }
     track(ps, b.high, b.low);
     for (const t of ps.targets) {
       if (t.done || !(d === 1 ? b.high >= t.price : b.low <= t.price)) continue;
@@ -143,6 +155,7 @@
       if (t.be) ps.sl = ps.entry;
       if (ps.left <= 1e-9) { ps.left = 0; return finish(s, ps, b.time + s.tf, t.price, "Ziel"); }
     }
+    ratchet(s, ps, b.high, b.low, b.time + s.tf);
     ps.barsHeld = (ps.barsHeld || 0) + 1;
     if (ps.maxBars && ps.barsHeld >= ps.maxBars) return closePos(s, ps, b.time + s.tf, b.close, "Zeit-Stop", false, ctx);
     return null;
@@ -158,9 +171,10 @@
     return lastT;
   }
   function tickOne(s, ps, ctx) {
+    if (ps.stepR === undefined && ctx.stepR) ps.stepR = true;
     const p = ctx.price, d = ps.dir; track(ps, p, p);
     let t = null;
-    if (d === 1 ? p <= ps.sl : p >= ps.sl) t = closePos(s, ps, ctx.now, p, ps.sl === ps.stop ? "Stop" : "Stop (Einstand)", true, ctx);
+    if (d === 1 ? p <= ps.sl : p >= ps.sl) t = closePos(s, ps, ctx.now, p, stopLabel(ps), true, ctx);
     else {
       for (const tg of ps.targets) {
         if (tg.done || !(d === 1 ? p >= tg.price : p <= tg.price)) continue;
@@ -171,6 +185,7 @@
         if (ps.left <= 1e-9) { ps.left = 0; t = finish(s, ps, ctx.now, tg.price, "Ziel"); break; }
       }
     }
+    if (!t) ratchet(s, ps, p, p, ctx.now);
     if (t) { log(s, ctx.now, "TRADE CLOSED", `Trade #${t.seq} geschlossen (${t.reason}) @ ${f2(t.exitPrice)}`, t.r >= 0 ? "ok" : "bad", t.id); afterClose(s, t, ctx); }
     return t;
   }
@@ -283,7 +298,7 @@
     sync(s.acct);
     if (s.acct.positions.length) {
       for (const ps of s.acct.positions.slice()) {
-        let closed = null;
+        let closed = null; if (ps.stepR === undefined && ctx.stepR) ps.stepR = true; // Regel gilt auch für bereits offene Positionen
         for (const b of bars) { if (b.time <= ps.checkedTo) continue; ps.checkedTo = b.time; closed = checkBar(s, ps, b, ctx); if (closed) break; }
         if (!closed && ctx.flat && Number.isFinite(ctx.price)) closed = closePos(s, ps, now, ctx.price, "Tagesende (Daytrading)", false, ctx);
         if (!closed) {
@@ -359,7 +374,7 @@
       const strat = Lab.STRATEGIES[cd.id], a = s.acct;
       a.seq++;
       const np = { id: `${s.market}-${s.tf}-${now}-${a.seq}`, seq: a.seq, strategy: cd.id, strategyName: cd.name, version: strat.version, pattern: strat.pattern ? PAT.CATALOG[strat.pattern].name : null, patternId: cd.patternId,
-        dir: o.dir, signalTime: last.time, signalPrice: last.close, fillTime: now, entry: price, stop: o.stop, sl: o.stop, risk: riskDist, units: rc.sizing.units, riskEur: rc.sizing.units * riskDist / fx, fx,
+        dir: o.dir, signalTime: last.time, signalPrice: last.close, fillTime: now, entry: price, stop: o.stop, sl: o.stop, risk: riskDist, stepR: !!ctx.stepR, units: rc.sizing.units, riskEur: rc.sizing.units * riskDist / fx, fx,
         left: 1, realized: 0, costR: sideCost(c, price) / riskDist, slipPx: slipOnly(c, price), targets: (o.targets || []).map((t) => ({ price: price + o.dir * t.r * riskDist, frac: t.frac, be: !!t.be, done: false })),
         maxBars: o.maxBars || 0, barsHeld: 0, checkedTo: last.time, mfeR: 0, maeR: 0, features: cd.features, regime: reg.labels, dataStatus: ctx.dataGate.status, riskOk: true, tag: o.tag, draw: o.draw || null, params: (s.params || {})[cd.id] || null, lev: rc.sizing.leverageSet || null, margin: rc.sizing.marginEur || null };
       a.positions.push(np); sync(a);

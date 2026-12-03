@@ -367,7 +367,7 @@
         if (pending.side === "entry" && !pos) {
           const entry = b.open, risk = Math.abs(entry - pending.stop);
           if (risk > 0 && (pending.dir === 1 ? pending.stop < entry : pending.stop > entry)) {
-            pos = { dir: pending.dir, entry, stop: pending.stop, risk, sl: pending.stop, entryTime: b.time, entryIdx: i, signalTime: pending.signalTime, left: 1, realized: 0, costR: sideCost(entry) / risk, targets: pending.targets.map((t) => Object.assign({}, t, { price: entry + pending.dir * t.r * risk, done: false })), maxBars: pending.maxBars, tag: pending.tag, exits: [] };
+            pos = { dir: pending.dir, entry, stop: pending.stop, risk, sl: pending.stop, entryTime: b.time, entryIdx: i, signalTime: pending.signalTime, left: 1, realized: 0, costR: sideCost(entry) / risk, targets: pending.targets.map((t) => Object.assign({}, t, { price: entry + pending.dir * t.r * risk, done: false })), maxBars: pending.maxBars, tag: pending.tag, exits: [], stepR: !!pending.stepR };
           }
         } else if (pending.side === "exit" && pos) closePos(pos, i, b.open, pending.reason);
         pending = null;
@@ -390,6 +390,10 @@
             if (pos.left <= 1e-9) { finish(pos, i, "Ziel"); break; }
           }
           if (pos && !pos.closed && pos.maxBars && i - pos.entryIdx + 1 >= pos.maxBars) closePos(pos, i, b.close, "Zeit-Stop");
+          if (pos && !pos.closed && pos.stepR) { // R-Stufen-Stop: Stop auf die zuletzt erreichte volle R-Stufe (ab 1 R), wirkt ab der nächsten Kerze
+            const k = Math.floor((d === 1 ? b.high - pos.entry : pos.entry - b.low) / pos.risk + 1e-9);
+            if (k >= 1) { const nsl = pos.entry + d * k * pos.risk; if (d === 1 ? nsl > pos.sl : nsl < pos.sl) pos.sl = nsl; }
+          }
         }
         if (pos && pos.closed) pos = null;
       }
@@ -675,5 +679,5 @@
     return { action: "opened" };
   }
 
-  return { STRATEGIES, forwardStep, backtest, metrics, validate, gate, GATE, regimes, monteCarlo, deflatedSharpe, pbo, normCdf, normInv, transition, LIFECYCLE, TERMINAL, gridVariants };
+  return { STRATEGIES, with3R, forwardStep, backtest, metrics, validate, gate, GATE, regimes, monteCarlo, deflatedSharpe, pbo, normCdf, normInv, transition, LIFECYCLE, TERMINAL, gridVariants };
 });

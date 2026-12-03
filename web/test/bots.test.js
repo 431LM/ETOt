@@ -141,12 +141,12 @@ test("Research-Übernahme: beste qualifizierte (freie) Strategie + Feineinstellu
 });
 
 test("Research: keine Doppelbelegung derselben Strategie auf demselben Markt/TF", () => {
-  const W = require("../../server/worker.js"), now = Math.floor(Date.now() / 1000), a = W.bots.get("gold-trend"), b = W.bots.get("gold-sweep");
-  a.s.only = ["toi-core-3r"]; b.s.only = ["turtle-soup-3r"]; b.s.acct.positions = []; b.s.esc.killed = false;
-  const rank = [{ strategy: "toi-core-3r", qualified: true, params: {} }, { strategy: "turtle-soup-3r", qualified: false, failed: ["x"], params: {} }];
-  W.setResearch({ at: new Date().toISOString(), bots: { "gold-sweep": { best: rank[0], ranking: rank } } });
+  const W = require("../../server/worker.js"), now = Math.floor(Date.now() / 1000), a = W.bots.get("gold-trend"), b = W.bots.get("gold-vwap");
+  a.s.only = ["toi-core-3r"]; b.s.only = ["vwap-reversion-3r"]; b.s.acct.positions = []; b.s.esc.killed = false;
+  const rank = [{ strategy: "toi-core-3r", qualified: true, params: {} }, { strategy: "vwap-reversion-3r", qualified: false, failed: ["x"], params: {} }];
+  W.setResearch({ at: new Date().toISOString(), bots: { "gold-vwap": { best: rank[0], ranking: rank } } });
   W.applyResearch(now);
-  assert.equal(b.s.only[0], "turtle-soup-3r", "bleibt, weil toi-core-3r auf GOLD 5m schon vom Trend-Scalper gehandelt wird");
+  assert.equal(b.s.only[0], "vwap-reversion-3r", "bleibt, weil toi-core-3r auf GOLD 5m schon vom Trend-Scalper gehandelt wird");
 });
 
 test("Einsatz-Modus (Gold): Einsatz ≤ 100 €, Hebel 20–100×, Verlust am Stop inkl. Kosten ≤ 90 % des Einsatzes, sonst kein Trade", () => {
@@ -198,6 +198,11 @@ test("Reset per Konfiguration (resetRev): wartet auf offene Position, archiviert
   assert.equal(W.applyReset(b, now), true); assert.equal(s.esc.runs.length, runs + 1, "Lauf archiviert, nicht gelöscht");
   assert.equal(s.esc.runs[s.esc.runs.length - 1].trades, 1); assert.equal(s.acct.balance, s.acct.start); assert.equal(s.acct.closed.length, 0);
   assert.equal(W.applyReset(b, now), false, "dieselbe Revision nur einmal");
-  for (const id of ["gold-momentum", "gold-rsi", "gold-donchian"]) assert.equal(W.bots.get(id).cfg.beR, 1, id + ": Break-even ab 1 R");
-  for (const id of ["gold-trend", "gold-sweep", "gold-vwap", "gold-breakout", "gold-martin"]) assert.ok(!W.bots.get(id).cfg.beR, id + ": kein Break-even (Messung schlechter)");
+  for (const b of W.bots.values()) assert.ok(!b.cfg.beR && b.cfg.stepR !== false, b.cfg.id + ": R-Stufen-Regel statt Break-even");
+});
+
+test("Gold Sweep ersetzt: RSI(2) auf 15m statt Turtle Soup auf 5m", () => {
+  const W = require("../../server/worker.js"), b = W.bots.get("gold-sweep");
+  assert.equal(b.cfg.strategy, "rsi2-connors-3r"); assert.equal(b.cfg.tf, 900); assert.equal(b.s.only[0], "rsi2-connors-3r");
+  assert.ok(![...W.bots.values()].some((x) => x.s.only[0] === "turtle-soup-3r"), "Turtle Soup bei keinem Bot mehr aktiv");
 });

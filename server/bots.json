@@ -1,6 +1,7 @@
 {
   "_info": "Gold-Bots: Einsatz max. 100 € je Trade, Hebel 20–100× (so hoch wie möglich, Verlust am Stop ≤ 90 % des Einsatzes), bis 10 Positionen, 100 Trades/Tag, Scheitern ab 2.000 € Drawdown. BTC-Bots: Risiko 1 % am SL, Hebel ≤ 2×. Alle: Dauerbetrieb, Daytrading (flat zum Tagesende), Research alle 6 h. Siehe docs/BOTS.md.",
   "startBalance": 100000,
+  "stepR": true,
   "bots": [
     {
       "id": "gold-trend",
@@ -28,16 +29,15 @@
     },
     {
       "id": "gold-sweep",
-      "name": "Gold Liquidity Sweep",
+      "name": "Gold RSI Daytrader 15m",
       "market": "GOLD",
-      "strategy": "turtle-soup-3r",
-      "tf": 300,
+      "strategy": "rsi2-connors-3r",
+      "tf": 900,
       "mode": "always",
       "candidates": [
-        "toi-core-3r",
-        "rsi2-connors-3r",
-        "turtle-donchian-3r",
         "vwap-reversion-3r",
+        "toi-core-3r",
+        "turtle-donchian-3r",
         "momentum-3r"
       ],
       "stakeEur": 100,
@@ -48,7 +48,8 @@
       "maxTradesPerDay": 100,
       "cooldownMin": 5,
       "maxConsecLosses": 8,
-      "failDdEur": 2000
+      "failDdEur": 2000,
+      "_replaced": "03.12.2026: Turtle Soup (5m) ersetzt – Backtest −0,45 R/Trade mit R-Stufen-Regel; RSI(2) 15m +0,008 R, beide Datenhälften positiv (docs/BOTS.md 4.12)"
     },
     {
       "id": "gold-momentum",
@@ -72,8 +73,7 @@
       "maxTradesPerDay": 100,
       "cooldownMin": 5,
       "maxConsecLosses": 8,
-      "failDdEur": 2000,
-      "beR": 1
+      "failDdEur": 2000
     },
     {
       "id": "gold-vwap",
@@ -123,8 +123,7 @@
       "maxTradesPerDay": 100,
       "cooldownMin": 5,
       "maxConsecLosses": 8,
-      "failDdEur": 2000,
-      "beR": 1
+      "failDdEur": 2000
     },
     {
       "id": "gold-donchian",
@@ -148,8 +147,7 @@
       "maxTradesPerDay": 100,
       "cooldownMin": 5,
       "maxConsecLosses": 8,
-      "failDdEur": 2000,
-      "beR": 1
+      "failDdEur": 2000
     },
     {
       "id": "gold-breakout",

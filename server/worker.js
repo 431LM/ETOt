@@ -182,7 +182,7 @@ async function cycle() {
       const gate = D.signalsAllowed(ds, tf);
       const mk = CFG.markets[cfg.market] || {};
       const ctx = { now, bars: closed.slice(-900), histBars: closed, price, dataGate: { ok: gate.ok, reason: gate.reason || "", status: ds.status }, eurusd: fx, evidence: evidenceFor(cfg.market, tf),
-        cost: mk.cost, killSwitch: worker.killSwitch, goldHours: gold, minNetR: 3, beR: cfg.beR || 0,
+        cost: mk.cost, killSwitch: worker.killSwitch, goldHours: gold, minNetR: 3, beR: cfg.beR || 0, stepR: cfg.stepR !== false && CFG.stepR !== false,
         limits: Object.assign({ riskPct: s.riskPct, maxRiskPct: 3, minRR: 2.999, maxLeverage: mk.maxLeverage || 1, maxExposurePct: (mk.maxLeverage || 1) * 100, isolatedMargin: true, maxPositions: cfg.maxPositions || 1, maxOpenRiskPct: cfg.maxOpenRiskPct || 3, maxTradesPerDay: cfg.maxTradesPerDay || 6 },
           cfg.stakeEur ? { stakeEur: cfg.stakeEur, levMin: cfg.levMin || 20, levMax: Math.min(cfg.levMax || 100, mk.maxLeverage || 100), maxLeverage: Math.min(cfg.levMax || 100, mk.maxLeverage || 100), maxExposurePct: 100000 } : {},
           cfg.cooldownMin !== undefined ? { cooldownMin: cfg.cooldownMin } : {}, cfg.maxConsecLosses ? { maxConsecLosses: cfg.maxConsecLosses } : {}) };
@@ -261,7 +261,7 @@ function botSummary(b) {
     balance: s.acct.balance, start: s.acct.start, pnl: p.pnl, pnlPct: p.pnlPct, trades: p.trades, wins: p.wins, losses: p.losses, ddPct: p.ddPct, fees: p.fees, w: p.windows.all,
     pos: ps ? { seq: ps.seq, dir: ps.dir, entry: ps.entry, sl: ps.sl, stop: ps.stop, targets: ps.targets.map((t) => t.price), fillTime: ps.fillTime, riskEur: ps.riskEur, units: ps.units, unrealR: Number.isFinite(px) ? ps.realized + ps.left * ps.dir * (px - ps.entry) / ps.risk - ps.costR : null } : null,
     stake: b.cfg.stakeEur ? { eur: b.cfg.stakeEur, levMin: b.cfg.levMin || 20, levMax: b.cfg.levMax || 100 } : null,
-    positions: s.acct.positions.map((q) => ({ seq: q.seq, dir: q.dir, entry: q.entry, sl: q.sl, stop: q.stop, fillTime: q.fillTime, signalTime: q.signalTime, strategy: q.strategy, strategyName: q.strategyName, tag: q.tag || null, draw: q.draw || null, regime: q.regime || null, pattern: q.pattern || null, targets: q.targets.map((t) => t.price), riskEur: q.riskEur, lev: q.lev || null, margin: q.margin || null, unrealR: Number.isFinite(px) ? q.realized + q.left * q.dir * (px - q.entry) / q.risk - q.costR : null })),
+    positions: s.acct.positions.map((q) => ({ seq: q.seq, dir: q.dir, entry: q.entry, sl: q.sl, stop: q.stop, stepK: q.stepK || 0, fillTime: q.fillTime, signalTime: q.signalTime, strategy: q.strategy, strategyName: q.strategyName, tag: q.tag || null, draw: q.draw || null, regime: q.regime || null, pattern: q.pattern || null, targets: q.targets.map((t) => t.price), riskEur: q.riskEur, lev: q.lev || null, margin: q.margin || null, unrealR: Number.isFinite(px) ? q.realized + q.left * q.dir * (px - q.entry) / q.risk - q.costR : null })),
     openRiskEur: s.acct.positions.reduce((x, q) => x + q.riskEur, 0), params: s.params[sid] || null,
     research: research && research.bots && research.bots[b.cfg.id] ? { at: research.at, best: research.bots[b.cfg.id].best, ranking: research.bots[b.cfg.id].ranking.map(({ params, ...r }) => r) } : null,
     decision: s.decision ? { t: s.decision.t, trade: s.decision.trade, reasons: s.decision.reasons.slice(0, 3) } : null,

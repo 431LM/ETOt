@@ -1,5 +1,53 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## Stand 4.12 (2026-12-03) – R-Stufen-Regel, Gold Sweep ersetzt, GO-Knopf entfernt
+
+**R-Stufen-Regel (Vorgabe des Nutzers, gilt für alle Bots; `stepR` in `bots.json`).**
+
+- Sobald eine volle R-Stufe erreicht ist (1 R, 2 R, …), liegt der Stop als gesicherter TP auf der zuletzt erreichten Stufe.
+- Beispiel: Der Kurs erreicht 2,34 R und fällt Richtung 1,80 R. Der Trade wird bei 2 R geschlossen, aber nur, wenn der Kurs wirklich wieder unter 2 R fällt.
+- Der Stop wird nur nachgezogen, nie zurückgesetzt. Das 3R-Ziel bleibt bestehen.
+- Die Regel gilt auch für bereits offene Positionen.
+- Sie ersetzt das Break-even aus 4.11.
+
+Messung auf PAXG mit Kosten, durchschnittliches Ergebnis je Trade:
+
+| Strategie (Bot) | ohne | mit R-Stufen | Break-even 1 R (4.11) |
+|---|---|---|---|
+| TOI-Core 5m (Trend) | +0,058 | +0,047 | +0,042 |
+| Momentum 5m | −0,140 | −0,125 | −0,101 |
+| VWAP 5m | +0,060 | +0,041 (beide Hälften positiv: +7,9 / +4,3) | −0,042 |
+| RSI(2) 5m | −0,041 | −0,036 | −0,014 |
+| Donchian 5m | −0,112 | −0,113 | −0,038 |
+| Donchian 15m | −0,056 | −0,085 | −0,057 |
+| Martin 1m | +0,109 | **−0,111** | −0,115 |
+| RSI(2) 15m (neu) | — | +0,008 | — |
+
+Die Trefferquote steigt überall auf etwa 40–52 %, weil Trades öfter mit +1 bis +2 R enden. Der Durchschnitt je Trade sinkt aber bei mehreren Strategien, weil Trades, die später das 3R-Ziel erreicht hätten, vorher bei einer Stufe geschlossen werden.
+
+Bei Martin ist der Unterschied am größten. Die Regel lässt sich je Bot mit `"stepR": false` abschalten.
+
+**Gold Sweep ersetzt (Vorgabe des Nutzers):**
+
+- Turtle Soup 5m wurde ersetzt; sie lag im Backtest bei −0,45 R je Trade.
+- Neu läuft RSI(2) Connors auf 15m. Kandidaten, die auf 5m frei wären, gibt es nicht: alle sechs 3R-Strategien sind dort schon belegt.
+
+Ergebnisse der übrigen Kandidaten mit der R-Stufen-Regel:
+
+| Gruppe | Ergebnis je Trade |
+|---|---|
+| ORB 5m | −0,17 |
+| ORB 15m | +0,01, aber nur 82 Trades und Hälfte 2 negativ |
+| Formationen | überwiegend −0,08 bis −0,33 |
+| Martin 5m | −0,06 |
+| Alle Strategien auf 1m | −0,16 bis −0,70 (Kosten) |
+
+RSI(2) 15m liegt mit +0,008 R je Trade (400 Trades, beide Hälften positiv) praktisch bei null. Das ist besser als Turtle Soup, aber kein nachgewiesener Vorteil.
+
+Durch den Wechsel des Timeframes wird der bisherige Lauf (+29 €) archiviert, und der Bot startet mit neuem Konto.
+
+**GO-Knopf** in der Oberfläche entfernt (Wunsch des Nutzers). Der Server-Befehl `EXIT` bleibt bestehen, ist aber nur noch mit Token und ohne Knopf erreichbar.
+
 ## Stand 4.11 (2026-12-03) – Auswertung des ersten Live-Tages, Reset, Break-even
 
 **Live-Auswertung 03.12.2026 (Paper, 25 abgeschlossene Trades, 8 Gold-Bots; BTC-Bots ohne Trade, weil die Kosten-Prüfung die Signale abgelehnt hat).** Bei 1–6 Trades je Bot ist das kein statistischer Beleg.

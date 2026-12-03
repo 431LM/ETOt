@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.12.0 – 2026-12-03 (R-Stufen-Regel, Gold Sweep ersetzt, GO entfernt)
+* R-Stufen-Regel für alle Bots: Ab jeder erreichten vollen R-Stufe liegt der Stop bzw. gesicherte TP auf dieser Stufe. Beispiel: Hoch bei 2,34 R → Schluss bei 2 R, falls der Kurs wieder darunter fällt. Ersetzt das Break-even aus 4.11. Messung und Nachteile, besonders bei Martin, in docs/BOTS.md.
+* `gold-sweep` heißt jetzt „Gold RSI Daytrader 15m“ und handelt RSI(2) auf 15m statt Turtle Soup auf 5m. Der alte Lauf wird archiviert.
+* GO-Knopf aus der Oberfläche entfernt.
 ## 4.11.0 – 2026-12-03 (Live-Auswertung, Reset, Break-even)
 * Erster Live-Tag ausgewertet: 25 Trades, Tabelle und Befunde in docs/BOTS.md.
 * `gold-vwap` wird zurückgesetzt. Seine beiden Verlust-Shorts gegen den Aufwärtstrend lagen vor der Short-Regel. Der Lauf wird archiviert, neues Konto.

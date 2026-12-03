@@ -161,3 +161,25 @@ test("Break-even: ab +1 R Stop auf Einstand; Rücklauf schließt bei 0 R statt �
   MMg.onTick(s, { now: T + 120, price: 3649.9, cost: c });
   const t = s.acct.closed[s.acct.closed.length - 1]; assert.equal(t.reason, "Stop (Einstand)"); assert.ok(Math.abs(t.r) < 0.05, "≈ 0 R statt −1 R");
 });
+
+test("R-Stufen-Regel: 2,34 R erreicht → Stop/TP auf 2 R; Rückfall unter 2 R schließt bei 2 R; Stop wird nie zurückgesetzt", () => {
+  const MMg = require("../js/megamind.js"), T = 1796200000;
+  const s = MMg.newState({ market: "GOLD", tf: 300, balance: 100000, now: T }); MMg.control(s, "START", { now: T });
+  const pos = { id: "z", seq: 1, strategy: "toi-core-3r", strategyName: "T", dir: 1, signalTime: T, fillTime: T, entry: 3650, stop: 3640, sl: 3640, risk: 10, units: 1, riskEur: 10, fx: 1, left: 1, realized: 0, costR: 0, slipPx: 0,
+    targets: [{ price: 3681, frac: 1, done: false }], maxBars: 0, barsHeld: 0, mfeR: 0, maeR: 0, features: {}, regime: [] };
+  s.acct.positions.push(pos); s.acct.seq = 1; const c = { spread: 0, slippage: 0 }, ctx = (t, p) => ({ now: T + t, price: p, cost: c, stepR: true });
+  MMg.onTick(s, ctx(10, 3659.9)); assert.equal(pos.sl, 3640, "unter 1 R: Stop unverändert");
+  MMg.onTick(s, ctx(20, 3661)); assert.equal(pos.sl, 3660, "1 R erreicht → Stop auf 1 R");
+  MMg.onTick(s, ctx(30, 3673.4)); assert.equal(pos.sl, 3670, "2,34 R → Stop auf 2 R"); assert.equal(pos.stepK, 2);
+  MMg.onTick(s, ctx(40, 3671)); assert.equal(s.acct.positions.length, 1, "über 2 R: bleibt offen"); assert.equal(pos.sl, 3670, "nie zurückgesetzt");
+  MMg.onTick(s, ctx(50, 3669.9));
+  const t = s.acct.closed[s.acct.closed.length - 1]; assert.equal(t.reason, "R-Stufe 2 R gesichert"); assert.ok(t.r > 1.95 && t.r < 2.0, "≈ 2 R");
+});
+
+test("R-Stufen-Regel im Backtest: Stop folgt den vollen R-Stufen ab der nächsten Kerze", () => {
+  const L = require("../js/lab.js"), t0 = 1796200000, bar = (k, o, h, l, c) => ({ time: t0 + k * 300, open: o, high: h, low: l, close: c, volume: 1 });
+  const S = { id: "x", defaults: {}, prepare: () => ({}), decide: (st, i, pos) => (i === 0 && !pos ? { side: "entry", dir: 1, stop: 90, targets: [{ r: 5, frac: 1 }], stepR: true } : null) };
+  const bars = [bar(0, 100, 100, 100, 100), bar(1, 100, 123.4, 99, 122), bar(2, 122, 122, 115, 116)];
+  const t = L.backtest(S, bars, {}, { tf: 300 }, {}).trades[0];
+  assert.ok(Math.abs(t.r - 2) < 1e-9, "bei 2 R geschlossen: " + t.r);
+});
