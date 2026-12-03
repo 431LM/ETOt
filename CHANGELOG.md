@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.5.0 – 2026-12-03 (Neue Struktur: Dashboard-Startseite)
+* Startseite neu aufgebaut, Bedienung unverändert: Kopf „Dashboard + Datum“ mit Konto-Auswahl (alle Gold-/BTC-Bots oder ein einzelner Bot), Tabs „Konto-Übersicht“ / „Trading-Übersicht“.
+* Konto-Übersicht: Kontostand-Karte mit Equity-Kurve und Ergebnis je Trade (1T/1W/1M/Alle), Gewinn/Verlust-Karte mit Gewinner/Verlierer-Streifen und Risiko-Ampel, Leiste „Trading-Ziele“ (8 Kennzahlen), Trading-Historie mit Suche (Einsatz · Hebel, Stop, Ziel, Netto nach Kosten).
+* Datenquelle: Server-Bots (neuer Endpunkt /api/trades, nur lesend) – ohne Server der Browser-Agent. Keine Beispiel- oder Fülldaten.
+* Bisherige Startseiten-Karten unverändert im Tab „Trading-Übersicht“.
+* Seitenleiste als schmale Icon-Schiene (ausklappbar, Zustand gespeichert); GOLD/BITCOIN-Umschalter in der Kopfzeile; auf Handy/iPad weiterhin ausklappbares Menü.
+* Chart: Werkzeugleiste als abgerundete Karte, Indikator-Ebenen hinter einem Knopf „Ebenen“.
+
 ## 4.4.0 – 2026-12-03 (OLED-Neon-Theme)
 * Ganze Seite im OLED-Neon-Design, alle Funktionen unverändert: Hauptfläche #000000; Karten #0A0B0E mit 1px #1A1D24; Long/Bullish #00FF66; Short/Bearish #FF1E56; Chart-Gitter #12141A; Zahlen und Text #E2E8F0; Akzent Violett #7B61FF.
 * Kerzen (Körper und Docht), Overlay-Zonen, Trade-Level, Muster und Bot-Karten in denselben Neon-Farben; leichter Glow auf Gewinn/Verlust-Zahlen; dunkle Eingabefelder mit violettem Fokus.

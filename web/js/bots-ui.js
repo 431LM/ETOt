@@ -106,8 +106,8 @@
     $("bdClose").onclick = () => { box.hidden = true; sel = null; };
     if (!quiet) box.scrollIntoView({ behavior: "smooth", block: "start" });
   }
-  function init(api) {
-    A = api; load();
+  function init(hooks) {
+    A = hooks; load();
     $("botGrid").addEventListener("click", (e) => {
       const c = e.target.closest("[data-c]"); if (c) { const id = e.target.closest("[data-bot]").dataset.bot; if (c.dataset.c === "STOP" && !confirm("Bot stoppen? Eine offene Paper-Position wird zum aktuellen Kurs geschlossen.")) return; control({ cmd: c.dataset.c, bot: id }); return; }
       const card = e.target.closest("[data-bot]"); if (card && !e.target.closest(".bctl")) openDetail(card.dataset.bot);
@@ -116,7 +116,7 @@
     $("botsSrvBtn").addEventListener("click", () => { $("botsSetup").hidden = !$("botsSetup").hidden; setupCard(); });
     $("botsKill").addEventListener("click", () => { if (!ov) return; if (!ov.killSwitch || confirm("Kill-Switch lösen? Bots dürfen dann wieder einsteigen (nach Risikoprüfung).")) control({ cmd: ov.killSwitch ? "UNKILL" : "KILL" }); });
     refresh(); timer = setInterval(refresh, 15000);
-    return { refresh, render, aggregate, get overview() { return ov; }, get connected() { return !!ov && !err; } };
+    return { refresh, render, aggregate, fetchJSON: (p) => api(p), get overview() { return ov; }, get connected() { return !!ov && !err; }, get configured() { return !!cfg.url; } };
   }
   root.TOIBotsUI = { init };
 })(typeof self !== "undefined" ? self : this);

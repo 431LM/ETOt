@@ -103,7 +103,7 @@
 
   /* ── Chart ── */
   #v-chart { flex-direction: column; min-height: 0; }
-  #ctool { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--bg2); }
+  #ctool { display: flex; gap: 8px 12px; align-items: center; flex-wrap: wrap; padding: 8px 12px; margin: 10px 12px 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel); position: relative; z-index: 5; }
   #cbody { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 370px; min-height: 0; }
   #cbody.collapsed { grid-template-columns: minmax(0, 1fr) 0; } #cbody.collapsed #side { display: none; }
   #charts { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); position: relative; }
@@ -230,7 +230,7 @@
   .patSvg .pt { fill: #E2E8F0; } .patSvg .lb { fill: #aab3c2; font-size: 9px; } .patSvg .zt { fill: rgba(0,255,102,.16); } .patSvg .zs { fill: rgba(255,30,86,.18); } .patSvg .ze { fill: rgba(123,97,255,.45); } .patSvg .bk { fill: #f2d14b; } .patSvg .rt { fill: none; stroke: #8ab4ff; stroke-width: 1.5; }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 11px; } .lg-b { color: #f2d14b; } .lg-e { color: #7B61FF; } .lg-s { color: var(--sell); } .lg-t { color: var(--buy); } .lg-r { color: var(--info); }
   /* ── Seitenleiste (eToro-artig), Logo, GOLD|BITCOIN-Umschalter ── */
-  :root { --side-w: 236px; --c1: #22d3ee; --c2: #8b5cf6; --gold: #f5c451; --btc: #f7931a; }
+  :root { --side-w: 76px; --c1: #22d3ee; --c2: #8b5cf6; --gold: #f5c451; --btc: #f7931a; }
   body { background: var(--bg); }
   #nav { position: fixed; z-index: 45; left: 0; top: 0; bottom: 0; width: var(--side-w); display: flex; flex-direction: column; gap: 2px; padding: max(14px, env(safe-area-inset-top)) 12px 12px; background: rgba(0,0,0,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-right: 1px solid var(--line); overflow-y: auto; }
   #nav button { display: flex; align-items: center; gap: 11px; width: 100%; padding: 9px 10px; border: 0; border-radius: 10px; background: none; color: #c4cad5; font-weight: 560; cursor: pointer; text-align: left; transition: background .18s, color .18s, transform .12s; }
@@ -245,8 +245,8 @@
   .areaSw { position: relative; display: grid; grid-template-columns: 1fr 1fr; background: var(--bg2); border: 1px solid var(--line2); border-radius: 12px; padding: 4px; margin: 2px 0 4px; }
   .areaSw .pill { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 9px; background: linear-gradient(135deg, #f5c451, #d6961e); box-shadow: 0 6px 18px rgba(245,196,81,.25); transition: transform .32s cubic-bezier(.2,.8,.2,1), background .32s; }
   .areaSw[data-area=BTC] .pill { transform: translateX(100%); background: linear-gradient(135deg, #f7931a, #c86d06); box-shadow: 0 6px 18px rgba(247,147,26,.25); }
-  #nav .areaSw button { position: relative; z-index: 1; justify-content: center; padding: 8px 4px; font-weight: 780; letter-spacing: .7px; font-size: 12px; color: var(--muted); border-radius: 9px; background: none; box-shadow: none; }
-  #nav .areaSw[data-area=GOLD] button[data-area=GOLD], #nav .areaSw[data-area=BTC] button[data-area=BTC] { color: #141006; }
+  .areaSw button { position: relative; z-index: 1; justify-content: center; padding: 8px 4px; font-weight: 780; letter-spacing: .7px; font-size: 12px; color: var(--muted); border-radius: 9px; background: none; box-shadow: none; }
+  .areaSw[data-area=GOLD] button[data-area=GOLD], .areaSw[data-area=BTC] button[data-area=BTC] { color: #141006; }
   .sideFoot { margin-top: auto; padding-top: 10px; } .sideSt { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--muted); background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
   .sideSt .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); flex: none; } .sideSt .dot.on { background: var(--buy); box-shadow: 0 0 10px var(--buy); } .sideSt .dot.bad { background: var(--sell); }
   .brand .logoSvg { width: 26px; height: 26px; } .brand i { display: none; } .menuBtn { display: none; font-size: 18px; }
@@ -272,6 +272,63 @@
   .bkv { display: grid; grid-template-columns: 1.5fr 1fr 1fr 1fr; gap: 6px; } .bkv div { background: var(--bg2); border-radius: 8px; padding: 6px 8px; min-width: 0; } .bkv span { display: block; font-size: 10px; color: var(--dim); } .bkv b { font-size: 12.5px; white-space: nowrap; }
   .bspark { width: 100%; height: 40px; } .bpos { font-size: 12px; border: 1px dashed var(--line2); border-radius: 8px; padding: 6px 8px; }
   .botCard .why { font-size: 11.5px; color: var(--muted); } .bctl { display: flex; gap: 6px; flex-wrap: wrap; } .bctl .btn { font-size: 11.5px; padding: 5px 9px; } .bctl select { background: var(--bg2); border: 1px solid var(--line2); border-radius: 7px; color: var(--text); padding: 4px; }
+  /* ── Schiene (eingeklappte Seitenleiste) ── */
+  body.navWide { --side-w: 236px; }
+  .navTog { margin-top: 6px; } .navTog .ico { transition: transform .25s; } body.navWide .navTog .ico { transform: rotate(180deg); }
+  #mbar .areaSw { width: 210px; margin: 0; }
+  @media (min-width: 1001px) {
+    body:not(.navWide) #nav { padding-left: 10px; padding-right: 10px; align-items: center; }
+    body:not(.navWide) #nav .lab, body:not(.navWide) #nav .nh, body:not(.navWide) #nav .n, body:not(.navWide) .sideLogo > div, body:not(.navWide) .sideSt span:last-child { display: none; }
+    body:not(.navWide) #nav button { justify-content: center; width: 48px; height: 44px; padding: 0; position: relative; }
+    body:not(.navWide) #nav .ico { width: 20px; height: 20px; }
+    body:not(.navWide) #nav .badge { position: absolute; top: 3px; right: 2px; line-height: 15px; padding: 0 5px; font-size: 9.5px; }
+    body:not(.navWide) .sideLogo { padding: 2px 0 14px; } body:not(.navWide) .sideSt { justify-content: center; padding: 10px; }
+    body:not(.navWide) #nav button[aria-current=page] { box-shadow: inset 0 0 0 1px rgba(123,97,255,.45), 0 0 18px rgba(123,97,255,.25); }
+    body { transition: padding-left .25s; } #nav { transition: width .25s; }
+  }
+  @media (max-width: 1000px) { :root { --side-w: 236px; } .navTog { display: none !important; } #mbar .areaSw { width: 170px; } }
+  /* ── Startseite (Dashboard) ── */
+  #v-dash .scroll { padding: 18px 22px 28px; }
+  .dhHead { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+  .dhTitle { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: .2px; } .dhTitle span { font-size: 12.5px; font-weight: 500; color: var(--muted); margin-left: 8px; }
+  .dhAcct { display: flex; align-items: center; gap: 10px; } .dhAv { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; background: linear-gradient(135deg, #f5c451, #d6961e); color: #141006; }
+  html[data-area=BTC] .dhAv { background: linear-gradient(135deg, #f7931a, #c86d06); }
+  .dhAcct select { background: transparent; border: 0; padding: 0; font-weight: 650; color: var(--text); box-shadow: none; }
+  .dhChips { display: flex; gap: 5px; margin-top: 3px; } .chip { font-size: 10.5px; border: 1px solid var(--line2); border-radius: 999px; padding: 1px 8px; color: var(--muted); } .chip.on { color: var(--buy); border-color: rgba(0,255,102,.45); }
+  .dhTabs { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+  .dhTabs button { background: none; border: 0; padding: 10px 0; color: var(--muted); font-weight: 600; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+  .dhTabs button[aria-pressed=true] { color: var(--text); border-bottom-color: var(--accent); }
+  .dhTop { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 14px; }
+  .dhBalCard, .dhPlCard { padding: 18px; border-radius: 18px; }
+  .dhBalHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+  .k { font-size: 11.5px; color: var(--muted); letter-spacing: .3px; }
+  .dhBig { font-size: 34px; font-weight: 700; letter-spacing: .3px; font-variant-numeric: tabular-nums; margin: 2px 0; } .dhMid { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  #dhChg { font-size: 12.5px; font-weight: 600; }
+  #dhEq { height: 250px; margin-top: 10px; }
+  .seg button[aria-pressed=true] { background: var(--line2); color: var(--text); }
+  .plHead { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .riskBadge { display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; padding: 6px 10px; border-radius: 10px; background: var(--bg2); border: 1px solid var(--line2); }
+  .riskBadge i { width: 10px; height: 10px; border-radius: 3px; } .rb-ok i { background: var(--buy); box-shadow: var(--glow-buy); } .rb-warn i { background: var(--warn); } .rb-bad i { background: var(--sell); box-shadow: var(--glow-sell); }
+  .plBody { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; margin-top: 18px; }
+  .plBars { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .plCol span { font-size: 11px; color: var(--muted); display: block; } .plCol b { font-size: 15px; }
+  .stripes { display: flex; gap: 2px; height: 74px; align-items: flex-end; margin-top: 8px; } .stripes i { flex: 1; height: 100%; border-radius: 1px; }
+  .stripes i.l { background: linear-gradient(180deg, rgba(255,30,86,.95), rgba(255,30,86,.25)); } .stripes i.w { background: linear-gradient(180deg, rgba(0,255,102,.95), rgba(0,255,102,.25)); } .stripes i.n { background: #15171D; }
+  .plList { display: grid; grid-template-columns: auto auto; gap: 8px 10px; margin: 0; font-size: 12px; } .plList dt { color: var(--muted); } .plList dd { margin: 0; text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .secH { margin: 22px 0 10px; font-size: 14px; font-weight: 650; }
+  .kpis { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); background: var(--panel); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+  .kpi { padding: 14px; border-right: 1px solid var(--line); min-width: 0; } .kpi:last-child { border-right: 0; }
+  .kv2 { display: flex; align-items: flex-end; gap: 6px; margin-top: 6px; flex-wrap: wrap; } .kv2 b { font-size: 19px; font-variant-numeric: tabular-nums; } .kv2 small { font-size: 10.5px; color: var(--buy); }
+  .mini { display: inline-flex; gap: 2px; align-items: flex-end; height: 22px; margin-left: auto; } .mini i { width: 4px; background: rgba(123,97,255,.7); border-radius: 1px; }
+  .dhHistCard { margin-top: 16px; border-radius: 18px; } .histHead { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; } #dhSearch { width: 200px; padding: 6px 10px; }
+  table.hist { width: 100%; border-collapse: collapse; font-size: 12px; } table.hist th { color: var(--dim); font-weight: 600; font-size: 11px; padding: 8px; text-align: right; } table.hist td { padding: 9px 8px; text-align: right; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  table.hist .l { text-align: left; } table.hist .openRow td { background: rgba(123,97,255,.05); }
+  .side { display: inline-block; padding: 2px 9px; border-radius: 6px; font-size: 11px; font-weight: 700; } .side.buy { color: var(--buy); background: rgba(0,255,102,.1); } .side.sell { color: var(--sell); background: rgba(255,30,86,.1); }
+  @media (max-width: 1000px) { .dhTop { grid-template-columns: 1fr; } }
+  @media (max-width: 1200px) { .kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); } .kpi:nth-child(4n) { border-right: 0; } .kpi:nth-child(-n+4) { border-bottom: 1px solid var(--line); } }
+  @media (max-width: 600px) { #v-dash .scroll { padding: 14px 12px; } .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .kpi:nth-child(2n) { border-right: 0; } .kpi { border-bottom: 1px solid var(--line); } .plBody { grid-template-columns: 1fr; } .dhBig { font-size: 28px; } #dhEq { height: 200px; } #dhSearch { width: 130px; } }
+  /* ── Chart: Ebenen hinter einem Knopf ── */
+  .layersWrap { position: relative; } .layersPop { display: none; position: absolute; top: calc(100% + 8px); left: 0; z-index: 20; width: min(560px, 86vw); padding: 12px; background: var(--panel); border: 1px solid var(--line2); border-radius: 14px; box-shadow: 0 18px 40px rgba(0,0,0,.7); }
+  .layersPop.open { display: flex; flex-wrap: wrap; gap: 6px; }
   .notrade { font-size: 22px; font-weight: 800; letter-spacing: .6px; color: var(--muted); }
   @media (max-width: 600px) {
     #mbar { gap: 8px 14px; padding: 8px 12px; } .stats { gap: 12px; } #qPx { font-size: 21px; } .mright .lbl { display: none; }
@@ -283,6 +340,7 @@
 <header id="mbar">
   <button class="ibtn menuBtn" id="btnMenu" type="button" aria-label="Menü öffnen">☰</button>
   <div class="brand"><svg class="logoSvg" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lgTOI1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><path d="M32 3 57 17.5v29L32 61 7 46.5v-29Z" fill="none" stroke="url(#lgTOI1)" stroke-width="3.2" stroke-linejoin="round"/><path d="M14 41 24 31l7 6 9-13 10 7" fill="none" stroke="url(#lgTOI1)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="40" cy="24" r="4.4" fill="#0A0B0E" stroke="#22d3ee" stroke-width="2.4"/><circle cx="40" cy="24" r="1.6" fill="#22d3ee"/></svg><span>TOI</span></div>
+<div class="areaSw" id="areaSw" role="group" aria-label="Handelsbereich"><span class="pill"></span><button type="button" data-area="GOLD">GOLD</button><button type="button" data-area="BTC">BITCOIN</button></div>
   <div class="mkts" id="mkts" role="group" aria-label="Markt"></div>
   <div class="quote"><span id="qPx" class="num">—</span><span id="qChg" class="num mu">—</span></div>
   <div class="stats">
@@ -300,34 +358,49 @@
 
 <nav id="nav" aria-label="Bereiche">
   <div class="sideLogo"><svg class="logoSvg" viewBox="0 0 64 64" aria-hidden="true"><defs><linearGradient id="lgTOI2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><path d="M32 3 57 17.5v29L32 61 7 46.5v-29Z" fill="none" stroke="url(#lgTOI2)" stroke-width="3.2" stroke-linejoin="round"/><path d="M14 41 24 31l7 6 9-13 10 7" fill="none" stroke="url(#lgTOI2)" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="40" cy="24" r="4.4" fill="#0A0B0E" stroke="#22d3ee" stroke-width="2.4"/><circle cx="40" cy="24" r="1.6" fill="#22d3ee"/></svg><div><b>TOI</b><small>SIGNAL · MEGAMIND</small></div><button class="ibtn sideClose" id="navClose" type="button" aria-label="Menü schließen">✕</button></div>
-  <div class="areaSw" id="areaSw" role="group" aria-label="Handelsbereich"><span class="pill"></span><button type="button" data-area="GOLD">GOLD</button><button type="button" data-area="BTC">BITCOIN</button></div>
   <div class="nh">HANDEL</div>
-  <button data-view="dash" aria-current="page"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span class="lab">Übersicht</span></button>
-  <button data-view="radar"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v5"/></svg><span class="lab">Radar</span><span class="badge" id="radarBadge" hidden>0</span></button>
-  <button data-view="chart"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5M9 19v-8M14 19V8M19 19v-5"/></svg><span class="lab">Chart</span></button>
-  <button data-view="bots"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01"/></svg><span class="lab">Bots</span><span class="n" id="botsBadge"></span></button>
-  <button data-mmopen="1" type="button"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9Z"/><circle cx="12" cy="12" r="2.5"/></svg><span class="lab">MEGAMIND</span><span class="n" id="mmNavState"></span></button>
+  <button data-view="dash" aria-current="page" title="Übersicht"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg><span class="lab">Übersicht</span></button>
+  <button data-view="radar" title="Radar"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 3v5"/></svg><span class="lab">Radar</span><span class="badge" id="radarBadge" hidden>0</span></button>
+  <button data-view="chart" title="Chart"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5M9 19v-8M14 19V8M19 19v-5"/></svg><span class="lab">Chart</span></button>
+  <button data-view="bots" title="Bots"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01"/></svg><span class="lab">Bots</span><span class="n" id="botsBadge"></span></button>
+  <button data-mmopen="1" type="button" title="MEGAMIND"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9Z"/><circle cx="12" cy="12" r="2.5"/></svg><span class="lab">MEGAMIND</span><span class="n" id="mmNavState"></span></button>
   <div class="nh">FORSCHUNG</div>
-  <button data-view="strat"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg><span class="lab">Strategien</span></button>
-  <button data-view="pat"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5-8 4 5 3-4 6 7"/></svg><span class="lab">Patterns</span></button>
+  <button data-view="strat" title="Strategien"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg><span class="lab">Strategien</span></button>
+  <button data-view="pat" title="Patterns"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5-8 4 5 3-4 6 7"/></svg><span class="lab">Patterns</span></button>
   <div class="nh">KONTO</div>
-  <button data-view="konto"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/></svg><span class="lab">Konto</span></button>
-  <button data-view="stats"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16M6 16l4-5 3 3 5-7"/></svg><span class="lab">Statistik</span></button>
-  <button data-view="risk"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6Z"/></svg><span class="lab">Risiko</span></button>
-  <button data-view="data"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg><span class="lab">Daten</span></button>
+  <button data-view="konto" title="Konto"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M7 15h3"/></svg><span class="lab">Konto</span></button>
+  <button data-view="stats" title="Statistik"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16M6 16l4-5 3 3 5-7"/></svg><span class="lab">Statistik</span></button>
+  <button data-view="risk" title="Risiko"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6Z"/></svg><span class="lab">Risiko</span></button>
+  <button data-view="data" title="Daten"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"/></svg><span class="lab">Daten</span></button>
+  <button type="button" id="navToggle" class="navTog" title="Seitenleiste ein-/ausklappen"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg><span class="lab">Einklappen</span></button>
   <div class="sideFoot"><div class="sideSt" id="sideSt"><span class="dot"></span><span>—</span></div></div>
 </nav>
 <div id="navScrim" hidden></div>
 
 <main>
-  <section class="view on" id="v-dash"><div class="scroll"><div class="grid">
+  <section class="view on" id="v-dash"><div class="scroll">
+    <div class="dhHead"><h1 class="dhTitle">Dashboard <span id="dhDate"></span></h1><div class="dhAcct" id="dhAcct"></div></div>
+    <div class="dhTabs" id="dhTabs" role="tablist"><button type="button" data-dt="acct" aria-pressed="true">Konto-Übersicht</button><button type="button" data-dt="trade" aria-pressed="false">Trading-Übersicht</button></div>
+    <div id="dtAcct">
+      <div class="dhTop">
+        <div class="card dhBalCard"><div class="dhBalHead"><div><div class="k">Kontostand</div><div class="dhBig" id="dhBal">—</div><div id="dhChg"></div></div>
+          <div class="seg" id="dhRange" role="group" aria-label="Zeitraum"><button type="button" data-r="1d">1T</button><button type="button" data-r="1w">1W</button><button type="button" data-r="1m">1M</button><button type="button" data-r="all">Alle</button></div></div>
+          <div id="dhEq"></div><div class="hint" id="dhEqNote"></div></div>
+        <div class="card dhPlCard" id="dhPl"></div>
+      </div>
+      <h3 class="secH">Trading-Ziele</h3>
+      <div class="kpis" id="dhKpis"></div>
+      <div class="card dhHistCard"><div class="histHead"><h3 style="margin:0">Trading-Historie</h3><input id="dhSearch" type="search" placeholder="Suchen …" aria-label="Trades durchsuchen"></div><div class="tw"><table class="hist" id="dhHist"></table></div></div>
+    </div>
+    <div id="dtTrade" hidden><div class="grid">
     <div class="card hero" id="dHero"><h3>Stärkstes Setup <a data-go="radar">Radar öffnen →</a></h3><div class="hint">Radar wird geladen …</div></div>
     <div class="card now" id="dNow"><h3>Aktueller Chart <a data-go="chart">Chart öffnen →</a></h3><div class="hint">Lade …</div></div>
     <div class="card topr"><h3>Top-Setups <a data-go="radar">alle →</a></h3><div class="tw"><table class="radar"><thead><tr><th class="l">Markt</th><th class="l">TF</th><th class="l">Status</th><th class="l">Signal</th><th>Score</th><th>Entry</th><th class="opt">Stop</th><th class="opt">Raum</th></tr></thead><tbody id="dTop"></tbody></table></div></div>
     <div class="card acc" id="dAcc"><h3>24/7-Demo-Konten <a data-go="konto">Konto →</a></h3><div class="hint">Lade …</div></div>
     <div class="card dq" id="dDq"><h3>Datenlage <a data-go="data">Details →</a></h3><div class="hint">Lade …</div></div>
   <p class="hint disc" style="display:none;grid-column:1/-1">TOI ist ein Analysewerkzeug – kein Trading-Bot, keine Anlageberatung, keine Orderausführung. Kurse: Binance-Marktdaten (Gold-Token PAXG/XAUT als XAUUSD-Proxy, BTC, ETH); eToro-Kurse weichen ab. Charts: TradingView Lightweight Charts™ (Apache-2.0).</p>
-  </div></div></section>
+    </div></div>
+  </div></section>
 
   <section class="view" id="v-radar"><div class="scroll">
     <div id="rtool">
@@ -348,7 +421,7 @@
   <section class="view" id="v-chart">
     <div id="ctool">
       <span class="seg" id="tfSeg" role="group" aria-label="Timeframe"></span>
-      <div class="chips" id="indChips"></div>
+      <div class="layersWrap"><button class="ibtn" id="btnLayers" type="button" aria-expanded="false">◧ Ebenen ▾</button><div class="chips layersPop" id="indChips"></div></div>
       <label class="hint">Unten <select id="subSel"><option value="rsi">RSI</option><option value="macd">MACD</option><option value="atr">ATR</option><option value="off">aus</option></select></label>
       <button class="ibtn" id="btnPanel" type="button" title="Analyse-Panel ein/aus">◫ Panel</button>
     </div>
@@ -529,6 +602,7 @@
 <script src="js/megamind.js"></script>
 <script src="js/megamind-ui.js"></script>
 <script src="js/bots-ui.js"></script>
+<script src="js/home.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

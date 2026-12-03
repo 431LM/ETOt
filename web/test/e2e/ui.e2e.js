@@ -29,6 +29,8 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
   check("Datenstatus sichtbar und ehrlich", /LIVE|DELAYED|STALE|OFFLINE|INVALID|RECOVERING/.test(pill), pill);
   check("Begründung zeigt Dafür/Dagegen/Ungültig", /Dafür/.test(await page.textContent("#explain")) && /Ungültig/.test(await page.textContent("#explain")));
   // Indikator-Schalter
+  await page.click("#btnLayers"); await page.waitForTimeout(200);
+  check("Ebenen-Knopf öffnet die Indikator-Auswahl", await page.evaluate(() => document.getElementById("indChips").classList.contains("open")));
   await page.click('[data-ind="ema9"]'); await page.waitForTimeout(300);
   check("Indikator-Schalter speichert Zustand", (await page.evaluate(() => window.__TOI_APP__.settings.ind.ema9)) === false);
   await page.click('[data-ind="ema9"]');
@@ -100,7 +102,15 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
   const det = await page.textContent("#patDetail");
   check("Pattern Library: Detailkarte mit Regeln, Erkennung und Lab-Ergebnis", /Erkennungsregeln/.test(det) && /Historische Erkennung/.test(det) && /Als Strategie getestet/.test(det));
   // ── Seitenleiste, Bereichsumschalter, Bots ──
-  check("Seitenleiste sichtbar mit Logo (Desktop)", await page.evaluate(() => { const n = document.getElementById("nav").getBoundingClientRect(); return n.left >= 0 && n.width > 200 && !!document.querySelector("#nav .logoSvg"); }));
+  check("Seitenleiste als Icon-Schiene mit Logo (Desktop)", await page.evaluate(() => { const n = document.getElementById("nav").getBoundingClientRect(); return n.left >= 0 && n.width >= 60 && n.width <= 100 && !!document.querySelector("#nav .logoSvg"); }));
+  await page.click("#navToggle"); await page.waitForTimeout(400);
+  check("Seitenleiste lässt sich breit ausklappen", await page.evaluate(() => document.getElementById("nav").getBoundingClientRect().width > 200));
+  await page.click("#navToggle"); await page.waitForTimeout(400);
+  await page.evaluate(() => window.__TOI_APP__.go("dash")); await page.waitForTimeout(800);
+  check("Startseite: Konto-Übersicht mit Kontostand, 8 Kennzahlen und Historie", await page.evaluate(() => !document.getElementById("dtAcct").hidden && /€/.test(document.getElementById("dhBal").textContent) && document.querySelectorAll("#dhKpis .kpi").length === 8 && !!document.querySelector("#dhHist th")));
+  await page.click('#dhTabs [data-dt="trade"]'); await page.waitForTimeout(400);
+  check("Startseite: Tab Trading-Übersicht zeigt die bisherigen Karten", await page.evaluate(() => document.getElementById("dtAcct").hidden && !document.getElementById("dtTrade").hidden));
+  await page.click('#dhTabs [data-dt="acct"]'); await page.evaluate(() => window.__TOI_APP__.go("pat")); await page.waitForTimeout(600);
   await page.click('#areaSw [data-area="BTC"]'); await page.waitForTimeout(1500);
   const btc = await page.evaluate(() => ({ m: window.__TOI_APP__.settings.market, chips: [...document.querySelectorAll("#mkts [data-m]")].map((b) => b.dataset.m), view: document.querySelector(".view.on") && document.querySelector(".view.on").id }));
   check("Umschalter BITCOIN: nur Krypto-Instrumente, Ansicht bleibt", btc.m === "BTC" && btc.chips.every((x) => x === "BTC" || x === "ETH") && btc.view === "v-pat", JSON.stringify(btc));

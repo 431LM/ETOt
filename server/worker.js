@@ -263,6 +263,21 @@ const server = http.createServer((req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, null, origin);
   if (req.method === "GET" && p === "/api/health") return send(res, 200, { ok: true, version: VERSION, startedAt: worker.startedAt, lastCycle: worker.lastCycle, cycleMs: worker.cycleMs, bots: bots.size }, origin);
   if (req.method === "GET" && p === "/api/overview") return send(res, 200, overview(), origin);
+  if (req.method === "GET" && p === "/api/trades") { // alle Trades aller Bots (Startseite: Kurve, Kennzahlen, Historie)
+    const lim = Math.min(2000, +(url.searchParams.get("limit") || 800)), rows = [];
+    for (const b of bots.values()) {
+      const s = b.s, sym = D.MARKETS[b.cfg.market].symbol, base = { bot: b.cfg.id, botName: b.cfg.name, market: b.cfg.market, symbol: sym, tf: b.cfg.tf };
+      const pick = (x, run, open) => Object.assign({}, base, { run, open, seq: x.seq, dir: x.dir, strategy: x.strategy, fillTime: x.fillTime, entry: x.entry, sl: open ? x.sl : x.stop,
+        target: open ? (x.targets.length ? x.targets[x.targets.length - 1].price : null) : x.target ?? null, exitTime: open ? null : x.exitTime, exitPrice: open ? null : x.exitPrice,
+        r: open ? null : x.r, pnlEur: open ? null : x.pnlEur, costEur: open ? null : x.costEur, reason: open ? "offen" : x.reason, lev: x.lev || null, margin: x.margin || null, riskEur: x.riskEur });
+      const runs = (s.esc && s.esc.runs) || [];
+      runs.forEach((r) => (r.closed || []).forEach((x) => rows.push(pick(x, r.n, false))));
+      s.acct.closed.forEach((x) => rows.push(pick(x, runs.length + 1, false)));
+      s.acct.positions.forEach((x) => rows.push(pick(x, runs.length + 1, true)));
+    }
+    rows.sort((a, b2) => (b2.exitTime || b2.fillTime) - (a.exitTime || a.fillTime));
+    return send(res, 200, { now: nowS(), bots: [...bots.values()].map((b) => ({ id: b.cfg.id, name: b.cfg.name, market: b.cfg.market, start: b.s.acct.start, balance: b.s.acct.balance, run: ((b.s.esc && b.s.esc.runs) || []).length + 1, since: b.s.acct.closed.length ? b.s.acct.closed[0].fillTime : null })), trades: rows.slice(0, lim) }, origin);
+  }
   const mb = p.match(/^\/api\/bot\/([a-z0-9-]+)$/);
   if (req.method === "GET" && mb) { const b = bots.get(mb[1]); if (!b) return send(res, 404, { error: "unbekannt" }, origin);
     const s = JSON.parse(MM.serialize(b.s)); s.log = s.log.slice(-200); s.learn.hyps = s.learn.hyps.slice(-80); s.journal = (s.journal || []).slice(-1500); return send(res, 200, { summary: botSummary(b), state: s }, origin); }

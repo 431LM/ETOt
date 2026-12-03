@@ -115,7 +115,7 @@
       dir: ps.dir, tf: s.tf, market: s.market, signalTime: ps.signalTime, signalPrice: ps.signalPrice, fillTime: ps.fillTime, entry: ps.entry, stop: ps.stop,
       exitTime: time, exitPrice: px, reason, r, grossR: ps.realized, costR: ps.costR, pnlEur, costEur: ps.costR * ps.riskEur, slipEur: ps.slipPx * ps.units / fx,
       riskEur: ps.riskEur, units: ps.units, balanceBefore, balanceAfter: a.balance, mfeR: ps.mfeR, maeR: ps.maeR, bars: ps.barsHeld || 0,
-      dataStatus: ps.dataStatus, riskOk: ps.riskOk, features: ps.features, regime: ps.regime, book: s.book };
+      dataStatus: ps.dataStatus, riskOk: ps.riskOk, features: ps.features, regime: ps.regime, book: s.book, lev: ps.lev || null, margin: ps.margin || null, target: ps.targets.length ? ps.targets[ps.targets.length - 1].price : null };
     a.closed.push(t); if (a.closed.length > TRADES_MAX) a.closed.splice(0, a.closed.length - TRADES_MAX);
     a.positions = a.positions.filter((x) => x !== ps); sync(a);
     return t;

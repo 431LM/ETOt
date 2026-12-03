@@ -83,6 +83,8 @@ test("Server-API: Gesundheit/Übersicht ohne Token, Steuerung nur mit Token, COR
     assert.equal(o.headers["access-control-allow-origin"], "https://431lm.github.io");
     assert.equal(o.body.bots.length, 9); assert.ok(o.body.bots.every((b) => b.balance === 100000 && b.start === 100000 && b.book === "ALWAYS" && b.tf <= 900), "9 Scalper/Daytrader mit 100.000 €");
     assert.ok(o.body.bots.every((b) => /^(GOLD|BTC)$/.test(b.market)) && o.body.markets.BTC.maxLeverage === 2 && o.body.markets.GOLD.maxLeverage === 100);
+    const tr = await req("GET", "/api/trades?limit=50"); assert.equal(tr.code, 200);
+    assert.equal(tr.body.bots.length, 9); assert.ok(Array.isArray(tr.body.trades) && tr.body.bots.every((b) => Number.isFinite(b.run)), "Trade-Historie mit Lauf-Nummer je Bot");
     const evil = await req("GET", "/api/overview", null, { Origin: "https://evil.example" }); assert.equal(evil.headers["access-control-allow-origin"], undefined);
     assert.equal((await req("POST", "/api/control", { cmd: "PAUSE", bot: "gold-trend" })).code, 401);
     assert.equal((await req("POST", "/api/control", { cmd: "PAUSE", bot: "gold-trend" }, { Authorization: "Bearer falsch" })).code, 401);

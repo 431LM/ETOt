@@ -31,7 +31,7 @@
     threshold: 60, minEdge: 20, strongScore: 80, strongMinRoomR: 1.5, strongNeedHtf: true,
     tp1R: 1, tp2R: 2, tp3R: 3, tp4R: 4, projBars: 30, volValidPct: 90,
     useHtf: true, useVola: true, goldHours: true, usePatterns: false, trigRetest: false, projLive: true, patternNames: false,
-    twelveKey: "", notify: false, refs: {}, memMode: "server", sub: "rsi", panel: true, killSwitch: false, limits: {}, mmDraw: false, area: "GOLD",
+    twelveKey: "", notify: false, refs: {}, memMode: "server", sub: "rsi", panel: true, killSwitch: false, limits: {}, mmDraw: false, area: "GOLD", navWide: false,
     ind: { ema9: true, ema20: true, ema50: true, ema200: true, vwap: true, vol: true, struct: true, zones: true, patterns: true, proj: true, levels: true, signals: true, trend: true },
     watch: ["GOLD", "XAUT", "BTC", "ETH"], radarTfs: [900, 3600, 14400, 86400], rCat: "alle", rSort: "beste", rMkt: "", rTf: "",
   };
@@ -1311,7 +1311,7 @@
     curView = v; S.view = v; save();
     document.querySelectorAll(".view").forEach((el) => el.classList.toggle("on", el.id === "v-" + v));
     document.querySelectorAll("#nav button").forEach((b) => (b.dataset.view === v ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current")));
-    if (v === "dash") renderDash(); if (v === "radar") renderRadar(); if (v === "konto") renderPaper(); if (v === "stats") renderStats(); if (v === "data") renderData();
+    if (v === "dash") { renderDash(); if (HOME) HOME.render(); } if (v === "radar") renderRadar(); if (v === "konto") renderPaper(); if (v === "stats") renderStats(); if (v === "data") renderData();
     if (v === "strat") renderStrat(); if (v === "risk") renderRisk(); if (v === "bots" && BOTS) BOTS.render();
     if (innerWidth <= 1000) navOpen(false); if (v === "pat" && MMUI) loadResearch().then(() => MMUI.renderLibrary());
     if (v === "chart" && lastRun) { renderSide(); requestAnimationFrame(() => requestAnimationFrame(() => { applyFit(); overlay.update(); })); }
@@ -1325,7 +1325,7 @@
     $("areaSw").dataset.area = S.area;
     document.documentElement.dataset.area = S.area;
     if (areaOf(S.market) !== S.area) { S.market = S.area === "GOLD" ? "GOLD" : "BTC"; save(); renderMarkets(); renderQuote(); setupStream(); loadChart(); } else renderMarkets();
-    if (!quiet) { if (curView === "radar") renderRadar(); if (curView === "dash") renderDash(); if (BOTS) BOTS.render(); toast(S.area === "GOLD" ? "Bereich GOLD" : "Bereich BITCOIN"); }
+    if (!quiet) { if (curView === "radar") renderRadar(); if (curView === "dash") { renderDash(); if (HOME) HOME.render(); } if (BOTS) BOTS.render(); toast(S.area === "GOLD" ? "Bereich GOLD" : "Bereich BITCOIN"); }
   }
   $("areaSw").addEventListener("click", (e) => { const b = e.target.closest("[data-area]"); if (b && b.dataset.area !== S.area) setArea(b.dataset.area); });
   const navOpen = (on) => { document.body.classList.toggle("navOpen", on); $("navScrim").hidden = !on || innerWidth > 1000; };
@@ -1404,7 +1404,7 @@
     /** Bildschirmposition eines Kerzenindex/Preises (für Klick-Tests) */
     screenPoint(i, price) { const r = $("chartMain").getBoundingClientRect(), x = chart.timeScale().logicalToCoordinate(i), y = candles.priceToCoordinate(price); return x === null || y === null ? null : { x: r.left + x, y: r.top + y }; },
   };
-  let MMUI = null, BOTS = null;
+  let MMUI = null, BOTS = null, HOME = null;
   try {
     MMUI = window.TOIMegamindUI.init({ D, TOI, PAT, MM, Learn, Risk, Lab, TF_LABEL, go, toast, esc, fmtT, eur, px, ago, nowS,
       research: () => RESEARCH, killSwitch: () => !!S.killSwitch, eurusd: () => EURUSD, costFor: (mk) => { const c = costFor(mk); return { spread: c.spread || 0, slippage: c.slippage || 0, commissionPct: c.commissionPct || 0, slipPct: c.commissionPct ? 0.02 : 0 }; },
@@ -1417,8 +1417,20 @@
       } });
   } catch (e) { logErr("MEGAMIND", e); }
   try {
-    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, area: () => S.area, serverChanged: () => { if (MMUI) MMUI.renderFab(); if (curView === "radar") renderRadar(); } });
+    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, area: () => S.area, serverChanged: () => { if (MMUI) MMUI.renderFab(); if (curView === "radar") renderRadar(); if (curView === "dash" && HOME) HOME.render(); } });
   } catch (e) { logErr("Bots", e); }
+  try {
+    HOME = window.TOIHome.init({ LWC, esc, eur, px, ago, fmtT, area: () => S.area, bots: () => BOTS, mmState: () => (MMUI ? MMUI.state : null), killSwitch: () => !!S.killSwitch,
+      symbol: (m) => (MARKETS[m] || {}).symbol || m, tz: () => TZ, curView: () => curView, renderTradeTab: () => renderDash() });
+    let tab = "acct"; try { tab = localStorage.getItem("toi.homeTab") || "acct"; } catch (e) { /* leer */ }
+    HOME.show(tab === "trade" ? "trade" : "acct");
+  } catch (e) { logErr("Startseite", e); }
+  // Seitenleiste: schmale Schiene oder breit (gespeichert)
+  document.body.classList.toggle("navWide", !!S.navWide);
+  $("navToggle").addEventListener("click", () => { S.navWide = !S.navWide; save(); document.body.classList.toggle("navWide", S.navWide); });
+  // Chart: Ebenen hinter einem Knopf
+  $("btnLayers").addEventListener("click", (e) => { e.stopPropagation(); const o = $("indChips").classList.toggle("open"); $("btnLayers").setAttribute("aria-expanded", String(o)); });
+  document.addEventListener("click", (e) => { if (e.target.isConnected && !e.target.closest(".layersWrap")) { $("indChips").classList.remove("open"); $("btnLayers").setAttribute("aria-expanded", "false"); } });
   $("areaSw").dataset.area = S.area || "GOLD"; document.documentElement.dataset.area = S.area || "GOLD";
   if (areaOf(S.market) !== S.area) { S.area = areaOf(S.market); $("areaSw").dataset.area = S.area; }
   renderMarkets(); renderTfSeg(); renderInd(); fillRadarFilters(); updNotify();
