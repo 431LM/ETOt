@@ -128,3 +128,12 @@ test("Mehrere Positionen gleichzeitig bis maxPositions und Gesamtrisiko; Tagesen
   MM.onBar(s, ctx(b, { limits: lim, flat: true })); assert.equal(s.acct.positions.length, 0); assert.match(s.decision.reasons[0], /Tagesende/);
   const json = MM.serialize(s); assert.ok(!/"pos":/.test(json), "Alias wird nicht doppelt gespeichert");
 });
+
+test("Ereignis-Journal: bedeutsame Ereignisse 7 Tage, Routine nicht; älter als 7 Tage fällt heraus", () => {
+  const s = started(), b = withSignal(); MM.onBar(s, ctx(b));
+  const j = s.journal.map((e) => e.step);
+  assert.ok(j.includes("PAPER EXECUTION") && j.includes("RISK CHECK") && j.includes("CONTROL"));
+  assert.ok(!j.includes("MARKET SCAN") && !j.includes("REGIME DETECTION"), "Routine nicht im Journal");
+  const n = s.journal.length; MM.note(s, ctx(b).now + 8 * 86400, "CONTROL", "Test später", "info");
+  assert.equal(s.journal.length, 1, "Einträge älter als 7 Tage entfernt"); assert.ok(n > 1);
+});

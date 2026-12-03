@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.3.1 – 2026-12-03
+* Ereignis-Journal je Bot: Signale, Risikoprüfungen, Einstiege/Ausstiege, Analysen, Lern-Anpassungen und Research-Wechsel bleiben 7 Tage erhalten (Detail-Log weiterhin kurz). Sichtbar in den Bot-Details.
+* Research-Meldung korrigiert: Ist die qualifizierte Strategie schon von einem anderen Bot belegt, steht das jetzt so im Log (statt „keine Strategie qualifiziert“).
+
 ## 4.3.0 – 2026-12-03
 * Gold-Bots im Einsatz-Modus: Einsatz ≤ 100 € je Trade, Hebel 20–100× (höchster Hebel, bei dem der Verlust am Stop inkl. Kosten ≤ 90 % des Einsatzes bleibt), Spread-Filter.
 * 7 Gold-Bots (6 × 5m, je eigene Strategie; 1 × 15m), 2 BTC-Bots; bis 10 Positionen, 100 Trades/Tag, kürzere Verlustpausen, Scheitern ab 2.000 € Drawdown.

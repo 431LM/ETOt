@@ -40,10 +40,21 @@
       created: o.now || null, updated: o.now || null,
     };
   }
+  // Ereignis-Journal: nur bedeutsame Ereignisse, 7 Tage (max. 5.000) – das Detail-Log bleibt kurz (LOG_MAX).
+  const JOURNAL_DAYS = 7, JOURNAL_MAX = 5000;
+  const ROUTINE = /^(keine offene Position|Kein Setup|Kein Trade\.$|warte auf nächste Kerze|Datenstatus LIVE$|Datenstatus DELAYED$|Rangliste aktualisiert \(Kerzenschluss\)|\d+ Strategien im Ranking|Position #\d+ .* überwacht|Kein Trade: Keine Strategie mit frischem Signal)/;
+  const JOURNAL_STEPS = new Set(["CONTROL", "SETUP EVALUATION", "RISK CHECK", "PAPER EXECUTION", "POSITION MANAGEMENT", "TRADE CLOSED", "+/- ANALYSIS", "ADAPTIVE LEARNING", "STRATEGY SELECTION", "STRATEGY RE-RANKING", "DATA CHECK", "NEXT SCAN"]);
+  function journalWorthy(step, msg, level) { return level !== "info" || (JOURNAL_STEPS.has(step) && !ROUTINE.test(msg) && !(step === "STRATEGY RE-RANKING" && /Kerzenschluss/.test(msg))); }
   function log(s, now, step, msg, level, ref) {
-    s.log.push({ t: now, step, msg, level: level || "info", ref: ref || null });
+    const e = { t: now, step, msg, level: level || "info", ref: ref || null };
+    s.log.push(e);
     if (s.log.length > LOG_MAX) s.log.splice(0, s.log.length - LOG_MAX);
     s.cur = { step, at: now };
+    if (journalWorthy(step, msg, e.level)) {
+      s.journal = s.journal || []; s.journal.push(e);
+      const cut = now - JOURNAL_DAYS * 86400; let k = 0; while (k < s.journal.length && s.journal[k].t < cut) k++;
+      if (k) s.journal.splice(0, k); if (s.journal.length > JOURNAL_MAX) s.journal.splice(0, s.journal.length - JOURNAL_MAX);
+    }
   }
 
   // ───────────── Steuerung ─────────────
@@ -391,5 +402,5 @@
     if (last && ["REGIME DETECTION", "PATTERN DETECTION", "STRATEGY SELECTION", "SETUP EVALUATION"].includes(last.step) && nowS - last.t < 20) return "ANALYZING";
     return "SCANNING";
   }
-  return { VERSION, STEPS, newState, control, onBar, onTick, performance, serialize, restore, closePos, rerank, robotState, evidenceOk, sync };
+  return { VERSION, STEPS, newState, control, onBar, onTick, performance, serialize, restore, closePos, rerank, robotState, evidenceOk, sync, note: log };
 });

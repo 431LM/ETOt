@@ -48,13 +48,13 @@ for (const b of CFG.bots.filter((x) => x.role !== "research")) {
   if (s.acct.start !== START || (s.tf && s.tf !== b.tf)) { // Kapital oder Timeframe umgestellt → bisherigen Lauf archivieren, neues Konto
     if (s.acct.closed.length || s.acct.positions.length) archiveRun(s, `Umstellung: Konto ${s.acct.start} → ${START} €, TF ${s.tf} → ${b.tf} s`, nowS());
     s.acct = { start: START, balance: START, peak: START, positions: [], pos: null, closed: [], seq: 0 }; s.lastBar = null; s.learn.histCache = {}; s.esc.level = 0;
-    s.log.push({ t: nowS(), step: "CONTROL", msg: `Neues Konto ${START.toLocaleString("de-DE")} € (${b.tf / 60} min, Daytrading) – frühere Läufe archiviert`, level: "warn" });
+    MM.note(s, nowS(), "CONTROL", `Neues Konto ${START.toLocaleString("de-DE")} € (${b.tf / 60} min, Daytrading) – frühere Läufe archiviert`, "warn");
   }
   // Konfiguration ist maßgeblich (Strategie, TF, Markt) – bei Änderung Historie behalten, Hinweis loggen
   // eine durch Eskalation gewählte Strategie hat Vorrang, solange sie zu den Kandidaten des Bots gehört
   const cand = [b.strategy].concat(b.candidates || []);
   const cur = s.esc.strategy && cand.includes(s.esc.strategy) ? s.esc.strategy : b.strategy;
-  if (s.only && s.only[0] !== cur) s.log.push({ t: nowS(), step: "CONTROL", msg: `Strategie gewechselt: ${s.only[0]} → ${cur} (Historie bleibt erhalten)`, level: "warn" });
+  if (s.only && s.only[0] !== cur) MM.note(s, nowS(), "CONTROL", `Strategie gewechselt: ${s.only[0]} → ${cur} (Historie bleibt erhalten)`, "warn");
   if (!s.esc.tried.includes(cur)) s.esc.tried.push(cur);
   Object.assign(s, { botId: b.id, botName: b.name, only: [cur], book: b.mode === "always" ? "ALWAYS" : "EVIDENCE", market: b.market, tf: b.tf, riskPct: Math.min(3, Math.max(0.1, s.riskPct || b.riskPct || 1)) });
   bots.set(b.id, { cfg: b, s, file, dirty: true });
@@ -96,18 +96,18 @@ function escalate(b, now) {
   if (s.esc.level === 0) {
     archiveRun(s, "Stufe 1: " + why, now); freshAccount(s, start); s.esc.level = 1;
     const st = s.learn.states[strat]; if (st) Object.assign(st, { state: "ACTIVE", since: now, reason: "Neustart nach Scheitern – Lernfilter bleiben aktiv" });
-    const tp = tune(strat); if (tp) s.log.push({ t: now, step: "ADAPTIVE LEARNING", msg: `Feinnachstellung ${strat}: Parameter ${JSON.stringify(tp)} (jüngstes Walk-Forward-Fenster)`, level: "info" });
+    const tp = tune(strat); if (tp) MM.note(s, now, "ADAPTIVE LEARNING", `Feinnachstellung ${strat}: Parameter ${JSON.stringify(tp)} (jüngstes Walk-Forward-Fenster)`, "info");
     s.learn.adaptations.push({ t: now, kind: "NEUSTART", strategy: strat, reason: why });
-    s.log.push({ t: now, step: "ADAPTIVE LEARNING", msg: `SCHEITERN (Stufe 1): ${why} → Lernen + Neustart mit ${start} € (Lauf ${s.esc.runs.length} archiviert, Lernfilter: ${s.learn.filters.length})`, level: "warn" });
+    MM.note(s, now, "ADAPTIVE LEARNING", `SCHEITERN (Stufe 1): ${why} → Lernen + Neustart mit ${start} € (Lauf ${s.esc.runs.length} archiviert, Lernfilter: ${s.learn.filters.length})`, "warn");
     return "restart";
   }
   archiveRun(s, "Stufe 2: " + why, now);
   const cand = candidateOrder(b).filter((id) => Lab.STRATEGIES[id] && !s.esc.tried.includes(id));
-  s.log.push({ t: now, step: "CONTROL", msg: `SCHEITERN (Stufe 2): ${why} → Bot-Kill-Switch für ${strat}`, level: "bad" });
-  if (!cand.length) { MM.control(s, "STOP", { now, price: NaN }); s.esc.killed = true; s.log.push({ t: now, step: "CONTROL", msg: "Keine weitere Kandidaten-Strategie – Bot gestoppt (Kill-Switch). Historie bleibt erhalten.", level: "bad" }); return "killed"; }
+  MM.note(s, now, "CONTROL", `SCHEITERN (Stufe 2): ${why} → Bot-Kill-Switch für ${strat}`, "bad");
+  if (!cand.length) { MM.control(s, "STOP", { now, price: NaN }); s.esc.killed = true; MM.note(s, now, "CONTROL", "Keine weitere Kandidaten-Strategie – Bot gestoppt (Kill-Switch). Historie bleibt erhalten.", "bad"); return "killed"; }
   const next = cand[0]; s.esc.tried.push(next); s.esc.strategy = next; s.esc.level = 0; s.only = [next]; freshAccount(s, start); tune(next);
   s.learn.adaptations.push({ t: now, kind: "STRATEGIEWECHSEL", strategy: next, reason: `${strat} zweimal gescheitert` });
-  s.log.push({ t: now, step: "STRATEGY SELECTION", msg: `Neue Strategie: ${Lab.STRATEGIES[next].name} (${next}) – neues Konto ${start} €`, level: "warn" });
+  MM.note(s, now, "STRATEGY SELECTION", `Neue Strategie: ${Lab.STRATEGIES[next].name} (${next}) – neues Konto ${start} €`, "warn");
   return "switch";
 }
 
@@ -156,7 +156,7 @@ async function cycle() {
     for (const k of need) { const [m, tf] = k.split("|"); await feed(m, +tf); }
     for (const b of bots.values()) {
       const { cfg, s } = b, m = D.MARKETS[cfg.market], tf = cfg.tf, f = feeds.get(`${cfg.market}|${tf}`), now = nowS();
-      if (!f || !f.bars) { s.log.push({ t: now, step: "DATA CHECK", msg: "keine Daten: " + (f && f.error), level: "bad" }); b.dirty = true; continue; }
+      if (!f || !f.bars) { MM.note(s, now, "DATA CHECK", "keine Daten: " + (f && f.error), "bad"); b.dirty = true; continue; }
       const gold = !!m.goldHours, closed = f.bars.filter((x) => x.time + tf <= now && (!gold || TOI.sessionBar(x.time, tf)));
       const forming = f.bars[f.bars.length - 1], price = forming && forming.time + tf > now ? forming.close : NaN;
       const valid = D.validateBars(closed.slice(-1000), tf, gold ? (t, x) => TOI.sessionBar(t, x) : null);
@@ -217,11 +217,14 @@ function applyResearch(now) {
       if (s.acct.closed.length) archiveRun(s, `Research: Wechsel zu qualifizierter Strategie ${best.strategy}`, now);
       freshAccount(s, CFG.startBalance || 1000); s.only = [best.strategy]; s.esc.strategy = best.strategy; s.esc.level = 0; if (!s.esc.tried.includes(best.strategy)) s.esc.tried.push(best.strategy);
       s.params[best.strategy] = best.params || {};
-      s.log.push({ t: now, step: "STRATEGY SELECTION", msg: `Research: neue Strategie ${best.strategy} (WF ${best.wfTrades ?? "—"} Trades, ${fx3(best.wfExpR)} R nach Kosten, ×2 Kosten ${fx3(best.x2)} R) · Parameter ${JSON.stringify(best.params || {})}`, level: "ok" });
+      MM.note(s, now, "STRATEGY SELECTION", `Research: neue Strategie ${best.strategy} (WF ${best.wfTrades ?? "—"} Trades, ${fx3(best.wfExpR)} R nach Kosten, ×2 Kosten ${fx3(best.x2)} R) · Parameter ${JSON.stringify(best.params || {})}`, "ok");
     } else if (curRow && curRow.params && JSON.stringify(curRow.params) !== JSON.stringify(s.params[cur] || {})) {
       s.params[cur] = curRow.params;
-      s.log.push({ t: now, step: "ADAPTIVE LEARNING", msg: `Feinnachstellung ${cur}: ${JSON.stringify(curRow.params)} (jüngstes Walk-Forward-Fenster${curRow.qualified ? "" : "; Strategie derzeit nicht qualifiziert: " + curRow.failed.join(", ")})`, level: "info" });
-    } else if (!best) s.log.push({ t: now, step: "STRATEGY SELECTION", msg: "Research: keine Strategie qualifiziert sich auf diesem Markt/TF nach Kosten – Dauerbetrieb mit aktueller Strategie", level: "warn" });
+      MM.note(s, now, "ADAPTIVE LEARNING", `Feinnachstellung ${cur}: ${JSON.stringify(curRow.params)} (jüngstes Walk-Forward-Fenster${curRow.qualified ? "" : "; Strategie derzeit nicht qualifiziert: " + curRow.failed.join(", ")})`, "info");
+    } else if (!best) {
+      const q = rr.ranking.filter((r) => r.qualified), owner = q.length ? [...bots.values()].find((x) => x !== b && x.cfg.market === b.cfg.market && x.cfg.tf === b.cfg.tf && x.s.only[0] === q[0].strategy) : null;
+      MM.note(s, now, "STRATEGY SELECTION", owner ? `Research: qualifizierte Strategie ${q[0].strategy} wird bereits von „${owner.cfg.name}“ gehandelt (keine Doppelbelegung) – Dauerbetrieb mit aktueller Strategie ${cur}` : "Research: keine Strategie qualifiziert sich auf diesem Markt/TF nach Kosten – Dauerbetrieb mit aktueller Strategie", "warn");
+    }
     b.dirty = true;
   }
 }
@@ -262,7 +265,7 @@ const server = http.createServer((req, res) => {
   if (req.method === "GET" && p === "/api/overview") return send(res, 200, overview(), origin);
   const mb = p.match(/^\/api\/bot\/([a-z0-9-]+)$/);
   if (req.method === "GET" && mb) { const b = bots.get(mb[1]); if (!b) return send(res, 404, { error: "unbekannt" }, origin);
-    const s = JSON.parse(MM.serialize(b.s)); s.log = s.log.slice(-200); s.learn.hyps = s.learn.hyps.slice(-80); return send(res, 200, { summary: botSummary(b), state: s }, origin); }
+    const s = JSON.parse(MM.serialize(b.s)); s.log = s.log.slice(-200); s.learn.hyps = s.learn.hyps.slice(-80); s.journal = (s.journal || []).slice(-1500); return send(res, 200, { summary: botSummary(b), state: s }, origin); }
   if (req.method === "POST" && p === "/api/control") {
     if (!authOk(req)) return send(res, 401, { error: "Token fehlt oder falsch" }, origin);
     let body = ""; req.on("data", (c) => { body += c; if (body.length > 4096) req.destroy(); });
@@ -272,7 +275,7 @@ const server = http.createServer((req, res) => {
       if (q.cmd === "KILL" || q.cmd === "UNKILL") { worker.killSwitch = q.cmd === "KILL"; writeAtomic(path.join(DATA, "worker.json"), worker); log("Kill-Switch", worker.killSwitch); return send(res, 200, { ok: true, killSwitch: worker.killSwitch }, origin); }
       if (!targets.length) return send(res, 404, { error: "Bot unbekannt" }, origin);
       for (const b of targets) {
-        if (q.cmd === "RISK") { const r = Math.min(3, Math.max(0.1, +q.riskPct || 1)); b.s.riskPct = r; b.s.log.push({ t: nowS(), step: "CONTROL", msg: `Risiko je Trade auf ${r} % gesetzt (Verlust am SL)`, level: "info" }); }
+        if (q.cmd === "RISK") { const r = Math.min(3, Math.max(0.1, +q.riskPct || 1)); b.s.riskPct = r; MM.note(b.s, nowS(), "CONTROL", `Risiko je Trade auf ${r} % gesetzt (Verlust am SL)`, "info"); }
         else if (["START", "PAUSE", "RESUME", "STOP"].includes(q.cmd)) {
           const f = feeds.get(`${b.cfg.market}|${b.cfg.tf}`), price = f && f.bars ? f.bars[f.bars.length - 1].close : NaN;
           MM.control(b.s, q.cmd, { now: nowS(), price, cost: (CFG.markets[b.cfg.market] || {}).cost, evidence: evidenceFor(b.cfg.market, b.cfg.tf) });
