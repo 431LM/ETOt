@@ -3467,9 +3467,12 @@ const EXAMPLES = {
   /** R-Stufen-Regel: Sobald eine volle R-Stufe (1 R, 2 R, …) erreicht ist, liegt der Stop (= gesicherter TP) auf der zuletzt
    *  erreichten Stufe. Beispiel: Hoch bei 2,34 R → Stop auf 2 R; fällt der Kurs wieder unter 2 R, wird bei 2 R geschlossen.
    *  Das 3R-Ziel bleibt bestehen. Der Stop wird nur nachgezogen, nie zurückgesetzt. */
-  function ratchet(s, ps, hi, lo, now) {
+  function ratchet(s, ps, hi, lo, now, px) {
     if (!ps.stepR || !(ps.risk > 0)) return;
-    const d = ps.dir, k = Math.floor((d === 1 ? hi - ps.entry : ps.entry - lo) / ps.risk + 1e-9);
+    const d = ps.dir; let k = Math.floor((d === 1 ? hi - ps.entry : ps.entry - lo) / ps.risk + 1e-9);
+    // Stufe aus einem Kerzen-Hoch erst nachträglich bekannt: nur bis zur Stufe, über der der aktuelle Kurs noch liegt –
+    // sonst läge der Stop „hinter“ dem Kurs und würde sofort zum schlechteren Marktkurs auslösen (Fehler 04.12., Momentum #10)
+    if (Number.isFinite(px)) k = Math.min(k, Math.floor((d === 1 ? px - ps.entry : ps.entry - px) / ps.risk + 1e-9));
     if (k < 1 || k <= (ps.stepK || 0)) return;
     const nsl = ps.entry + d * k * ps.risk; if (!(d === 1 ? nsl > ps.sl : nsl < ps.sl)) return;
     ps.stepK = k; ps.sl = nsl;
@@ -3489,7 +3492,7 @@ const EXAMPLES = {
       if (t.be) ps.sl = ps.entry;
       if (ps.left <= 1e-9) { ps.left = 0; return finish(s, ps, b.time + s.tf, t.price, "Ziel"); }
     }
-    ratchet(s, ps, b.high, b.low, b.time + s.tf);
+    ratchet(s, ps, b.high, b.low, b.time + s.tf, ctx.price);
     ps.barsHeld = (ps.barsHeld || 0) + 1;
     if (ps.maxBars && ps.barsHeld >= ps.maxBars) return closePos(s, ps, b.time + s.tf, b.close, "Zeit-Stop", false, ctx);
     return null;
@@ -3519,7 +3522,7 @@ const EXAMPLES = {
         if (ps.left <= 1e-9) { ps.left = 0; t = finish(s, ps, ctx.now, tg.price, "Ziel"); break; }
       }
     }
-    if (!t) ratchet(s, ps, p, p, ctx.now);
+    if (!t) ratchet(s, ps, p, p, ctx.now, p);
     if (t) { log(s, ctx.now, "TRADE CLOSED", `Trade #${t.seq} geschlossen (${t.reason}) @ ${f2(t.exitPrice)}`, t.r >= 0 ? "ok" : "bad", t.id); afterClose(s, t, ctx); }
     return t;
   }
@@ -3758,7 +3761,7 @@ const EXAMPLES = {
     if (last && ["REGIME DETECTION", "PATTERN DETECTION", "STRATEGY SELECTION", "SETUP EVALUATION"].includes(last.step) && nowS - last.t < 20) return "ANALYZING";
     return "SCANNING";
   }
-  return { VERSION, STEPS, newState, control, onBar, onTick, performance, serialize, restore, closePos, rerank, robotState, evidenceOk, sync, note: log };
+  return { VERSION, STEPS, newState, control, onBar, onTick, performance, serialize, restore, closePos, checkBar, rerank, robotState, evidenceOk, sync, note: log };
 });
 
 </script>

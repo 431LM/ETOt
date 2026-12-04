@@ -183,3 +183,17 @@ test("R-Stufen-Regel im Backtest: Stop folgt den vollen R-Stufen ab der nächste
   const t = L.backtest(S, bars, {}, { tf: 300 }, {}).trades[0];
   assert.ok(Math.abs(t.r - 2) < 1e-9, "bei 2 R geschlossen: " + t.r);
 });
+
+test("R-Stufen-Regel: Kerzen-Hoch über 1 R, aktueller Kurs schon darunter → Stop nicht hinter den Kurs ziehen (kein Sofort-Ausstieg im Minus)", () => {
+  const MMg = require("../js/megamind.js"), T = 1796200000;
+  const s = MMg.newState({ market: "GOLD", tf: 300, balance: 100000, now: T }); MMg.control(s, "START", { now: T });
+  const pos = { id: "w", seq: 1, strategy: "momentum-3r", strategyName: "M", dir: 1, signalTime: T, fillTime: T, entry: 3720, stop: 3706, sl: 3706, risk: 14, units: 1, riskEur: 10, fx: 1, left: 1, realized: 0, costR: 0, slipPx: 0,
+    targets: [{ price: 3765, frac: 1, done: false }], maxBars: 0, barsHeld: 0, mfeR: 0, maeR: 0, features: {}, regime: [], stepR: true, checkedTo: T - 300 };
+  s.acct.positions.push(pos); s.acct.seq = 1; const c = { spread: 0, slippage: 0 };
+  // Kerze mit Hoch bei +1,2 R, aktueller Kurs 3715 (unter Einstand) – vorher: Stop auf 3734 → Ausstieg bei 3715 als „R-Stufe 1 R“ mit −0,36 R
+  assert.equal(MMg.checkBar(s, pos, { time: T, open: 3720, high: 3737, low: 3714, close: 3716 }, { now: T + 300, price: 3715, cost: c }), null);
+  assert.equal(pos.sl, 3706, "Stop bleibt, weil der Kurs nicht mehr über 1 R liegt");
+  MMg.onTick(s, { now: T + 310, price: 3715, cost: c, stepR: true }); assert.equal(s.acct.positions.length, 1, "Position bleibt offen");
+  // liegt der Kurs noch über 1 R, wird nachgezogen
+  MMg.checkBar(s, pos, { time: T + 300, open: 3716, high: 3740, low: 3715, close: 3736 }, { now: T + 600, price: 3736, cost: c }); assert.equal(pos.sl, 3734);
+});
