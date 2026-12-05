@@ -12,7 +12,7 @@
   const sg = (x, d = 2) => (Number.isFinite(x) ? (x > 0 ? "+" : "") + x.toFixed(d).replace(".", ",") : "—");
   const f2 = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d).replace(".", ",") : "—");
   const tm = (t) => (t ? new Date(t * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
-  const RANK = ["DATA ERROR", "PAPER TRADE ACTIVE", "MONITORING", "SETUP", "LEARNING", "PATTERN DETECTED", "ANALYZING", "SCANNING", "RISK BLOCKED", "IDLE"];
+  const RANK = ["DATA ERROR", "PAPER TRADE ACTIVE", "MONITORING", "SETUP", "LEARNING", "PATTERN DETECTED", "ANALYZING", "SCANNING", "RISK BLOCKED", "MARKET CLOSED", "IDLE"];
 
   function load() { try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { /* leer */ } }
   function store() { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { A.toast("Speichern im Browser nicht möglich"); } }

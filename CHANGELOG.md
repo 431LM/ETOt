@@ -1,5 +1,7 @@
 # Changelog
 
+## 4.12.2 – 2026-12-05 (Status „Markt geschlossen“)
+* Gold-Bots zeigen am Wochenende und in Handelspausen „MARKET CLOSED“ statt „DATA ERROR“. Die Daten waren live, nur der Gold-Markt war geschlossen.
 ## 4.12.1 – 2026-12-04 (Fix R-Stufen-Regel)
 * Fehler behoben: Wurde eine R-Stufe erst nachträglich aus einem Kerzen-Hoch erkannt, obwohl der Kurs schon darunter lag, landete der Stop hinter dem Kurs. Der Trade wurde dann sofort zum schlechteren Kurs geschlossen (Momentum #10: als „R-Stufe 1 R gesichert“ markiert, Ergebnis −0,43 R). Jetzt wird nur bis zu der Stufe nachgezogen, über der der aktuelle Kurs noch liegt.
 ## 4.12.0 – 2026-12-03 (R-Stufen-Regel, Gold Sweep ersetzt, GO entfernt)

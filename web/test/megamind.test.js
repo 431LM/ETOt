@@ -197,3 +197,10 @@ test("R-Stufen-Regel: Kerzen-Hoch über 1 R, aktueller Kurs schon darunter → S
   // liegt der Kurs noch über 1 R, wird nachgezogen
   MMg.checkBar(s, pos, { time: T + 300, open: 3716, high: 3740, low: 3715, close: 3736 }, { now: T + 600, price: 3736, cost: c }); assert.equal(pos.sl, 3734);
 });
+
+test("Roboter-Status: Markt geschlossen (Wochenende) ist MARKET CLOSED, kein DATA ERROR", () => {
+  const MMg = require("../js/megamind.js"), T = 1796200000;
+  const s = MMg.newState({ market: "GOLD", tf: 300, balance: 100000, now: T }); MMg.control(s, "START", { now: T });
+  MMg.note(s, T, "DATA CHECK", "Datenstatus LIVE – Markt geschlossen", "warn"); assert.equal(MMg.robotState(s, T + 5), "MARKET CLOSED");
+  MMg.note(s, T + 10, "DATA CHECK", "Datenstatus STALE – Daten veraltet", "warn"); assert.equal(MMg.robotState(s, T + 15), "DATA ERROR");
+});

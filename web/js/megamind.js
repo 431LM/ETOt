@@ -411,13 +411,13 @@
   }
   /**
    * Sichtbarer Roboter-Zustand – ausschließlich aus dem echten Zustand abgeleitet:
-   * IDLE, SCANNING, ANALYZING, PATTERN DETECTED, SETUP, PAPER TRADE ACTIVE, MONITORING, LEARNING, RISK BLOCKED, DATA ERROR
+   * IDLE, SCANNING, ANALYZING, PATTERN DETECTED, SETUP, PAPER TRADE ACTIVE, MONITORING, LEARNING, RISK BLOCKED, MARKET CLOSED, DATA ERROR
    */
   function robotState(s, nowS) {
     if (s.mode === "STOPPED") return "IDLE";
     const L = s.log, last = L[L.length - 1], recent = (step, sec) => L.some((l) => l.step === step && nowS - l.t <= sec);
     const dc = [...L].reverse().find((l) => l.step === "DATA CHECK");
-    if (dc && dc.level !== "info") return "DATA ERROR";
+    if (dc && dc.level !== "info") return /Markt geschlossen/.test(dc.msg) ? "MARKET CLOSED" : "DATA ERROR"; // Wochenende/Handelspause: Daten ok, Markt zu
     if (recent("ADAPTIVE LEARNING", 90)) return "LEARNING";
     if (s.acct.pos) return recent("PAPER EXECUTION", 90) ? "PAPER TRADE ACTIVE" : "MONITORING";
     if (s.learn.ranking.length && !s.learn.ranking.some((r) => r.rank)) return "RISK BLOCKED";

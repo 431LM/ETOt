@@ -137,7 +137,7 @@
   }
   const isOpen = () => $("mmPanel") && !$("mmPanel").hidden;
   /** Sichtbarer Zustand: Server-Bots (falls verbunden) und der Browser-Agent – aus echten Zuständen, nie animiert ohne Prozess. */
-  const RANK = ["DATA ERROR", "PAPER TRADE ACTIVE", "MONITORING", "SETUP", "LEARNING", "PATTERN DETECTED", "ANALYZING", "SCANNING", "RISK BLOCKED", "IDLE"];
+  const RANK = ["DATA ERROR", "PAPER TRADE ACTIVE", "MONITORING", "SETUP", "LEARNING", "PATTERN DETECTED", "ANALYZING", "SCANNING", "RISK BLOCKED", "MARKET CLOSED", "IDLE"];
   function robot() {
     const local = A.MM.robotState(S, A.nowS()), srv = A.server && A.server();
     const st = [local].concat(srv ? [srv.state] : []).sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b))[0];
