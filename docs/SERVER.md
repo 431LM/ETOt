@@ -70,3 +70,29 @@ App öffnen → Seitenleiste **Bots** → **Server-Verbindung** → Adresse und 
 * **Lesen** (Konten, Journale, Log) ist öffentlich über die API, aber nur für deine Seite per CORS freigegeben. **Steuern** (Start/Pause/Stop/Risiko/Kill-Switch) geht nur mit dem Token.
 * Das Auto-Update übernimmt alles, was in den Branch `claude/toi-pine-script-indicator-my1f1t` gepusht wird. Wer Schreibrechte am Repository hat, steuert also, was der Server ausführt.
 * Keine Broker-API, keine echten Orders. Eine spätere Echtgeld-Anbindung wäre ein eigener, ausdrücklich freizugebender Schritt.
+
+
+## eToro-Kursdaten für Gold (Non Expiry), auch am Wochenende
+
+Ohne Schlüssel nutzen die Gold-Bots Binance PAXG und handeln nur zu Gold-Handelszeiten. Mit eToro-Schlüsseln lesen sie eToros Kurs „GOLD (Non Expiry)“ und handeln auch am Wochenende, solange eToro frische Kerzen liefert.
+
+**Einrichten:**
+
+1. In eToro unter Einstellungen → API einen Schlüssel anlegen. **Nur Leserechte** wählen, damit keine Orders möglich sind. Die API-Seite gibt es nur für verifizierte Konten.
+2. Auf dem Server beide Werte in die Datei `/etc/toi/env` eintragen. Sie gehören nie ins Repository und nie in den Chat:
+   ```
+   ETORO_API_KEY=...
+   ETORO_USER_KEY=...
+   # optional, falls die Suche das Instrument nicht findet:
+   # ETORO_GOLD_ID=<instrumentId>
+   ```
+3. Den Dienst neu starten: `sudo systemctl restart toi-worker`.
+4. Unter `https://<server>/api/etoro` prüfen, ob es läuft. Die Seite zeigt Quelle, Instrument-ID, letzte Kerze und letzten Fehler, aber keine Schlüssel.
+
+**Verhalten:**
+
+- Schlägt eine eToro-Anfrage fehl, laufen die Bots 10 Minuten mit Binance weiter. Danach versucht der Worker es erneut. Die Historie wird bei jedem Quellwechsel komplett neu geladen; die beiden Quellen werden nie gemischt.
+- Tagesende: Werktags werden Positionen wie bisher vor der täglichen Gold-Pause geschlossen. Am Wochenende wird gehandelt, solange die Daten frisch sind. Liefert eToro keine neuen Kerzen mehr, werden Positionen geschlossen.
+- Abfragehäufigkeit: höchstens alle 10 Sekunden je Zeiteinheit.
+
+`goldSource: "binance"` in `bots.json` schaltet eToro ab.

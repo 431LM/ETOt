@@ -8,6 +8,8 @@
  * · Modus EVIDENCE: ein Bot handelt nur, wenn seine Strategie freigegeben ist oder nach (doppelten) Kosten belegt positiv ist.
  * · Risiko je Trade = Verlust am SL (1–3 % des Bot-Kontos), Ziel ≥ 3 R nach Kosten, Hebel BTC ≤ 2×, Gold ≤ 100× (dynamisch).
  * · Daten: Binance-Marktdaten (ohne Schlüssel) alle 15 s; Einstieg zum Kurs bei Erkennung; Stop/Ziel auch zwischen Kerzen.
+ * · Gold: mit ETORO_API_KEY/ETORO_USER_KEY (Leserechte, /etc/toi/env) eToro „GOLD (Non Expiry)“ – auch am Wochenende,
+ *   solange eToro Kurse liefert; sonst/bei Fehlern Binance PAXG (Handel nur zu Gold-Handelszeiten).
  * · Keine Echtgeld-Orders. Steuerbefehle nur mit Token (Umgebungsvariable, nie im Repository).
  */
 "use strict";
@@ -18,6 +20,7 @@ const D = require(path.join(ROOT, "web/js/data.js"));
 const Lab = require(path.join(ROOT, "web/js/lab.js"));
 const MM = require(path.join(ROOT, "web/js/megamind.js"));
 const Learn = require(path.join(ROOT, "web/js/learn.js"));
+const ET = require(path.join(ROOT, "server/etoro.js"));
 
 const VERSION = "4.0.0";
 const DATA = process.env.TOI_DATA || path.join(ROOT, "server-data");
@@ -132,16 +135,30 @@ function escalate(b, now) {
 // ───────────── Marktdaten ─────────────
 const feeds = new Map(); // key market|tf → { bars, restMs, error }
 let EURUSD = 1.08, eurAt = 0;
+let etoroPauseUntil = 0; // nach einem eToro-Fehler 10 min Binance, dann neuer Versuch
+const wantEtoro = (market) => market === "GOLD" && CFG.goldSource !== "binance" && ET.enabled() && Date.now() >= etoroPauseUntil;
 async function feed(market, tf) {
   const key = `${market}|${tf}`; let f = feeds.get(key);
-  const src = D.binance(D.MARKETS[market]);
+  const srcName = wantEtoro(market) ? "etoro" : "binance";
+  if (f && f.source !== srcName) { f = null; feeds.delete(key); } // Quelle gewechselt → Historie komplett aus der neuen Quelle (nie mischen)
   try {
-    if (!f || !f.bars) { f = { bars: await src.history(tf, 3000) }; feeds.set(key, f); }
-    else { const fr = await src.latest(tf); for (const b of fr) { const i = f.bars.length - 1; if (f.bars[i].time === b.time) f.bars[i] = b; else if (b.time > f.bars[i].time) f.bars.push(b); } if (f.bars.length > 3600) f.bars = f.bars.slice(-3000); }
+    if (srcName === "etoro") {
+      if (f && f.bars && Date.now() - f.restMs < 10000) return f; // eToro höchstens alle 10 s je Zeiteinheit
+      const fr = await ET.candles(tf, f && f.bars ? 5 : 1000);
+      if (!f || !f.bars) { f = { source: "etoro", bars: fr }; feeds.set(key, f); } else merge(f, fr);
+    } else {
+      const src = D.binance(D.MARKETS[market]);
+      if (!f || !f.bars) { f = { source: "binance", bars: await src.history(tf, 3000) }; feeds.set(key, f); }
+      else merge(f, await src.latest(tf));
+    }
     f.restMs = Date.now(); f.error = null;
-  } catch (e) { f = f || { bars: null }; f.error = String(e.message || e); feeds.set(key, f); }
+  } catch (e) {
+    if (srcName === "etoro") { etoroPauseUntil = Date.now() + 600000; log(`eToro-Daten (${tf} s) fehlgeschlagen: ${e.message} → 10 min Binance`); feeds.delete(key); return feed(market, tf); }
+    f = f || { source: srcName, bars: null }; f.error = String(e.message || e); feeds.set(key, f);
+  }
   return f;
 }
+function merge(f, fr) { for (const b of fr) { const i = f.bars.length - 1; if (f.bars[i].time === b.time) f.bars[i] = b; else if (b.time > f.bars[i].time) f.bars.push(b); } if (f.bars.length > 3600) f.bars = f.bars.slice(-3000); }
 async function eurusd() {
   if (Date.now() - eurAt < 600000) return EURUSD;
   try { const d = await D.fetchJSON("https://data-api.binance.vision/api/v3/ticker/price?symbol=EURUSDT", { retries: 1 }); if (+d.price > 0.5 && +d.price < 2) { EURUSD = +d.price; eurAt = Date.now(); } } catch (e) { /* alter Wert */ }
@@ -175,10 +192,12 @@ async function cycle() {
     for (const b of bots.values()) {
       const { cfg, s } = b, m = D.MARKETS[cfg.market], tf = cfg.tf, f = feeds.get(`${cfg.market}|${tf}`), now = nowS();
       if (!f || !f.bars) { MM.note(s, now, "DATA CHECK", "keine Daten: " + (f && f.error), "bad"); b.dirty = true; continue; }
-      const gold = !!m.goldHours, closed = f.bars.filter((x) => x.time + tf <= now && (!gold || TOI.sessionBar(x.time, tf)));
+      const etoro = f.source === "etoro", gold = !!m.goldHours && !etoro; // eToro: Handelszeiten ergeben sich aus den gelieferten Kerzen (auch Wochenende)
+      const closed = f.bars.filter((x) => x.time + tf <= now && (!gold || TOI.sessionBar(x.time, tf)));
+      const fresh = closed.length > 0 && now - (closed[closed.length - 1].time + tf) < 3 * tf;
       const forming = f.bars[f.bars.length - 1], price = forming && forming.time + tf > now ? forming.close : NaN;
-      const valid = D.validateBars(closed.slice(-1000), tf, gold ? (t, x) => TOI.sessionBar(t, x) : null);
-      const ds = D.dataStatus({ now: Date.now(), lastRestMs: f.restMs, lastTickMs: f.restMs, validation: valid, streamState: "open", online: true, lastError: f.error, marketOpen: !gold || TOI.goldOpen(now) });
+      const valid = D.validateBars(closed.slice(-1000), tf, gold ? (t, x) => TOI.sessionBar(t, x) : etoro ? () => false : null);
+      const ds = D.dataStatus({ now: Date.now(), lastRestMs: f.restMs, lastTickMs: f.restMs, validation: valid, streamState: "open", online: true, lastError: f.error, marketOpen: etoro ? fresh : !gold || TOI.goldOpen(now) });
       const gate = D.signalsAllowed(ds, tf);
       const mk = CFG.markets[cfg.market] || {};
       const ctx = { now, bars: closed.slice(-900), histBars: closed, price, dataGate: { ok: gate.ok, reason: gate.reason || "", status: ds.status }, eurusd: fx, evidence: evidenceFor(cfg.market, tf),
@@ -187,7 +206,7 @@ async function cycle() {
           cfg.stakeEur ? { stakeEur: cfg.stakeEur, levMin: cfg.levMin || 20, levMax: Math.min(cfg.levMax || 100, mk.maxLeverage || 100), maxLeverage: Math.min(cfg.levMax || 100, mk.maxLeverage || 100), maxExposurePct: 100000 } : {},
           cfg.cooldownMin !== undefined ? { cooldownMin: cfg.cooldownMin } : {}, cfg.maxConsecLosses ? { maxConsecLosses: cfg.maxConsecLosses } : {}) };
       const lastClosed = closed.length ? closed[closed.length - 1].time : null, before = s.acct.closed.length, hadN = s.acct.positions.length;
-      ctx.flat = dayEnd(cfg.market, now);
+      ctx.flat = dayEnd(cfg.market, now, etoro, fresh);
       if (ctx.flat && s.acct.positions.length && Number.isFinite(price)) { MM.onTick(s, ctx); b.dirty = true; }
       if (closed.length >= 250 && lastClosed !== s.lastBar) { MM.onBar(s, ctx); b.dirty = true; }
       else if (s.acct.positions.length && Number.isFinite(price)) { MM.onTick(s, ctx); b.dirty = true; }
@@ -195,7 +214,7 @@ async function cycle() {
       if (s.acct.positions.length > hadN) { const np = s.acct.positions[s.acct.positions.length - 1]; log(`${cfg.id}: eröffnet #${np.seq} ${np.dir === 1 ? "Long" : "Short"} @ ${np.entry} (${s.acct.positions.length} offen)`); }
       if (applyReset(b, now)) { b.dirty = true; log(`${cfg.id}: Reset ${cfg.resetRev} ausgeführt`); }
       const esc = escalate(b, now); if (esc) { b.dirty = true; log(`${cfg.id}: Eskalation → ${esc}`); }
-      b.robot = MM.robotState(b.s, now); b.data = { status: ds.status, reasons: ds.reasons, ageS: ds.ageS };
+      b.robot = MM.robotState(b.s, now); b.data = { status: ds.status, reasons: ds.reasons, ageS: ds.ageS, source: etoro ? "eToro GOLD (Non Expiry)" : m.symbol + " (Binance)" };
       if (b.dirty) { writeAtomic(b.file, MM.serialize(b.s)); b.dirty = false; }
     }
     worker.lastCycle = nowS(); worker.cycleMs = Date.now() - t0; cycles++;
@@ -208,7 +227,11 @@ async function cycle() {
 // ───────────── Daytrading: Tagesende ─────────────
 // Gold (PAXG, Handelszeiten des Gold-Markts): 15 min vor der täglichen bzw. Wochenend-Pause flat, keine neuen Einstiege.
 // Krypto (24/7): ab 23:45 UTC flat bis Tageswechsel.
-function dayEnd(market, now) {
+// eToro-Quelle: werktags flat vor der täglichen Gold-Pause wie bisher, am Wochenende Handel solange eToro frische Kerzen liefert.
+const weekendWindow = (t) => { const d = new Date(t * 1000), wd = d.getUTCDay(), h = d.getUTCHours(); return wd === 6 || (wd === 5 && h >= 21) || (wd === 0 && h < 23); };
+const dailyPause = (t) => !TOI.goldOpen(t) && !weekendWindow(t);
+function dayEnd(market, now, etoro, fresh) {
+  if (etoro) return !fresh || dailyPause(now) || dailyPause(now + 900);
   if (D.MARKETS[market].goldHours) return !TOI.goldOpen(now) || !TOI.goldOpen(now + 900);
   const d = new Date(now * 1000); return d.getUTCHours() === 23 && d.getUTCMinutes() >= 45;
 }
@@ -282,6 +305,7 @@ const server = http.createServer((req, res) => {
   const origin = req.headers.origin, url = new URL(req.url, "http://x"), p = url.pathname;
   if (req.method === "OPTIONS") return send(res, 204, null, origin);
   if (req.method === "GET" && p === "/api/health") return send(res, 200, { ok: true, version: VERSION, startedAt: worker.startedAt, lastCycle: worker.lastCycle, cycleMs: worker.cycleMs, bots: bots.size }, origin);
+  if (req.method === "GET" && p === "/api/etoro") return send(res, 200, { enabled: ET.enabled(), base: ET.BASE, instrumentId: ET.state.instrumentId, instrument: ET.state.instrument, lastOk: ET.state.lastOk, lastError: ET.state.lastError, lastShape: ET.state.lastShape, calls: ET.state.calls, pausedUntil: etoroPauseUntil || null, feeds: [...feeds.entries()].map(([k, f]) => ({ key: k, source: f.source, bars: f.bars ? f.bars.length : 0, last: f.bars && f.bars.length ? f.bars[f.bars.length - 1] : null, error: f.error })) }, origin); // keine Schlüssel
   if (req.method === "GET" && p === "/api/overview") return send(res, 200, overview(), origin);
   if (req.method === "GET" && p === "/api/trades") { // alle Trades aller Bots (Startseite: Kurve, Kennzahlen, Historie)
     const lim = Math.min(2000, +(url.searchParams.get("limit") || 800)), rows = [];
@@ -336,4 +360,4 @@ if (require.main === module) {
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
   if (RUN_SECONDS > 0) setTimeout(() => { const wait = () => (busy ? setTimeout(wait, 500) : stop()); wait(); }, RUN_SECONDS * 1000);
 }
-module.exports = { cycle, botSummary, bots, server, worker, evidenceFor, escalate, applyReset, failureOf, dayEnd, applyResearch, setResearch: (r) => { research = r; } };
+module.exports = { weekendWindow, feed, feeds, cycle, botSummary, bots, server, worker, evidenceFor, escalate, applyReset, failureOf, dayEnd, applyResearch, setResearch: (r) => { research = r; } };

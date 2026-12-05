@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.13.0 – 2026-12-05 (eToro GOLD Non Expiry als Datenquelle, Handel am Wochenende)
+* Neue Datenquelle `server/etoro.js` für eToros „GOLD (Non Expiry)“ über die offizielle eToro Public API, nur Lesen. Die Schlüssel kommen aus `/etc/toi/env` auf dem Server.
+* Mit eToro-Daten handeln die Gold-Bots auch am Wochenende. Werktags gilt die tägliche Pause wie bisher; liefert eToro keine neuen Kerzen mehr, wird flat gemacht.
+* Bei Fehlern fällt der Worker 10 Minuten lang auf Binance PAXG zurück. Die Quellen werden nie gemischt.
+* Diagnose über `/api/etoro`; jeder Bot zeigt seine Datenquelle (`data.source`).
+* Nicht live getestet: Die eToro-Dokumentation war hier nicht abrufbar, und ohne Schlüssel gibt es keine echten Antworten. Das Antwortformat wird tolerant gelesen; Details in docs/SERVER.md.
 ## 4.12.2 – 2026-12-05 (Status „Markt geschlossen“)
 * Gold-Bots zeigen am Wochenende und in Handelspausen „MARKET CLOSED“ statt „DATA ERROR“. Die Daten waren live, nur der Gold-Markt war geschlossen.
 ## 4.12.1 – 2026-12-04 (Fix R-Stufen-Regel)
