@@ -15,7 +15,7 @@
 const crypto = require("crypto");
 
 const BASE = (process.env.ETORO_BASE || "https://public-api.etoro.com").replace(/\/+$/, "");
-const INTERVAL = { 60: "OneMinute", 300: "FiveMinutes", 600: "TenMinutes", 900: "FifteenMinutes", 1800: "ThirtyMinutes", 3600: "OneHour", 14400: "FourHours", 86400: "OneDay" };
+const INTERVAL = { 60: "OneMinute", 300: "FiveMinutes", 600: "TenMinutes", 900: "FifteenMinutes", 1800: "ThirtyMinutes", 3600: "OneHour", 14400: "FourHours", 86400: "OneDay", 604800: "OneWeek" };
 
 const state = { instrumentId: process.env.ETORO_GOLD_ID ? +process.env.ETORO_GOLD_ID : null, instrument: null, lastOk: null, lastError: null, lastShape: null, calls: 0 };
 const enabled = () => !!(process.env.ETORO_API_KEY && process.env.ETORO_USER_KEY);

@@ -1,19 +1,38 @@
 /*
  * End-to-End-Test der gebauten App (docs/app/index.html) im echten Browser mit LIVE-Marktdaten.
  * Benötigt Playwright + Chromium und Netzzugang zu data-api.binance.vision / data-stream.binance.vision.
+ * Gold kommt in der App nur über den TOI-Server (/api/bars, eToro). Der Test startet dafür einen lokalen Test-Server,
+ * der /api/bars mit echten Binance-PAXG-Kerzen beantwortet (nur Test-Infrastruktur, keine eToro-Daten).
  * Aufruf:  node web/test/e2e/ui.e2e.js          (Exit-Code 1 bei Fehler)
  * Nicht Teil von run_tests.sh, weil Netz und Browser nötig sind.
  */
 const { chromium, devices } = require("playwright");
-const path = require("path");
+const path = require("path"), http = require("http");
+const IV = { 60: "1m", 300: "5m", 900: "15m", 1800: "30m", 3600: "1h", 14400: "4h", 86400: "1d", 604800: "1w" };
+function testServer() {
+  return new Promise((ok) => {
+    const srv = http.createServer(async (req, res) => {
+      const u = new (require("url").URL)(req.url, "http://x"), h = { "content-type": "application/json", "access-control-allow-origin": "*" };
+      try {
+        if (u.pathname === "/api/overview") { res.writeHead(200, h); return res.end(JSON.stringify({ version: "test", now: Math.floor(Date.now() / 1000), killSwitch: false, bots: [] })); }
+        if (u.pathname === "/api/trades") { res.writeHead(200, h); return res.end(JSON.stringify({ trades: [], bots: [] })); }
+        if (u.pathname !== "/api/bars") { res.writeHead(404, h); return res.end('{"error":"nicht im Test-Server"}'); }
+        const k = await (await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=${IV[u.searchParams.get("tf")]}&limit=${Math.min(1000, +u.searchParams.get("n") || 300)}`)).json();
+        res.writeHead(200, h); res.end(JSON.stringify({ source: "Test (PAXG)", bars: k.map((a) => ({ time: a[0] / 1000, open: +a[1], high: +a[2], low: +a[3], close: +a[4], volume: +a[5] })) }));
+      } catch (e) { res.writeHead(502, h); res.end(JSON.stringify({ error: String(e.message || e) })); }
+    }).listen(0, () => ok(srv));
+  });
+}
 const URL = "file://" + path.resolve(__dirname, "../../../docs/app/index.html");
 let failed = 0;
 const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${info ? " – " + info : ""}`); if (!ok) failed++; };
 
 (async () => {
-  const browser = await chromium.launch(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY } } : {});
+  const browser = await chromium.launch(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: "localhost,127.0.0.1" } } : {});
+  const srv = await testServer(), SRV = `http://localhost:${srv.address().port}`;
+  const withServer = (c) => c.addInitScript((u) => { try { if (!localStorage.getItem("toi.server.v1")) localStorage.setItem("toi.server.v1", JSON.stringify({ url: u, token: "" })); } catch (e) { /* leer */ } }, SRV);
   // ── Desktop ──
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" }); await withServer(ctx);
   const page = await ctx.newPage(); const errs = [];
   page.on("pageerror", (e) => errs.push(e.message)); page.on("console", (m) => m.type() === "error" && errs.push(m.text()));
   page.on("dialog", (d) => d.accept());
@@ -117,14 +136,14 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
   await page.click('#areaSw [data-area="GOLD"]'); await page.waitForTimeout(1500);
   check("Umschalter GOLD: nur Gold-Instrumente (PAXG/XAUT getrennt)", await page.evaluate(() => window.__TOI_APP__.settings.market === "GOLD" && [...document.querySelectorAll("#mkts [data-m]")].every((b) => b.dataset.m === "GOLD" || b.dataset.m === "XAUT")));
   await page.click('#nav [data-view="bots"]'); await page.waitForTimeout(500);
-  check("Bots-Seite: ohne Server Hinweis zur Verbindung", await page.isVisible("#botsSetup") && /Server-Verbindung/.test(await page.textContent("#botsSetup")));
+  check("Bots-Seite: mit (Test-)Server verbunden, Bot-Liste wird angezeigt", (await page.$("#botGrid")) !== null && !(await page.isVisible("#botsSetup")));
   await page.evaluate(() => window.__TOI_APP__.go("data")); await page.waitForTimeout(300);
   check("Datenlage zeigt Gold-Quellenvergleich", /PAXG/.test(await page.textContent("#dqCross")) || /Warte/.test(await page.textContent("#dqCross")));
   check("Keine Konsolenfehler (Desktop)", errs.length === 0, errs.join(" | "));
   await ctx.close();
   // ── Mobil / iPad ──
   for (const [name, dev] of [["iPad hoch", devices["iPad Pro 11"]], ["iPhone", devices["iPhone 13"]]]) {
-    const c = await browser.newContext({ ...dev, reducedMotion: "reduce" }); const p = await c.newPage(); const e2 = [];
+    const c = await browser.newContext({ ...dev, reducedMotion: "reduce" }); await withServer(c); const p = await c.newPage(); const e2 = [];
     p.on("pageerror", (e) => e2.push(e.message));
     await p.goto(URL + "#dash");
     await p.waitForFunction(() => window.__TOI_APP__.lastRun, null, { timeout: 90000 });
@@ -142,7 +161,7 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
     check(`${name}: keine Fehler`, e2.length === 0, e2.join(" | "));
     await c.close();
   }
-  await browser.close();
+  await browser.close(); srv.close();
   console.log(failed ? `\n${failed} Prüfung(en) fehlgeschlagen` : "\nAlle E2E-Prüfungen bestanden");
   process.exit(failed ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -32,13 +32,12 @@ test("Ohne Schlüssel bleibt eToro aus; keine eToro-Schlüssel im Repository", (
   for (const f of ["server/bots.json", "deploy/install.sh", "server/etoro.js", "server/worker.js"]) assert.ok(!/ETORO_(API|USER)_KEY=\S{8,}/.test(fs.readFileSync(path.join(__dirname, "../..", f), "utf8")), f);
 });
 
-test("Tagesende mit eToro-Quelle: Wochenende handelbar bei frischen Daten, werktags tägliche Pause wie bisher, veraltete Daten → flat", () => {
+test("Tagesende mit eToro-Quelle (24/7): gehandelt wird, solange frische Kerzen kommen – keine festen Gold-Pausen", () => {
   const W = require("../../server/worker.js"), at = (s) => Date.parse(s) / 1000;
   assert.equal(W.dayEnd("GOLD", at("2026-12-05T14:00:00Z"), true, true), false, "Samstag, eToro liefert → handeln");
-  assert.equal(W.dayEnd("GOLD", at("2026-12-05T14:00:00Z"), true, false), true, "Samstag ohne frische Kerzen → flat");
-  assert.equal(W.dayEnd("GOLD", at("2026-12-04T20:50:00Z"), true, true), false, "Freitag 20:50: Wochenende folgt, kein Zwangs-Flat");
-  assert.equal(W.dayEnd("GOLD", at("2026-12-03T20:50:00Z"), true, true), true, "Donnerstag 20:50: vor der täglichen Pause flat");
-  assert.equal(W.dayEnd("GOLD", at("2026-12-05T14:00:00Z"), false, true), true, "Binance-Quelle: Wochenende geschlossen wie bisher");
+  assert.equal(W.dayEnd("GOLD", at("2026-12-03T21:30:00Z"), true, true), false, "werktags 21:30 (frühere Gold-Pause) → handeln, solange Kerzen kommen");
+  assert.equal(W.dayEnd("GOLD", at("2026-12-05T14:00:00Z"), true, false), true, "keine frischen Kerzen → flat");
+  assert.equal(W.dayEnd("GOLD", at("2026-12-05T14:00:00Z"), false, true), true, "Binance-Quelle (nur auf Wunsch): Wochenende geschlossen wie bisher");
 });
 
 test("Gold nur über eToro: ohne Schlüssel keine Gold-Daten und kein Rückfall auf Binance; BTC unverändert über Binance", async () => {

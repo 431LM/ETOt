@@ -72,7 +72,9 @@
   const gradeCls = (g) => (g === "STRONG BUY" ? "g-sbuy" : g === "BUY" ? "g-buy" : g === "STRONG SELL" ? "g-ssell" : g === "SELL" ? "g-sell" : /BIAS/.test(g || "") ? "g-bias" : "g-wait");
   const gradeTag = (g) => `<span class="tag ${gradeCls(g)}">${esc(g || "WAIT")}</span>`;
   const M = () => MARKETS[S.market];
-  const isGoldView = (m) => (m || M()).goldHours && S.goldHours !== false;
+  // Gold über eToro (GOLD Non Expiry, 24/7): keine Gold-Handelszeiten-Filter – die Kerzen bestimmen, wann gehandelt wird
+  const sessGold = (m) => !!m.goldHours && !(m.id === "GOLD" && srcFor("GOLD").id === "etoro");
+  const isGoldView = (m) => sessGold(m || M()) && S.goldHours !== false;
 
   const toasts = [];
   function toast(msg, ms) {
@@ -148,10 +150,24 @@
       async ticker() { return null; }, streams() { return []; },
     };
   }
+  /** Gold: eToro „GOLD (Non Expiry)“ über den eigenen TOI-Server (/api/bars) – die eToro-Schlüssel liegen nur auf dem Server. */
+  function etoroSource(m) {
+    let url = ""; try { url = (JSON.parse(localStorage.getItem("toi.server.v1") || "{}").url || "").replace(/\/+$/, ""); } catch (e) { /* leer */ }
+    const get = async (tf, n) => {
+      if (!url) throw new Error("Gold kommt nur von eToro über den TOI-Server – bitte unter Bots den Server verbinden");
+      const r = await fetch(`${url}/api/bars?market=GOLD&tf=${tf}&n=${n}`, { cache: "no-store" }), j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.error || "Server HTTP " + r.status);
+      return j.bars || [];
+    };
+    return { id: "etoro", label: "eToro GOLD (Non Expiry) · über TOI-Server", live: true, pollMs: 10000,
+      async history(tf) { return get(tf, 1000); }, async latest(tf) { return get(tf, 5); }, async ticker() { return null; }, streams() { return []; } };
+  }
+  if (S.source !== "twelve" && S.source !== "sim") Object.assign(MARKETS.GOLD, { name: "Gold (eToro)", symbol: "GOLD (Non Expiry)", kind: "eToro", instrument: "eToro „GOLD (Non Expiry)“ – Kurse über den TOI-Server (eToro Public API), 24/7 solange eToro handelt", note: "eToro GOLD (Non Expiry)" });
   function srcFor(mid) {
     const m = MARKETS[mid];
     if (mid === "GOLD" && S.source === "twelve") return D.twelve(m, S.twelveKey);
     if (mid === "GOLD" && S.source === "sim") return simSource(m);
+    if (mid === "GOLD") return etoroSource(m); // Vorgabe: Gold nur über eToro (kein Binance-PAXG mehr)
     return D.binance(m);
   }
 
@@ -163,7 +179,7 @@
     const list = [];
     const src = srcFor(S.market);
     if (src.id === "binance") list.push(...src.streams(S.tf).filter((s) => s.includes("@kline")));
-    const syms = new Set([...S.watch, "GOLD", "XAUT", S.market].map((id) => MARKETS[id] && MARKETS[id].binance).filter(Boolean));
+    const syms = new Set([...S.watch, "GOLD", "XAUT", S.market].filter((id) => srcFor(id).id !== "etoro").map((id) => MARKETS[id] && MARKETS[id].binance).filter(Boolean));
     for (const s of syms) list.push(`${s.toLowerCase()}@miniTicker`);
     return list;
   }
@@ -188,7 +204,7 @@
   }
   async function refreshTickers() {
     for (const id of new Set([...S.watch, "GOLD", "XAUT", S.market])) {
-      const m = MARKETS[id]; if (!m) continue;
+      const m = MARKETS[id]; if (!m || srcFor(id).id === "etoro") continue; // eToro-Gold: Kurs aus den eToro-Kerzen, kein Binance-Ticker
       try { const t = await D.binance(m).ticker(); tickers[m.binance] = Object.assign(tickers[m.binance] || {}, t, { ms: Date.now() }); }
       catch (e) { logErr("Ticker " + m.symbol, e); }
     }
@@ -373,7 +389,7 @@
         renderPill("Lade Historie …");
         const h = await src.history(S.tf);
         if (token !== loadToken) return;
-        if (h.length < 300) throw new Error(`zu wenig Historie (${h.length} Kerzen)`);
+        if (h.length < (src.id === "etoro" ? 100 : 300)) throw new Error(`zu wenig Historie (${h.length} Kerzen)`);
         bars = h; conn.lastRestMs = Date.now(); firstRender = true; notifiedTime = null; recompute();
       }
       if (token !== loadToken) return;
@@ -839,27 +855,27 @@
     setTxt($("qHi"), src.id === "binance" ? px(t.high) : "—"); setTxt($("qLo"), src.id === "binance" ? px(t.low) : "—");
     const r = lastRun && lastRun.rows[lastRun.rows.length - 1];
     setTxt($("qVol"), r && !na(r.atr) ? `${(r.atr / r.close * 100).toFixed(2).replace(".", ",")} % (${TF_LABEL[S.tf]})` : "—");
-    const open = !m.goldHours || TOI.goldOpen(nowS());
+    const open = !sessGold(m) || TOI.goldOpen(nowS());
     $("qMkt").innerHTML = open ? '<span class="ok">offen</span>' : '<span class="wa">geschlossen</span>';
     if ($("sPx").textContent === "—" && Number.isFinite(last)) $("sPx").textContent = px(last);
   }
   function fresh() {
     const m = M(), src = srcFor(S.market);
     if (src.id === "sim") return { status: "none", label: "Simulation", ageS: null };
-    return D.freshness({ now: Date.now(), lastTickMs: conn.lastTickMs, lastRestMs: conn.lastRestMs, marketOpen: !m.goldHours || TOI.goldOpen(nowS()) });
+    return D.freshness({ now: Date.now(), lastTickMs: conn.lastTickMs, lastRestMs: conn.lastRestMs, marketOpen: !sessGold(m) || TOI.goldOpen(nowS()) });
   }
   /** Verbindlicher Datenstatus LIVE/DELAYED/STALE/OFFLINE/INVALID/RECOVERING des Charts. Simulation ist immer INVALID. */
   function dsChart() {
     const m = M(), src = srcFor(S.market);
     if (src.id === "sim") return { status: "INVALID", reasons: ["Simulation – keine Marktdaten"], ageS: null, marketClosed: false };
     return D.dataStatus({ now: Date.now(), lastTickMs: conn.lastTickMs, lastRestMs: conn.lastRestMs, validation: valid, streamState: src.id === "binance" ? conn.state : "open",
-      online: navigator.onLine, lastError: conn.lastError, marketOpen: !m.goldHours || TOI.goldOpen(nowS()) });
+      online: navigator.onLine, lastError: conn.lastError, marketOpen: !sessGold(m) || TOI.goldOpen(nowS()) });
   }
   const DS_DOT = { LIVE: "live", DELAYED: "delayed", STALE: "stale", OFFLINE: "err", INVALID: "err", RECOVERING: "delayed" };
   function renderPill(override) {
     const ds = dsChart(), src = srcFor(S.market);
     $("dataDot").className = "dot " + (ds.marketClosed ? "closed" : DS_DOT[ds.status]);
-    const st = src.id === "binance" ? (conn.state === "open" ? "Stream" : conn.state === "reconnecting" || conn.state === "connecting" ? "verbinde" : "REST") : src.id === "twelve" ? "REST 2 min" : "SIM";
+    const st = src.id === "binance" ? (conn.state === "open" ? "Stream" : conn.state === "reconnecting" || conn.state === "connecting" ? "verbinde" : "REST") : src.id === "twelve" ? "REST 2 min" : src.id === "etoro" ? "eToro 10 s" : "SIM";
     $("dataTxt").textContent = override || `${ds.status}${ds.marketClosed ? " · Markt zu" : ""}${ds.ageS !== null && ds.status !== "LIVE" ? " · " + ago(ds.ageS) : ""} · ${st}`;
     $("sideSt").innerHTML = `<span class="dot ${ds.status === "LIVE" ? "on" : ds.status === "OFFLINE" || ds.status === "INVALID" ? "bad" : ""}"></span><span>${esc(ds.status)} · ${esc(M().symbol)}</span>`;
     $("dataPill").title = ds.reasons.join(" · ") || "Daten aktuell";
@@ -889,7 +905,7 @@
       for (const [m, tf] of combos) {
         const key = `${m.id}|${tf}`; let it = radar.items.get(key);
         try {
-          const src = D.binance(m);
+          const src = m.id === "GOLD" ? srcFor("GOLD") : D.binance(m);
           let changed = false;
           if (!it || !it.bars) { it = { bars: await src.history(tf), restMs: Date.now() }; radar.items.set(key, it); changed = true; }
           else if (nowS() >= (it.lastClosed || 0) + 2 * tf - 5) { const f = await src.latest(tf); for (const b of f) { const i = it.bars.length - 1; if (it.bars[i].time === b.time) it.bars[i] = b; else if (b.time > it.bars[i].time) it.bars.push(b); } it.restMs = Date.now(); changed = true; }
@@ -908,7 +924,7 @@
             it.entry.updated = it.updated;
             // Datenstatus dieser Kombination (REST-Abruf + Live-Ticker) und Governance
             if (!it.valid || it.validFor !== it.lastClosed) { it.valid = D.validateBars(it.closed.slice(-1000), tf, isGoldView(m) ? (tt, f) => TOI.sessionBar(tt, f) : null); it.validFor = it.lastClosed; }
-            const dsR = D.dataStatus({ now: Date.now(), lastRestMs: it.restMs, lastTickMs: t ? t.ms : 0, validation: it.valid, streamState: "open", online: navigator.onLine, marketOpen: !m.goldHours || TOI.goldOpen(nowS()) });
+            const dsR = D.dataStatus({ now: Date.now(), lastRestMs: it.restMs, lastTickMs: t ? t.ms : 0, validation: it.valid, streamState: "open", online: navigator.onLine, marketOpen: !sessGold(m) || TOI.goldOpen(nowS()) });
             const gate = D.signalsAllowed(dsR, tf);
             const lastS = it.signals && it.signals.length ? it.signals[it.signals.length - 1] : null;
             const trk = lastS ? RD.trackSignal(lastS, it.closed.filter((b) => b.time > lastS.time)) : null;
@@ -919,7 +935,7 @@
             for (const st of (RESEARCH ? RESEARCH.registry.strategies : [])) {
               if (st.id === "toi-core" || !Lab.STRATEGIES[st.id] || !RD.TRADABLE.includes(depStatus(st.id, m.id, tf))) continue;
               const COST = m.binance === "BTCUSDT" || m.binance === "ETHUSDT" ? { commissionPct: 1, slipPct: 0.02 } : { spread: 0.45, slippage: 0.1 };
-              const bt = Lab.backtest(Lab.STRATEGIES[st.id], it.closed.slice(-900), {}, { tf, goldHours: m.goldHours }, COST);
+              const bt = Lab.backtest(Lab.STRATEGIES[st.id], it.closed.slice(-900), {}, { tf, goldHours: sessGold(m) }, COST);
               const px0 = t && t.last ? t.last : it.closed[it.closed.length - 1].close;
               let e2 = { key: `${m.id}|${tf}|${st.id}`, market: m.id, marketName: m.name, symbol: m.symbol, tf, tfLabel: TF_LABEL[tf], status: "WAIT", dir: 1, grade: "WAIT", score: NaN, scoreOpp: NaN, price: px0, setup: [st.name], trend: { struct: it.last.structState, htf: it.last.htfActive ? it.last.htfDir : null }, why: "kein Signal der Strategie", trigger: "—", updated: it.updated, hypothetical: true };
               const o = bt.lastOrder, op = bt.openPos;
@@ -1419,7 +1435,7 @@
       } });
   } catch (e) { logErr("MEGAMIND", e); }
   try {
-    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, LWC, CANDLE, chartOpts, tz: TZ, bars: (m, tf, n) => D.binance(MARKETS[m]).history(tf, n), area: () => S.area, serverChanged: () => { if (MMUI) MMUI.renderFab(); if (curView === "radar") renderRadar(); if (curView === "dash" && HOME) HOME.render(); } });
+    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, LWC, CANDLE, chartOpts, tz: TZ, bars: (m, tf, n) => (m === "GOLD" ? srcFor("GOLD").history(tf) : D.binance(MARKETS[m]).history(tf, n)), area: () => S.area, serverChanged: () => { if (MMUI) MMUI.renderFab(); if (curView === "radar") renderRadar(); if (curView === "dash" && HOME) HOME.render(); } });
   } catch (e) { logErr("Bots", e); }
   try {
     HOME = window.TOIHome.init({ LWC, esc, eur, px, ago, fmtT, area: () => S.area, bots: () => BOTS, mmState: () => (MMUI ? MMUI.state : null), killSwitch: () => !!S.killSwitch,

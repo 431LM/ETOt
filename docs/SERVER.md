@@ -94,6 +94,7 @@ Mit `"goldSource": "binance"` lässt sich bewusst auf Binance PAXG zurückschalt
 **Verhalten:**
 
 - Nach einem Fehler versucht der Worker es spätestens nach 60 Sekunden erneut. Im Normalbetrieb fragt er eToro höchstens alle 10 Sekunden je Zeiteinheit ab.
-- Tagesende: Werktags werden Positionen wie bisher vor der täglichen Gold-Pause geschlossen. Am Wochenende wird gehandelt, solange eToro frische Kerzen liefert; ohne frische Kerzen werden Positionen geschlossen.
-- Der Trade-Chart der Website holt seine Kerzen über `/api/bars` vom Server, also genau aus der Quelle, mit der der Bot rechnet.
+- Handelszeiten (24/7): Es gibt keine festen Gold-Pausen mehr. Gehandelt wird, solange eToro frische Kerzen liefert, auch nachts und am Wochenende. Bleiben die Kerzen länger als drei Kerzenlängen aus, werden offene Positionen geschlossen und keine neuen eröffnet.
+- Liefert eToro keine laufende Kerze mit, gilt der Schluss der gerade geschlossenen Kerze als aktueller Kurs, sofern er höchstens 60 Sekunden alt ist.
+- **Website:** Alle Gold-Charts holen ihre Kerzen nur über `/api/bars` vom Server. Das gilt für den Haupt-Chart (1m bis 1W), den Radar und den Trade-Chart der Bots. Zeiteinheiten ohne eigenen Bot lädt der Server auf Abruf von eToro und hält sie 15 Sekunden vor. Ohne verbundenen Server zeigt die Website für Gold „Server verbinden“ statt Binance-Kursen.
 - Die Strategie-Suche (`server/research.js`) testet weiterhin mit der Binance-Historie. Dafür gibt es noch keine eToro-Historie.

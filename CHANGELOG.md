@@ -1,5 +1,11 @@
 # Changelog
 
+## 4.14.0 – 2026-12-05 (Gold 24/7 über eToro, auch auf der Website)
+* Website: Gold kommt nur noch von eToro „GOLD (Non Expiry)“ über den eigenen TOI-Server (`/api/bars`). Das gilt für Haupt-Chart, Radar, Kurs-Anzeige und Trade-Chart; Binance PAXG wird für Gold nicht mehr abgefragt. XAUT, BTC und ETH bleiben bei Binance.
+* Bots: Gold handelt 24/7, solange eToro frische Kerzen liefert. Die festen Gold-Pausen entfallen.
+* Server: `/api/bars` liefert auch Zeiteinheiten ohne Bot (z. B. 1h, 4h, 1D) auf Abruf von eToro, 15 Sekunden zwischengespeichert.
+* Kurs ohne laufende eToro-Kerze: Schluss der gerade geschlossenen Kerze, höchstens 60 Sekunden alt.
+* Der Klick-Test der App startet einen eigenen Test-Server für `/api/bars`, der zum Testen Binance-PAXG-Kerzen ausliefert.
 ## 4.13.1 – 2026-12-05 (Gold nur über eToro)
 * Gold-Bots rechnen ausschließlich mit eToro „GOLD (Non Expiry)“; der Rückfall auf Binance ist entfernt. Ohne Schlüssel oder eToro-Daten wird nicht gehandelt, die Bot-Karte zeigt den Grund.
 * Neuer Endpunkt `/api/bars`: Der Trade-Chart in der Bot-Ansicht zeigt dieselben Kerzen, mit denen der Bot rechnet.

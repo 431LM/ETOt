@@ -133,6 +133,7 @@ function escalate(b, now) {
 }
 
 // ───────────── Marktdaten ─────────────
+const chartCache = new Map(); // tf → { at, bars } (eToro-Kerzen für Chart-Zeiteinheiten ohne Bot)
 const feeds = new Map(); // key market|tf → { bars, restMs, error }
 let EURUSD = 1.08, eurAt = 0;
 // Gold: ausschließlich eToro „GOLD (Non Expiry)“ (Vorgabe des Nutzers) – kein Rückfall auf Binance. Ohne Schlüssel oder bei
@@ -204,7 +205,9 @@ async function cycle() {
       const etoro = f.source === "etoro", gold = !!m.goldHours && !etoro; // eToro: Handelszeiten ergeben sich aus den gelieferten Kerzen (auch Wochenende)
       const closed = f.bars.filter((x) => x.time + tf <= now && (!gold || TOI.sessionBar(x.time, tf)));
       const fresh = closed.length > 0 && now - (closed[closed.length - 1].time + tf) < 3 * tf;
-      const forming = f.bars[f.bars.length - 1], price = forming && forming.time + tf > now ? forming.close : NaN;
+      const forming = f.bars[f.bars.length - 1], lastC = closed[closed.length - 1];
+      // eToro liefert evtl. keine laufende Kerze: dann gilt der Schluss der gerade geschlossenen Kerze (≤ 60 s alt) als aktueller Kurs
+      const price = forming && forming.time + tf > now ? forming.close : etoro && lastC && now - (lastC.time + tf) <= 60 ? lastC.close : NaN;
       const valid = D.validateBars(closed.slice(-1000), tf, gold ? (t, x) => TOI.sessionBar(t, x) : etoro ? () => false : null);
       const ds = D.dataStatus({ now: Date.now(), lastRestMs: f.restMs, lastTickMs: f.restMs, validation: valid, streamState: "open", online: true, lastError: f.error, marketOpen: etoro ? fresh : !gold || TOI.goldOpen(now) });
       const gate = D.signalsAllowed(ds, tf);
@@ -236,11 +239,11 @@ async function cycle() {
 // ───────────── Daytrading: Tagesende ─────────────
 // Gold (PAXG, Handelszeiten des Gold-Markts): 15 min vor der täglichen bzw. Wochenend-Pause flat, keine neuen Einstiege.
 // Krypto (24/7): ab 23:45 UTC flat bis Tageswechsel.
-// eToro-Quelle: werktags flat vor der täglichen Gold-Pause wie bisher, am Wochenende Handel solange eToro frische Kerzen liefert.
+// eToro-Quelle (GOLD Non Expiry, 24/7): gehandelt wird, solange eToro frische Kerzen liefert – keine festen Gold-Pausen.
+// Bleiben die Kerzen aus (Pause/Störung), werden offene Positionen geschlossen und keine neuen eröffnet.
 const weekendWindow = (t) => { const d = new Date(t * 1000), wd = d.getUTCDay(), h = d.getUTCHours(); return wd === 6 || (wd === 5 && h >= 21) || (wd === 0 && h < 23); };
-const dailyPause = (t) => !TOI.goldOpen(t) && !weekendWindow(t);
 function dayEnd(market, now, etoro, fresh) {
-  if (etoro) return !fresh || dailyPause(now) || dailyPause(now + 900);
+  if (etoro) return !fresh;
   if (D.MARKETS[market].goldHours) return !TOI.goldOpen(now) || !TOI.goldOpen(now + 900);
   const d = new Date(now * 1000); return d.getUTCHours() === 23 && d.getUTCMinutes() >= 45;
 }
@@ -315,10 +318,19 @@ const server = http.createServer((req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, null, origin);
   if (req.method === "GET" && p === "/api/health") return send(res, 200, { ok: true, version: VERSION, startedAt: worker.startedAt, lastCycle: worker.lastCycle, cycleMs: worker.cycleMs, bots: bots.size }, origin);
   if (req.method === "GET" && p === "/api/etoro") return send(res, 200, { enabled: ET.enabled(), base: ET.BASE, instrumentId: ET.state.instrumentId, instrument: ET.state.instrument, lastOk: ET.state.lastOk, lastError: ET.state.lastError, lastShape: ET.state.lastShape, calls: ET.state.calls, mode: goldViaEtoro("GOLD") ? "nur eToro" : "Binance", retryAt: etoroRetryAt || null, feeds: [...feeds.entries()].map(([k, f]) => ({ key: k, source: f.source, bars: f.bars ? f.bars.length : 0, last: f.bars && f.bars.length ? f.bars[f.bars.length - 1] : null, error: f.error })) }, origin); // keine Schlüssel
-  if (req.method === "GET" && p === "/api/bars") { // Kerzen genau aus der Quelle, mit der die Bots rechnen (Trade-Chart der Website)
-    const q = new URL(req.url, "http://x").searchParams, f = feeds.get(`${q.get("market")}|${+q.get("tf")}`), n = Math.max(1, Math.min(1000, +q.get("n") || 300));
-    if (!f || !f.bars) return send(res, 404, { error: f && f.error ? f.error : "keine Daten für diesen Markt/Zeitrahmen" }, origin);
-    return send(res, 200, { source: f.source === "etoro" ? "eToro GOLD (Non Expiry)" : "Binance", error: f.error, bars: f.bars.slice(-n) }, origin);
+  if (req.method === "GET" && p === "/api/bars") { // Kerzen genau aus der Quelle, mit der die Bots rechnen (Website-Charts); Gold = eToro
+    const q = new URL(req.url, "http://x").searchParams, market = q.get("market"), tf = +q.get("tf"), n = Math.max(1, Math.min(1000, +q.get("n") || 300));
+    const f = feeds.get(`${market}|${tf}`);
+    if (f && f.bars) return send(res, 200, { source: f.source === "etoro" ? "eToro GOLD (Non Expiry)" : "Binance", error: f.error, bars: f.bars.slice(-n) }, origin);
+    if (market === "GOLD" && goldViaEtoro("GOLD")) { // Zeiteinheit ohne Bot (z. B. 1h/4h/1D für den Chart): auf Abruf, 15 s zwischengespeichert
+      if (!ET.enabled()) return send(res, 503, { error: "eToro-Schlüssel fehlen (ETORO_API_KEY/ETORO_USER_KEY in /etc/toi/env)" }, origin);
+      if (!ET.INTERVAL[tf]) return send(res, 400, { error: `Zeiteinheit ${tf} s bei eToro nicht verfügbar` }, origin);
+      const c = chartCache.get(tf);
+      const fresh = c && Date.now() - c.at < 15000 ? Promise.resolve(c.bars) : ET.candles(tf, 1000).then((b) => { chartCache.set(tf, { at: Date.now(), bars: b }); return b; });
+      fresh.then((b) => send(res, 200, { source: "eToro GOLD (Non Expiry)", error: null, bars: b.slice(-n) }, origin)).catch((e) => send(res, 502, { error: String(e.message || e) }, origin));
+      return;
+    }
+    return send(res, 404, { error: f && f.error ? f.error : "keine Daten für diesen Markt/Zeitrahmen" }, origin);
   }
   if (req.method === "GET" && p === "/api/overview") return send(res, 200, overview(), origin);
   if (req.method === "GET" && p === "/api/trades") { // alle Trades aller Bots (Startseite: Kurve, Kennzahlen, Historie)
