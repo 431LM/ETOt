@@ -74,7 +74,9 @@ App öffnen → Seitenleiste **Bots** → **Server-Verbindung** → Adresse und 
 
 ## eToro-Kursdaten für Gold (Non Expiry), auch am Wochenende
 
-Ohne Schlüssel nutzen die Gold-Bots Binance PAXG und handeln nur zu Gold-Handelszeiten. Mit eToro-Schlüsseln lesen sie eToros Kurs „GOLD (Non Expiry)“ und handeln auch am Wochenende, solange eToro frische Kerzen liefert.
+**Gold läuft ausschließlich über eToros „GOLD (Non Expiry)“** (`"goldSource": "etoro"` in `bots.json`, Vorgabe des Nutzers). Es gibt keinen Rückfall auf Binance. Fehlen die Schlüssel oder antwortet eToro nicht, haben die Gold-Bots keine Daten und eröffnen keine Trades. Die Bot-Karte zeigt dann den Grund an.
+
+Mit `"goldSource": "binance"` lässt sich bewusst auf Binance PAXG zurückschalten. BTC bleibt bei Binance.
 
 **Einrichten:**
 
@@ -87,12 +89,11 @@ Ohne Schlüssel nutzen die Gold-Bots Binance PAXG und handeln nur zu Gold-Handel
    # ETORO_GOLD_ID=<instrumentId>
    ```
 3. Den Dienst neu starten: `sudo systemctl restart toi-worker`.
-4. Unter `https://<server>/api/etoro` prüfen, ob es läuft. Die Seite zeigt Quelle, Instrument-ID, letzte Kerze und letzten Fehler, aber keine Schlüssel.
+4. Unter `https://<server>/api/etoro` prüfen, ob es läuft. Die Seite zeigt Instrument-ID, letzte Kerze und letzten Fehler, aber keine Schlüssel.
 
 **Verhalten:**
 
-- Schlägt eine eToro-Anfrage fehl, laufen die Bots 10 Minuten mit Binance weiter. Danach versucht der Worker es erneut. Die Historie wird bei jedem Quellwechsel komplett neu geladen; die beiden Quellen werden nie gemischt.
-- Tagesende: Werktags werden Positionen wie bisher vor der täglichen Gold-Pause geschlossen. Am Wochenende wird gehandelt, solange die Daten frisch sind. Liefert eToro keine neuen Kerzen mehr, werden Positionen geschlossen.
-- Abfragehäufigkeit: höchstens alle 10 Sekunden je Zeiteinheit.
-
-`goldSource: "binance"` in `bots.json` schaltet eToro ab.
+- Nach einem Fehler versucht der Worker es spätestens nach 60 Sekunden erneut. Im Normalbetrieb fragt er eToro höchstens alle 10 Sekunden je Zeiteinheit ab.
+- Tagesende: Werktags werden Positionen wie bisher vor der täglichen Gold-Pause geschlossen. Am Wochenende wird gehandelt, solange eToro frische Kerzen liefert; ohne frische Kerzen werden Positionen geschlossen.
+- Der Trade-Chart der Website holt seine Kerzen über `/api/bars` vom Server, also genau aus der Quelle, mit der der Bot rechnet.
+- Die Strategie-Suche (`server/research.js`) testet weiterhin mit der Binance-Historie. Dafür gibt es noch keine eToro-Historie.

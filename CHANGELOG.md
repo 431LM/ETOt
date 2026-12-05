@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.13.1 – 2026-12-05 (Gold nur über eToro)
+* Gold-Bots rechnen ausschließlich mit eToro „GOLD (Non Expiry)“; der Rückfall auf Binance ist entfernt. Ohne Schlüssel oder eToro-Daten wird nicht gehandelt, die Bot-Karte zeigt den Grund.
+* Neuer Endpunkt `/api/bars`: Der Trade-Chart in der Bot-Ansicht zeigt dieselben Kerzen, mit denen der Bot rechnet.
+* Die Meldung „keine Daten“ erscheint höchstens bei einer Änderung oder alle 10 Minuten im Journal.
 ## 4.13.0 – 2026-12-05 (eToro GOLD Non Expiry als Datenquelle, Handel am Wochenende)
 * Neue Datenquelle `server/etoro.js` für eToros „GOLD (Non Expiry)“ über die offizielle eToro Public API, nur Lesen. Die Schlüssel kommen aus `/etc/toi/env` auf dem Server.
 * Mit eToro-Daten handeln die Gold-Bots auch am Wochenende. Werktags gilt die tägliche Pause wie bisher; liefert eToro keine neuen Kerzen mehr, wird flat gemacht.

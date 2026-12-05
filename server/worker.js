@@ -135,26 +135,30 @@ function escalate(b, now) {
 // ───────────── Marktdaten ─────────────
 const feeds = new Map(); // key market|tf → { bars, restMs, error }
 let EURUSD = 1.08, eurAt = 0;
-let etoroPauseUntil = 0; // nach einem eToro-Fehler 10 min Binance, dann neuer Versuch
-const wantEtoro = (market) => market === "GOLD" && CFG.goldSource !== "binance" && ET.enabled() && Date.now() >= etoroPauseUntil;
+// Gold: ausschließlich eToro „GOLD (Non Expiry)“ (Vorgabe des Nutzers) – kein Rückfall auf Binance. Ohne Schlüssel oder bei
+// eToro-Fehlern gibt es für Gold keine (frischen) Daten → Datenprüfung sperrt Einstiege. `goldSource: "binance"` schaltet zurück.
+let etoroRetryAt = 0; // nach einem Fehler höchstens alle 60 s neu versuchen
+const goldViaEtoro = (market) => market === "GOLD" && CFG.goldSource !== "binance";
 async function feed(market, tf) {
   const key = `${market}|${tf}`; let f = feeds.get(key);
-  const srcName = wantEtoro(market) ? "etoro" : "binance";
-  if (f && f.source !== srcName) { f = null; feeds.delete(key); } // Quelle gewechselt → Historie komplett aus der neuen Quelle (nie mischen)
+  const srcName = goldViaEtoro(market) ? "etoro" : "binance";
+  if (f && f.source !== srcName) { f = null; feeds.delete(key); } // Quelle gewechselt → Historie komplett neu (nie mischen)
+  if (!f) { f = { source: srcName, bars: null, restMs: 0, error: null }; feeds.set(key, f); }
   try {
     if (srcName === "etoro") {
-      if (f && f.bars && Date.now() - f.restMs < 10000) return f; // eToro höchstens alle 10 s je Zeiteinheit
-      const fr = await ET.candles(tf, f && f.bars ? 5 : 1000);
-      if (!f || !f.bars) { f = { source: "etoro", bars: fr }; feeds.set(key, f); } else merge(f, fr);
+      if (!ET.enabled()) { f.error = "eToro-Schlüssel fehlen (ETORO_API_KEY/ETORO_USER_KEY in /etc/toi/env)"; return f; }
+      if (f.error && Date.now() < etoroRetryAt) return f;
+      if (f.bars && Date.now() - f.restMs < 10000) return f; // eToro höchstens alle 10 s je Zeiteinheit
+      const fr = await ET.candles(tf, f.bars ? 5 : 1000);
+      if (!f.bars) f.bars = fr; else merge(f, fr);
     } else {
       const src = D.binance(D.MARKETS[market]);
-      if (!f || !f.bars) { f = { source: "binance", bars: await src.history(tf, 3000) }; feeds.set(key, f); }
-      else merge(f, await src.latest(tf));
+      if (!f.bars) f.bars = await src.history(tf, 3000); else merge(f, await src.latest(tf));
     }
     f.restMs = Date.now(); f.error = null;
   } catch (e) {
-    if (srcName === "etoro") { etoroPauseUntil = Date.now() + 600000; log(`eToro-Daten (${tf} s) fehlgeschlagen: ${e.message} → 10 min Binance`); feeds.delete(key); return feed(market, tf); }
-    f = f || { source: srcName, bars: null }; f.error = String(e.message || e); feeds.set(key, f);
+    f.error = String(e.message || e);
+    if (srcName === "etoro") { etoroRetryAt = Date.now() + 60000; log(`eToro-Daten (${tf} s) fehlgeschlagen: ${f.error} – neuer Versuch in 60 s (kein Rückfall)`); }
   }
   return f;
 }
@@ -191,7 +195,12 @@ async function cycle() {
     for (const k of need) { const [m, tf] = k.split("|"); await feed(m, +tf); }
     for (const b of bots.values()) {
       const { cfg, s } = b, m = D.MARKETS[cfg.market], tf = cfg.tf, f = feeds.get(`${cfg.market}|${tf}`), now = nowS();
-      if (!f || !f.bars) { MM.note(s, now, "DATA CHECK", "keine Daten: " + (f && f.error), "bad"); b.dirty = true; continue; }
+      if (!f || !f.bars) { // ohne Daten kein Handel; Meldung nur bei Änderung oder alle 10 min (kein Journal-Spam)
+        const msg = "keine Daten: " + (f && f.error); if (b.noData !== msg || now - (b.noDataT || 0) >= 600) { MM.note(s, now, "DATA CHECK", msg, "bad"); b.noData = msg; b.noDataT = now; b.dirty = true; }
+        b.robot = MM.robotState(s, now); b.data = { status: "NO DATA", reasons: [String(f && f.error)], ageS: null, source: cfg.market === "GOLD" && goldViaEtoro("GOLD") ? "eToro GOLD (Non Expiry)" : m.symbol + " (Binance)" };
+        if (b.dirty) { writeAtomic(b.file, MM.serialize(b.s)); b.dirty = false; } continue;
+      }
+      b.noData = null;
       const etoro = f.source === "etoro", gold = !!m.goldHours && !etoro; // eToro: Handelszeiten ergeben sich aus den gelieferten Kerzen (auch Wochenende)
       const closed = f.bars.filter((x) => x.time + tf <= now && (!gold || TOI.sessionBar(x.time, tf)));
       const fresh = closed.length > 0 && now - (closed[closed.length - 1].time + tf) < 3 * tf;
@@ -278,7 +287,7 @@ function botSummary(b) {
   const runs = (s.esc && s.esc.runs) || [], archived = runs.reduce((x, r) => x + r.pnl, 0);
   const last = s.acct.closed[s.acct.closed.length - 1];
   const fx = feeds.get(`${b.cfg.market}|${b.cfg.tf}`), px = fx && fx.bars ? fx.bars[fx.bars.length - 1].close : NaN;
-  return { id: b.cfg.id, name: b.cfg.name, market: b.cfg.market, instrument: D.MARKETS[b.cfg.market].symbol, tf: b.cfg.tf, strategy: sid, strategyName: (Lab.STRATEGIES[sid] || {}).name, version: (Lab.STRATEGIES[sid] || {}).version, book: s.book,
+  return { id: b.cfg.id, name: b.cfg.name, market: b.cfg.market, instrument: goldViaEtoro(b.cfg.market) ? "eToro GOLD (Non Expiry)" : D.MARKETS[b.cfg.market].symbol, tf: b.cfg.tf, strategy: sid, strategyName: (Lab.STRATEGIES[sid] || {}).name, version: (Lab.STRATEGIES[sid] || {}).version, book: s.book,
     run: runs.length + 1, escLevel: s.esc ? s.esc.level : 0, killed: !!(s.esc && s.esc.killed), totalPnl: archived + (s.acct.balance - s.acct.start), runs: runs.map(({ closed, ...r }) => r),
     mode: s.mode, robot: b.robot || "IDLE", riskPct: s.riskPct, evidenceState: st.state || null, evidenceReason: st.stateReason || null, evidence: { e: st.eHist, n: st.nHist, src: st.src },
     balance: s.acct.balance, start: s.acct.start, pnl: p.pnl, pnlPct: p.pnlPct, trades: p.trades, wins: p.wins, losses: p.losses, ddPct: p.ddPct, fees: p.fees, w: p.windows.all,
@@ -305,7 +314,12 @@ const server = http.createServer((req, res) => {
   const origin = req.headers.origin, url = new URL(req.url, "http://x"), p = url.pathname;
   if (req.method === "OPTIONS") return send(res, 204, null, origin);
   if (req.method === "GET" && p === "/api/health") return send(res, 200, { ok: true, version: VERSION, startedAt: worker.startedAt, lastCycle: worker.lastCycle, cycleMs: worker.cycleMs, bots: bots.size }, origin);
-  if (req.method === "GET" && p === "/api/etoro") return send(res, 200, { enabled: ET.enabled(), base: ET.BASE, instrumentId: ET.state.instrumentId, instrument: ET.state.instrument, lastOk: ET.state.lastOk, lastError: ET.state.lastError, lastShape: ET.state.lastShape, calls: ET.state.calls, pausedUntil: etoroPauseUntil || null, feeds: [...feeds.entries()].map(([k, f]) => ({ key: k, source: f.source, bars: f.bars ? f.bars.length : 0, last: f.bars && f.bars.length ? f.bars[f.bars.length - 1] : null, error: f.error })) }, origin); // keine Schlüssel
+  if (req.method === "GET" && p === "/api/etoro") return send(res, 200, { enabled: ET.enabled(), base: ET.BASE, instrumentId: ET.state.instrumentId, instrument: ET.state.instrument, lastOk: ET.state.lastOk, lastError: ET.state.lastError, lastShape: ET.state.lastShape, calls: ET.state.calls, mode: goldViaEtoro("GOLD") ? "nur eToro" : "Binance", retryAt: etoroRetryAt || null, feeds: [...feeds.entries()].map(([k, f]) => ({ key: k, source: f.source, bars: f.bars ? f.bars.length : 0, last: f.bars && f.bars.length ? f.bars[f.bars.length - 1] : null, error: f.error })) }, origin); // keine Schlüssel
+  if (req.method === "GET" && p === "/api/bars") { // Kerzen genau aus der Quelle, mit der die Bots rechnen (Trade-Chart der Website)
+    const q = new URL(req.url, "http://x").searchParams, f = feeds.get(`${q.get("market")}|${+q.get("tf")}`), n = Math.max(1, Math.min(1000, +q.get("n") || 300));
+    if (!f || !f.bars) return send(res, 404, { error: f && f.error ? f.error : "keine Daten für diesen Markt/Zeitrahmen" }, origin);
+    return send(res, 200, { source: f.source === "etoro" ? "eToro GOLD (Non Expiry)" : "Binance", error: f.error, bars: f.bars.slice(-n) }, origin);
+  }
   if (req.method === "GET" && p === "/api/overview") return send(res, 200, overview(), origin);
   if (req.method === "GET" && p === "/api/trades") { // alle Trades aller Bots (Startseite: Kurve, Kennzahlen, Historie)
     const lim = Math.min(2000, +(url.searchParams.get("limit") || 800)), rows = [];

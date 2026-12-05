@@ -4218,6 +4218,7 @@ const EXAMPLES = {
     const pos = plist.map((q) => `<div class="bpos"><b class="${q.dir === 1 ? "ok" : "no"}">${q.dir === 1 ? "LONG" : "SHORT"}</b> #${q.seq} · Entry ${A.px(q.entry)} · SL ${A.px(q.sl)} · TP ${q.targets.map((x) => A.px(x)).join(" / ") || "Regel"} · ${q.lev ? `Einsatz ${A.eur(q.margin)} · ${q.lev}× · ` : ""}max. Verlust ${A.eur(q.riskEur)} · <span class="${q.unrealR >= 0 ? "ok" : "no"}">${sg(q.unrealR)} R</span></div>`).join("");
     return `<div class="botCard ${b.market === "BTC" ? "btc" : ""}" data-bot="${b.id}"><div class="hd"><b>${A.esc(b.name)}</b><span class="bt bt-${robot.replace(/ /g, "_")}">${robot}</span></div>
       <div class="mu" style="font-size:11.5px">${A.esc(b.instrument)} · ${A.TF_LABEL[b.tf]} · ${A.esc(b.strategyName || b.strategy)} v${A.esc(b.version || "")} · Risiko ${f2(b.riskPct, 1)} %</div>
+      ${b.data && b.data.status && b.data.status !== "LIVE" && b.data.reasons && b.data.reasons[0] ? `<div class="no" style="font-size:11.5px">Daten: ${A.esc(b.data.reasons[0])}</div>` : ""}
       ${spark(b.curve, b.pnl >= 0)}
       <div class="bkv"><div><span>Konto</span><b>${A.eur(b.balance)}</b></div><div><span>G/V</span><b class="${b.pnl >= 0 ? "ok" : "no"}">${sg(b.pnlPct, 1)} %</b></div><div><span>Trades G:V</span><b>${b.wins}:${b.losses}</b></div><div><span>Ø R</span><b>${sg(w.mean)}</b></div></div>
       <div class="mu" style="font-size:11px">${b.book === "ALWAYS" ? "Dauerbetrieb · " : "nur mit Evidenz · "}Lauf ${b.run || 1}${b.escLevel ? " · nach 1. Scheitern neu gestartet" : ""}${b.killed ? ' · <b class="no">gestoppt: alle Strategien gescheitert</b>' : ""}${(b.runs || []).length ? ` · Gesamt seit Start <b class="${b.totalPnl >= 0 ? "ok" : "no"}">${A.eur(b.totalPnl, true)}</b>` : ""}</div>
@@ -4324,7 +4325,9 @@ const EXAMPLES = {
     const T = tc; if (!T) return;
     const { b, q } = T, tf = b.tf, now = Math.floor(Date.now() / 1000), tz = A.tz || 0;
     const need = Math.min(1000, Math.max(120, Math.ceil((now - q.fillTime) / tf) + 80));
-    let bars; try { bars = await A.bars(b.market, tf, need); } catch (e) { return; }
+    let bars; // dieselben Kerzen wie der Bot (Server-Quelle, Gold = eToro); ältere Server ohne /api/bars: nur BTC über Binance
+    try { bars = (await api(`/api/bars?market=${encodeURIComponent(b.market)}&tf=${tf}&n=${need}`)).bars; }
+    catch (e) { if (b.market === "GOLD") { A.toast("Gold-Chart: " + e.message); return; } try { bars = await A.bars(b.market, tf, need); } catch (e2) { return; } }
     if (T !== tc || !bars || !bars.length) return;
     const ct = (t) => t + tz, snap = (t) => Math.floor(t / tf) * tf;
     T.candles.setData(bars.map((x) => ({ time: ct(x.time), open: x.open, high: x.high, low: x.low, close: x.close })));

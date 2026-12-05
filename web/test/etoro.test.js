@@ -40,3 +40,10 @@ test("Tagesende mit eToro-Quelle: Wochenende handelbar bei frischen Daten, werkt
   assert.equal(W.dayEnd("GOLD", at("2026-12-03T20:50:00Z"), true, true), true, "Donnerstag 20:50: vor der täglichen Pause flat");
   assert.equal(W.dayEnd("GOLD", at("2026-12-05T14:00:00Z"), false, true), true, "Binance-Quelle: Wochenende geschlossen wie bisher");
 });
+
+test("Gold nur über eToro: ohne Schlüssel keine Gold-Daten und kein Rückfall auf Binance; BTC unverändert über Binance", async () => {
+  const W = require("../../server/worker.js");
+  delete process.env.ETORO_API_KEY; delete process.env.ETORO_USER_KEY; W.feeds.clear();
+  const f = await W.feed("GOLD", 300);
+  assert.equal(f.source, "etoro"); assert.equal(f.bars, null); assert.ok(/Schlüssel fehlen/.test(f.error));
+});

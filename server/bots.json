@@ -2,6 +2,7 @@
   "_info": "Gold-Bots: Einsatz max. 100 € je Trade, Hebel 20–100× (so hoch wie möglich, Verlust am Stop ≤ 90 % des Einsatzes), bis 10 Positionen, 100 Trades/Tag, Scheitern ab 2.000 € Drawdown. BTC-Bots: Risiko 1 % am SL, Hebel ≤ 2×. Alle: Dauerbetrieb, Daytrading (flat zum Tagesende), Research alle 6 h. Siehe docs/BOTS.md.",
   "startBalance": 100000,
   "stepR": true,
+  "goldSource": "etoro",
   "bots": [
     {
       "id": "gold-trend",
