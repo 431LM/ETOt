@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.14.1 – 2026-12-05 (Übergang: PAXG 24/7 bis zum eToro-Schlüssel)
+* Ohne eToro-Schlüssel handeln die Gold-Bots übergangsweise mit Binance PAXG, rund um die Uhr und ohne Gold-Pausen. Bots, Karten und Website kennzeichnen das als „PAXG – Übergang“.
+* Mit eingetragenem Schlüssel wechseln Bots und Website automatisch auf eToro „GOLD (Non Expiry)“. Die Historie wird neu geladen, die Quellen werden nicht gemischt.
 ## 4.14.0 – 2026-12-05 (Gold 24/7 über eToro, auch auf der Website)
 * Website: Gold kommt nur noch von eToro „GOLD (Non Expiry)“ über den eigenen TOI-Server (`/api/bars`). Das gilt für Haupt-Chart, Radar, Kurs-Anzeige und Trade-Chart; Binance PAXG wird für Gold nicht mehr abgefragt. XAUT, BTC und ETH bleiben bei Binance.
 * Bots: Gold handelt 24/7, solange eToro frische Kerzen liefert. Die festen Gold-Pausen entfallen.

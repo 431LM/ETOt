@@ -140,14 +140,18 @@ let EURUSD = 1.08, eurAt = 0;
 // eToro-Fehlern gibt es für Gold keine (frischen) Daten → Datenprüfung sperrt Einstiege. `goldSource: "binance"` schaltet zurück.
 let etoroRetryAt = 0; // nach einem Fehler höchstens alle 60 s neu versuchen
 const goldViaEtoro = (market) => market === "GOLD" && CFG.goldSource !== "binance";
+// Übergang (Entscheidung des Nutzers 05.12.): solange keine eToro-Schlüssel auf dem Server sind, Gold über Binance PAXG – ebenfalls 24/7
+// (PAXG wird rund um die Uhr gehandelt), deutlich gekennzeichnet. Mit Schlüsseln wechselt der Worker automatisch auf eToro (Historie neu).
+const goldSrc = () => (ET.enabled() ? "etoro" : "paxg");
+const SRC_LABEL = { etoro: "eToro GOLD (Non Expiry)", paxg: "PAXG/USDT (Binance) – Übergang bis eToro-Schlüssel", binance: "Binance" };
+const srcLabel = (market, src) => (src === "binance" ? D.MARKETS[market].symbol + " (Binance)" : SRC_LABEL[src]);
 async function feed(market, tf) {
   const key = `${market}|${tf}`; let f = feeds.get(key);
-  const srcName = goldViaEtoro(market) ? "etoro" : "binance";
+  const srcName = goldViaEtoro(market) ? goldSrc() : "binance";
   if (f && f.source !== srcName) { f = null; feeds.delete(key); } // Quelle gewechselt → Historie komplett neu (nie mischen)
   if (!f) { f = { source: srcName, bars: null, restMs: 0, error: null }; feeds.set(key, f); }
   try {
     if (srcName === "etoro") {
-      if (!ET.enabled()) { f.error = "eToro-Schlüssel fehlen (ETORO_API_KEY/ETORO_USER_KEY in /etc/toi/env)"; return f; }
       if (f.error && Date.now() < etoroRetryAt) return f;
       if (f.bars && Date.now() - f.restMs < 10000) return f; // eToro höchstens alle 10 s je Zeiteinheit
       const fr = await ET.candles(tf, f.bars ? 5 : 1000);
@@ -198,11 +202,12 @@ async function cycle() {
       const { cfg, s } = b, m = D.MARKETS[cfg.market], tf = cfg.tf, f = feeds.get(`${cfg.market}|${tf}`), now = nowS();
       if (!f || !f.bars) { // ohne Daten kein Handel; Meldung nur bei Änderung oder alle 10 min (kein Journal-Spam)
         const msg = "keine Daten: " + (f && f.error); if (b.noData !== msg || now - (b.noDataT || 0) >= 600) { MM.note(s, now, "DATA CHECK", msg, "bad"); b.noData = msg; b.noDataT = now; b.dirty = true; }
-        b.robot = MM.robotState(s, now); b.data = { status: "NO DATA", reasons: [String(f && f.error)], ageS: null, source: cfg.market === "GOLD" && goldViaEtoro("GOLD") ? "eToro GOLD (Non Expiry)" : m.symbol + " (Binance)" };
+        b.robot = MM.robotState(s, now); b.data = { status: "NO DATA", reasons: [String(f && f.error)], ageS: null, source: srcLabel(cfg.market, f ? f.source : "binance") };
         if (b.dirty) { writeAtomic(b.file, MM.serialize(b.s)); b.dirty = false; } continue;
       }
       b.noData = null;
-      const etoro = f.source === "etoro", gold = !!m.goldHours && !etoro; // eToro: Handelszeiten ergeben sich aus den gelieferten Kerzen (auch Wochenende)
+      // eToro und PAXG-Übergang: 24/7 – Handelszeiten ergeben sich aus den gelieferten Kerzen (auch Wochenende)
+      const etoro = f.source === "etoro" || f.source === "paxg", gold = !!m.goldHours && !etoro;
       const closed = f.bars.filter((x) => x.time + tf <= now && (!gold || TOI.sessionBar(x.time, tf)));
       const fresh = closed.length > 0 && now - (closed[closed.length - 1].time + tf) < 3 * tf;
       const forming = f.bars[f.bars.length - 1], lastC = closed[closed.length - 1];
@@ -226,7 +231,7 @@ async function cycle() {
       if (s.acct.positions.length > hadN) { const np = s.acct.positions[s.acct.positions.length - 1]; log(`${cfg.id}: eröffnet #${np.seq} ${np.dir === 1 ? "Long" : "Short"} @ ${np.entry} (${s.acct.positions.length} offen)`); }
       if (applyReset(b, now)) { b.dirty = true; log(`${cfg.id}: Reset ${cfg.resetRev} ausgeführt`); }
       const esc = escalate(b, now); if (esc) { b.dirty = true; log(`${cfg.id}: Eskalation → ${esc}`); }
-      b.robot = MM.robotState(b.s, now); b.data = { status: ds.status, reasons: ds.reasons, ageS: ds.ageS, source: etoro ? "eToro GOLD (Non Expiry)" : m.symbol + " (Binance)" };
+      b.robot = MM.robotState(b.s, now); b.data = { status: ds.status, reasons: ds.reasons, ageS: ds.ageS, source: srcLabel(cfg.market, f.source) };
       if (b.dirty) { writeAtomic(b.file, MM.serialize(b.s)); b.dirty = false; }
     }
     worker.lastCycle = nowS(); worker.cycleMs = Date.now() - t0; cycles++;
@@ -290,7 +295,7 @@ function botSummary(b) {
   const runs = (s.esc && s.esc.runs) || [], archived = runs.reduce((x, r) => x + r.pnl, 0);
   const last = s.acct.closed[s.acct.closed.length - 1];
   const fx = feeds.get(`${b.cfg.market}|${b.cfg.tf}`), px = fx && fx.bars ? fx.bars[fx.bars.length - 1].close : NaN;
-  return { id: b.cfg.id, name: b.cfg.name, market: b.cfg.market, instrument: goldViaEtoro(b.cfg.market) ? "eToro GOLD (Non Expiry)" : D.MARKETS[b.cfg.market].symbol, tf: b.cfg.tf, strategy: sid, strategyName: (Lab.STRATEGIES[sid] || {}).name, version: (Lab.STRATEGIES[sid] || {}).version, book: s.book,
+  return { id: b.cfg.id, name: b.cfg.name, market: b.cfg.market, instrument: goldViaEtoro(b.cfg.market) ? SRC_LABEL[goldSrc()] : D.MARKETS[b.cfg.market].symbol, tf: b.cfg.tf, strategy: sid, strategyName: (Lab.STRATEGIES[sid] || {}).name, version: (Lab.STRATEGIES[sid] || {}).version, book: s.book,
     run: runs.length + 1, escLevel: s.esc ? s.esc.level : 0, killed: !!(s.esc && s.esc.killed), totalPnl: archived + (s.acct.balance - s.acct.start), runs: runs.map(({ closed, ...r }) => r),
     mode: s.mode, robot: b.robot || "IDLE", riskPct: s.riskPct, evidenceState: st.state || null, evidenceReason: st.stateReason || null, evidence: { e: st.eHist, n: st.nHist, src: st.src },
     balance: s.acct.balance, start: s.acct.start, pnl: p.pnl, pnlPct: p.pnlPct, trades: p.trades, wins: p.wins, losses: p.losses, ddPct: p.ddPct, fees: p.fees, w: p.windows.all,
@@ -317,17 +322,17 @@ const server = http.createServer((req, res) => {
   const origin = req.headers.origin, url = new URL(req.url, "http://x"), p = url.pathname;
   if (req.method === "OPTIONS") return send(res, 204, null, origin);
   if (req.method === "GET" && p === "/api/health") return send(res, 200, { ok: true, version: VERSION, startedAt: worker.startedAt, lastCycle: worker.lastCycle, cycleMs: worker.cycleMs, bots: bots.size }, origin);
-  if (req.method === "GET" && p === "/api/etoro") return send(res, 200, { enabled: ET.enabled(), base: ET.BASE, instrumentId: ET.state.instrumentId, instrument: ET.state.instrument, lastOk: ET.state.lastOk, lastError: ET.state.lastError, lastShape: ET.state.lastShape, calls: ET.state.calls, mode: goldViaEtoro("GOLD") ? "nur eToro" : "Binance", retryAt: etoroRetryAt || null, feeds: [...feeds.entries()].map(([k, f]) => ({ key: k, source: f.source, bars: f.bars ? f.bars.length : 0, last: f.bars && f.bars.length ? f.bars[f.bars.length - 1] : null, error: f.error })) }, origin); // keine Schlüssel
+  if (req.method === "GET" && p === "/api/etoro") return send(res, 200, { enabled: ET.enabled(), base: ET.BASE, instrumentId: ET.state.instrumentId, instrument: ET.state.instrument, lastOk: ET.state.lastOk, lastError: ET.state.lastError, lastShape: ET.state.lastShape, calls: ET.state.calls, mode: !goldViaEtoro("GOLD") ? "Binance" : ET.enabled() ? "eToro" : "PAXG-Übergang (keine eToro-Schlüssel)", retryAt: etoroRetryAt || null, feeds: [...feeds.entries()].map(([k, f]) => ({ key: k, source: f.source, bars: f.bars ? f.bars.length : 0, last: f.bars && f.bars.length ? f.bars[f.bars.length - 1] : null, error: f.error })) }, origin); // keine Schlüssel
   if (req.method === "GET" && p === "/api/bars") { // Kerzen genau aus der Quelle, mit der die Bots rechnen (Website-Charts); Gold = eToro
     const q = new URL(req.url, "http://x").searchParams, market = q.get("market"), tf = +q.get("tf"), n = Math.max(1, Math.min(1000, +q.get("n") || 300));
     const f = feeds.get(`${market}|${tf}`);
-    if (f && f.bars) return send(res, 200, { source: f.source === "etoro" ? "eToro GOLD (Non Expiry)" : "Binance", error: f.error, bars: f.bars.slice(-n) }, origin);
+    if (f && f.bars) return send(res, 200, { source: srcLabel(market, f.source), error: f.error, bars: f.bars.slice(-n) }, origin);
     if (market === "GOLD" && goldViaEtoro("GOLD")) { // Zeiteinheit ohne Bot (z. B. 1h/4h/1D für den Chart): auf Abruf, 15 s zwischengespeichert
-      if (!ET.enabled()) return send(res, 503, { error: "eToro-Schlüssel fehlen (ETORO_API_KEY/ETORO_USER_KEY in /etc/toi/env)" }, origin);
-      if (!ET.INTERVAL[tf]) return send(res, 400, { error: `Zeiteinheit ${tf} s bei eToro nicht verfügbar` }, origin);
-      const c = chartCache.get(tf);
-      const fresh = c && Date.now() - c.at < 15000 ? Promise.resolve(c.bars) : ET.candles(tf, 1000).then((b) => { chartCache.set(tf, { at: Date.now(), bars: b }); return b; });
-      fresh.then((b) => send(res, 200, { source: "eToro GOLD (Non Expiry)", error: null, bars: b.slice(-n) }, origin)).catch((e) => send(res, 502, { error: String(e.message || e) }, origin));
+      if (ET.enabled() && !ET.INTERVAL[tf]) return send(res, 400, { error: `Zeiteinheit ${tf} s bei eToro nicht verfügbar` }, origin);
+      const src = goldSrc(), c = chartCache.get(src + tf);
+      const load = () => (src === "etoro" ? ET.candles(tf, 1000) : D.binance(D.MARKETS.GOLD).history(tf, 1000));
+      const fresh = c && Date.now() - c.at < 15000 ? Promise.resolve(c.bars) : load().then((b) => { chartCache.set(src + tf, { at: Date.now(), bars: b }); return b; });
+      fresh.then((b) => send(res, 200, { source: SRC_LABEL[src], error: null, bars: b.slice(-n) }, origin)).catch((e) => send(res, 502, { error: String(e.message || e) }, origin));
       return;
     }
     return send(res, 404, { error: f && f.error ? f.error : "keine Daten für diesen Markt/Zeitrahmen" }, origin);

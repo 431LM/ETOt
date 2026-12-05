@@ -40,9 +40,13 @@ test("Tagesende mit eToro-Quelle (24/7): gehandelt wird, solange frische Kerzen 
   assert.equal(W.dayEnd("GOLD", at("2026-12-05T14:00:00Z"), false, true), true, "Binance-Quelle (nur auf Wunsch): Wochenende geschlossen wie bisher");
 });
 
-test("Gold nur über eToro: ohne Schlüssel keine Gold-Daten und kein Rückfall auf Binance; BTC unverändert über Binance", async () => {
+test("Gold ohne eToro-Schlüssel: Übergang über PAXG (24/7, gekennzeichnet); mit Schlüsseln eToro", async () => {
   const W = require("../../server/worker.js");
   delete process.env.ETORO_API_KEY; delete process.env.ETORO_USER_KEY; W.feeds.clear();
-  const f = await W.feed("GOLD", 300);
-  assert.equal(f.source, "etoro"); assert.equal(f.bars, null); assert.ok(/Schlüssel fehlen/.test(f.error));
+  const f = await W.feed("GOLD", 300); assert.equal(f.source, "paxg");
+  process.env.ETORO_API_KEY = "x"; process.env.ETORO_USER_KEY = "y";
+  const ET = require("../../server/etoro.js"); ET.state.instrumentId = 18;
+  const orig = global.fetch; global.fetch = async () => ({ ok: true, json: async () => ({ candles: [{ candles: [{ fromDate: new Date(Math.floor(Date.now() / 300000) * 300000).toISOString(), open: 1, high: 2, low: 0.5, close: 1.5 }] }] }) });
+  try { const g = await W.feed("GOLD", 300); assert.equal(g.source, "etoro", "Schlüssel da → automatisch eToro"); assert.equal(g.bars.length, 1, "Historie neu, keine PAXG-Kerzen gemischt"); }
+  finally { global.fetch = orig; delete process.env.ETORO_API_KEY; delete process.env.ETORO_USER_KEY; ET.state.instrumentId = null; W.feeds.clear(); }
 });

@@ -74,7 +74,9 @@ App öffnen → Seitenleiste **Bots** → **Server-Verbindung** → Adresse und 
 
 ## eToro-Kursdaten für Gold (Non Expiry), auch am Wochenende
 
-**Gold läuft ausschließlich über eToros „GOLD (Non Expiry)“** (`"goldSource": "etoro"` in `bots.json`, Vorgabe des Nutzers). Es gibt keinen Rückfall auf Binance. Fehlen die Schlüssel oder antwortet eToro nicht, haben die Gold-Bots keine Daten und eröffnen keine Trades. Die Bot-Karte zeigt dann den Grund an.
+**Übergang (seit 05.12.2026, Entscheidung des Nutzers):** Solange keine eToro-Schlüssel auf dem Server stehen, läuft Gold über Binance PAXG/USDT, ebenfalls rund um die Uhr (24/7) und überall als „PAXG – Übergang“ gekennzeichnet. Sobald die Schlüssel eingetragen sind, wechselt der Worker automatisch auf eToro und lädt die Historie neu; die Quellen werden nie gemischt. Hinweis: PAXG lag am 05.12. rund 0,7 % unter eToros Gold-Kurs.
+
+**Ziel: Gold läuft ausschließlich über eToros „GOLD (Non Expiry)“** (`"goldSource": "etoro"` in `bots.json`, Vorgabe des Nutzers). Es gibt keinen Rückfall auf Binance. Fehlen die Schlüssel oder antwortet eToro nicht, haben die Gold-Bots keine Daten und eröffnen keine Trades. Die Bot-Karte zeigt dann den Grund an.
 
 Mit `"goldSource": "binance"` lässt sich bewusst auf Binance PAXG zurückschalten. BTC bleibt bei Binance.
 

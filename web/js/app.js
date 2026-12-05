@@ -151,15 +151,21 @@
     };
   }
   /** Gold: eToro „GOLD (Non Expiry)“ über den eigenen TOI-Server (/api/bars) – die eToro-Schlüssel liegen nur auf dem Server. */
+  let goldSrcLabel = "Gold-Kurse vom TOI-Server";
   function etoroSource(m) {
     let url = ""; try { url = (JSON.parse(localStorage.getItem("toi.server.v1") || "{}").url || "").replace(/\/+$/, ""); } catch (e) { /* leer */ }
     const get = async (tf, n) => {
       if (!url) throw new Error("Gold kommt nur von eToro über den TOI-Server – bitte unter Bots den Server verbinden");
       const r = await fetch(`${url}/api/bars?market=GOLD&tf=${tf}&n=${n}`, { cache: "no-store" }), j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "Server HTTP " + r.status);
+      if (j.source && j.source !== goldSrcLabel) { // Server meldet die tatsächliche Quelle (eToro oder PAXG-Übergang) → ehrlich beschriften
+        goldSrcLabel = j.source; const paxg = /PAXG/.test(j.source);
+        Object.assign(MARKETS.GOLD, paxg ? { name: "Gold (PAXG · Übergang)", symbol: "PAXG/USDT (Übergang)", instrument: j.source } : { name: "Gold (eToro)", symbol: "GOLD (Non Expiry)", instrument: j.source });
+        try { renderMarkets(); } catch (e) { /* vor dem ersten Rendern */ }
+      }
       return j.bars || [];
     };
-    return { id: "etoro", label: "eToro GOLD (Non Expiry) · über TOI-Server", live: true, pollMs: 10000,
+    return { id: "etoro", get label() { return goldSrcLabel + " · über TOI-Server"; }, live: true, pollMs: 10000,
       async history(tf) { return get(tf, 1000); }, async latest(tf) { return get(tf, 5); }, async ticker() { return null; }, streams() { return []; } };
   }
   if (S.source !== "twelve" && S.source !== "sim") Object.assign(MARKETS.GOLD, { name: "Gold (eToro)", symbol: "GOLD (Non Expiry)", kind: "eToro", instrument: "eToro „GOLD (Non Expiry)“ – Kurse über den TOI-Server (eToro Public API), 24/7 solange eToro handelt", note: "eToro GOLD (Non Expiry)" });
