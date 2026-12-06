@@ -141,12 +141,12 @@ test("Research-Übernahme: beste qualifizierte (freie) Strategie + Feineinstellu
 });
 
 test("Research: keine Doppelbelegung derselben Strategie auf demselben Markt/TF", () => {
-  const W = require("../../server/worker.js"), now = Math.floor(Date.now() / 1000), a = W.bots.get("gold-trend"), b = W.bots.get("gold-vwap");
-  a.s.only = ["toi-core-3r"]; b.s.only = ["vwap-reversion-3r"]; b.s.acct.positions = []; b.s.esc.killed = false;
-  const rank = [{ strategy: "toi-core-3r", qualified: true, params: {} }, { strategy: "vwap-reversion-3r", qualified: false, failed: ["x"], params: {} }];
-  W.setResearch({ at: new Date().toISOString(), bots: { "gold-vwap": { best: rank[0], ranking: rank } } });
+  const W = require("../../server/worker.js"), now = Math.floor(Date.now() / 1000), a = W.bots.get("gold-trend"), b = W.bots.get("gold-rsi");
+  a.s.only = ["toi-core-3r"]; b.s.only = ["rsi2-connors-3r"]; b.s.acct.positions = []; b.s.esc.killed = false;
+  const rank = [{ strategy: "toi-core-3r", qualified: true, params: {} }, { strategy: "rsi2-connors-3r", qualified: false, failed: ["x"], params: {} }];
+  W.setResearch({ at: new Date().toISOString(), bots: { "gold-rsi": { best: rank[0], ranking: rank } } });
   W.applyResearch(now);
-  assert.equal(b.s.only[0], "vwap-reversion-3r", "bleibt, weil toi-core-3r auf GOLD 5m schon vom Trend-Scalper gehandelt wird");
+  assert.equal(b.s.only[0], "rsi2-connors-3r", "bleibt, weil toi-core-3r auf GOLD 5m schon vom Trend-Scalper gehandelt wird");
 });
 
 test("Einsatz-Modus (Gold): Einsatz ≤ 100 €, Hebel 20–100×, Verlust am Stop inkl. Kosten ≤ 90 % des Einsatzes, sonst kein Trade", () => {
@@ -205,4 +205,35 @@ test("Gold Sweep ersetzt: RSI(2) auf 15m statt Turtle Soup auf 5m", () => {
   const W = require("../../server/worker.js"), b = W.bots.get("gold-sweep");
   assert.equal(b.cfg.strategy, "rsi2-connors-3r"); assert.equal(b.cfg.tf, 900); assert.equal(b.s.only[0], "rsi2-connors-3r");
   assert.ok(![...W.bots.values()].some((x) => x.s.only[0] === "turtle-soup-3r"), "Turtle Soup bei keinem Bot mehr aktiv");
+});
+
+test("Kian Golden Ratio: ersetzt den VWAP-Scalper, Strategie fest, keine Kandidaten, Reset", () => {
+  const W = require("../../server/worker.js"), b = W.bots.get("gold-vwap");
+  assert.equal(b.cfg.name, "Kian Golden Ratio"); assert.equal(b.cfg.strategy, "kian-golden-ratio-3r"); assert.ok(b.cfg.lockStrategy);
+  assert.deepEqual(b.cfg.candidates, []); assert.equal(b.cfg.resetRev, "2026-12-06-kian");
+  assert.ok(Lab.STRATEGIES["kian-golden-ratio-3r"] && Lab.STRATEGIES["kian-golden-ratio-3r"].base === "kian-golden-ratio");
+});
+
+test("Kian: Merkmale kausal (Kerze i ändert sich nicht durch spätere Kerzen), Fluss nur mit Taker-Volumen", () => {
+  const K = Lab.STRATEGIES["kian-golden-ratio"], bars = []; let px = 3000, seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 800; i++) { const o = px; px *= 1 + (rnd() - 0.5) * 0.004; const v = 100 + rnd() * 50; bars.push({ time: i * 300, open: o, high: Math.max(o, px) * 1.0005, low: Math.min(o, px) * 0.9995, close: px, volume: v, tbv: v * rnd() }); }
+  const a = K.features(bars.slice(0, 500)), b = K.features(bars);
+  for (const k of ["sig", "kZ", "imbE", "vPct"]) assert.ok(Math.abs(a[k][499] - b[k][499]) < 1e-12, k + " ohne Vorgriff");
+  assert.equal(b.flow, true); const c = K.features(bars.map(({ tbv, ...x }) => x)); assert.equal(c.flow, false);
+  const st = K.prepare(bars.map(({ tbv, ...x }) => x), K.defaults, { cost: { spread: 0.45, slippage: 0.1 } });
+  assert.equal(st.sigs["fluss-trend"].length + st.sigs["absorption"].length, 0, "ohne Taker-Volumen keine Fluss-Hypothesen (nichts geschätzt)");
+});
+
+test("Kian: handelt nur bewiesene Hypothesen – Beweis nur aus Signalen, deren Ausgang vorher feststand", () => {
+  const K = Lab.STRATEGIES["kian-golden-ratio"], p = Object.assign({}, K.defaults), mk = (rs, doneOff) => rs.map((r, k) => ({ i: 300 + k * 10, dir: 1, stop: 99, r, done: 300 + k * 10 + doneOff }));
+  const good = [], bad = []; for (let k = 0; k < 40; k++) { good.push(k % 3 === 2 ? -1 : 1.5); bad.push(k % 2 ? -1 : 0.9); }
+  const st = { p, bars: [], sigs: { "bruch-fortsetzung": mk(good, 5), "bruch-umkehr": [], "kalman-ruhig": [], "fluss-trend": [], "absorption": [] } };
+  const i = 300 + 40 * 10; st.sigs["bruch-fortsetzung"].push({ i, dir: 1, stop: 99, r: NaN, done: Infinity });
+  const ev = K.evidence(st, "bruch-fortsetzung", i); assert.ok(ev.ok && ev.n === 40 && ev.t >= p.tMin, JSON.stringify(ev));
+  const o = K.decide(st, i, null); assert.equal(o.side, "entry"); assert.match(o.tag, /bewiesen/); assert.equal(o.stepR, true);
+  st.sigs["bruch-fortsetzung"] = mk(bad, 5).concat([{ i, dir: 1, stop: 99, r: NaN, done: Infinity }]);
+  const o2 = K.decide(st, i, null); assert.equal(o2.side, "observe"); assert.match(o2.tag, /nicht bewiesen/);
+  st.sigs["bruch-fortsetzung"] = mk(good, 1e6).concat([{ i, dir: 1, stop: 99, r: NaN, done: Infinity }]);
+  assert.equal(K.evidence(st, "bruch-fortsetzung", i).n, 0, "Ausgang noch offen → zählt nicht (kein Vorgriff)");
+  assert.equal(K.decide(st, i, null).side, "observe");
 });

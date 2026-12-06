@@ -350,6 +350,108 @@
   }
   for (const id of ["toi-core", "turtle-donchian", "rsi2-connors", "turtle-soup", "momentum", "vwap-reversion", "martin-triangle"]) STRATEGIES[id + "-3r"] = with3R(STRATEGIES[id]);
 
+  // 9) Kian Golden Ratio (Vorgabe des Nutzers, 2026-12-06): forschungsgesteuerte Meta-Strategie nach dem „Lernmuster“.
+  //    Grundsatz: Eine Hypothese wird erst gehandelt, wenn sie sich auf den VORHERIGEN Kerzen mit Kosten bewiesen hat –
+  //    eine überzeugende Erklärung allein reicht nicht. Ohne Beweis: nur beobachten (side "observe"), kein Trade.
+  //    Merkmale (kausal, nur Daten bis Kerze i):
+  //      · EWMA-Volatilität (λ 0,94, RiskMetrics) je Kerze, Vola-Perzentil über 288 Kerzen
+  //      · Kalman-Filter (lokaler linearer Trend auf log-Preis): Steigung und deren z-Wert
+  //      · CUSUM-Strukturbruch auf vola-standardisierten Renditen (k 0,5, h 5)
+  //      · Orderfluss-Imbalance (2·Taker-Kauf − Volumen)/Volumen – nur wenn die Kerzen Taker-Volumen (tbv) tragen
+  //        (Binance/PAXG ja, eToro nein → diese Hypothesen liefern dann keine Signale)
+  //    Hypothesen (jede einzeln geprüft): Bruch-Fortsetzung, Bruch-Umkehr, Kalman-Trend bei ruhiger Vola,
+  //      Fluss-bestätigter Kalman-Trend, Absorption (hohes Volumen, kleine Spanne, Schluss gegen den Druck).
+  //    Validierung je Kerze i: alle früheren Signale der Hypothese, deren Ausgang VOR i feststand, im Fenster der letzten
+  //      p.win Kerzen, nachgerechnet mit denselben Ausstiegen (3R netto, R-Stufen, Zeit-Stop) und Kosten.
+  //      Freigabe nur bei n ≥ p.minN, Ø R > 0, t ≥ p.tMin (Mehrfachtest: 5 Hypothesen → strengere Schwelle) UND beide Hälften > 0.
+  //    Nicht angebunden (keine zugänglichen Daten ohne neue Quellen/Schlüssel): Optionen/GEX, CFTC-COT, Makro/Realzinsen,
+  //      ETF-Flüsse, Nachrichten. Sie fließen NICHT ein – nichts davon wird geschätzt oder erfunden.
+  function kianFeatures(bars) {
+    const n = bars.length, lam = 0.94, out = { sig: new Array(n).fill(NA), kZ: new Array(n).fill(0), cpUp: new Uint8Array(n), cpDn: new Uint8Array(n), imbE: new Array(n).fill(0), absorb: new Int8Array(n), vPct: new Array(n).fill(0.5), flow: false };
+    const hasFlow = bars.length > 0 && bars.every((b) => Number.isFinite(b.tbv)); out.flow = hasFlow;
+    let v2 = null, x0 = n ? Math.log(bars[0].close) : 0, x1 = 0, P00 = 1e-4, P01 = 0, P11 = 1e-8, sP = 0, sN = 0, s = 0, s2 = 0; const q = 1e-7, rr = 1e-6, hist = [];
+    for (let i = 0; i < n; i++) {
+      const b = bars[i], r = i ? Math.log(b.close / bars[i - 1].close) : 0;
+      v2 = v2 === null ? r * r || 1e-8 : lam * v2 + (1 - lam) * r * r; out.sig[i] = Math.sqrt(v2);
+      const px0 = x0 + x1, p00 = P00 + 2 * P01 + P11 + q, p01 = P01 + P11, p11 = P11 + q * 1e-3, S = p00 + rr * Math.max(1, v2 / 1e-7), K0 = p00 / S, K1 = p01 / S, e = Math.log(b.close) - px0;
+      x0 = px0 + K0 * e; x1 = x1 + K1 * e; P00 = (1 - K0) * p00; P01 = (1 - K0) * p01; P11 = p11 - K1 * p01; out.kZ[i] = x1 / Math.sqrt(Math.max(P11, 1e-14));
+      const z = i ? r / Math.max(out.sig[i - 1], 1e-6) : 0; sP = Math.max(0, sP + z - 0.5); sN = Math.min(0, sN + z + 0.5);
+      if (sP > 5) { out.cpUp[i] = 1; sP = sN = 0; } else if (sN < -5) { out.cpDn[i] = 1; sP = sN = 0; }
+      hist.push(out.sig[i]); if (hist.length > 288) hist.shift(); let le = 0; for (const x of hist) if (x <= out.sig[i]) le++; out.vPct[i] = le / hist.length;
+      if (hasFlow) {
+        const imb = b.volume > 0 ? (2 * b.tbv - b.volume) / b.volume : 0; out.imbE[i] = i ? out.imbE[i - 1] + (2 / 7) * (imb - out.imbE[i - 1]) : imb;
+        if (i >= 48) { const m = s / 48, sd = Math.sqrt(Math.max(s2 / 48 - m * m, 1e-12)), vz = (b.volume - m) / sd, pos = b.high > b.low ? (b.close - b.low) / (b.high - b.low) : 0.5;
+          if (vz > 1.5 && (b.high - b.low) / b.close < 1.5 * out.sig[i]) out.absorb[i] = imb < -0.1 && pos > 0.5 ? 1 : imb > 0.1 && pos < 0.5 ? -1 : 0; }
+        s += b.volume; s2 += b.volume * b.volume; if (i >= 48) { s -= bars[i - 48].volume; s2 -= bars[i - 48].volume ** 2; }
+      }
+    }
+    return out;
+  }
+  const KIAN_H = {
+    "bruch-fortsetzung": { name: "Strukturbruch-Fortsetzung", sig: (F, i) => (F.cpUp[i] ? 1 : F.cpDn[i] ? -1 : 0), stop: "sig" },
+    "bruch-umkehr": { name: "Strukturbruch-Umkehr", sig: (F, i) => (F.cpDn[i] ? 1 : F.cpUp[i] ? -1 : 0), stop: "swing" },
+    "kalman-ruhig": { name: "Kalman-Trend bei ruhiger Vola", sig: (F, i, p) => (F.vPct[i] > 0.5 ? 0 : F.kZ[i] > p.kz && F.kZ[i - 1] <= p.kz ? 1 : F.kZ[i] < -p.kz && F.kZ[i - 1] >= -p.kz ? -1 : 0), stop: "sig" },
+    "fluss-trend": { name: "Fluss-bestätigter Kalman-Trend", flow: true, sig: (F, i, p) => { const up = (k) => F.kZ[k] > p.kz && F.imbE[k] > p.imb, dn = (k) => F.kZ[k] < -p.kz && F.imbE[k] < -p.imb; return up(i) && !up(i - 1) ? 1 : dn(i) && !dn(i - 1) ? -1 : 0; }, stop: "sig" },
+    "absorption": { name: "Absorption (Volumen ohne Bewegung)", flow: true, sig: (F, i) => F.absorb[i], stop: "swing" },
+  };
+  STRATEGIES["kian-golden-ratio"] = {
+    id: "kian-golden-ratio", version: "1.0", name: "Kian Golden Ratio (forschungsgesteuert, nur bewiesene Hypothesen)",
+    defaults: { win: 2000, minN: 30, tMin: 2.3, hold: 24, stopS: 3, kz: 2, imb: 0.05, warm: 300 }, grid: {},
+    hypotheses: KIAN_H, features: kianFeatures,
+    prepare(bars, p, ctx) {
+      const F = kianFeatures(bars), n = bars.length, k = (ctx && ctx.cost) || {}, cpu = (k.spread || 0) + 2 * (k.slippage || 0);
+      const side = (px) => (k.spread || 0) / 2 + (k.slippage || 0) + ((k.commissionPct || 0) + (k.slipPct || 0)) / 100 * px;
+      const sigs = {}; // je Hypothese: [{ i, dir, stop, r, done }] – r/done = nachgerechneter Ausgang (nur für spätere Kerzen sichtbar)
+      for (const [h, H] of Object.entries(KIAN_H)) {
+        sigs[h] = []; if (H.flow && !F.flow) continue;
+        for (let i = Math.max(p.warm, 2); i < n; i++) {
+          const d = H.sig(F, i, p); if (!d || !Number.isFinite(F.sig[i])) continue;
+          const b = bars[i]; let stop;
+          if (H.stop === "swing") { let x = d === 1 ? b.low : b.high; for (let j = i - 3; j < i; j++) x = d === 1 ? Math.min(x, bars[j].low) : Math.max(x, bars[j].high); stop = x - d * 0.5 * F.sig[i] * b.close; }
+          else stop = b.close - d * p.stopS * F.sig[i] * b.close;
+          const o = { i, dir: d, stop, r: NaN, done: Infinity };
+          if (i + 1 < n) { // Ausgang wie im Bot: Einstieg zur Eröffnung i+1, Stop zuerst, Ziel 3R netto, R-Stufen ab 1R, Zeit-Stop
+            const e = bars[i + 1].open, risk = Math.abs(e - stop);
+            if (risk > 0 && (d === 1 ? stop < e : stop > e)) {
+              const dist0 = Math.abs(b.close - stop), tgt = e + d * ((3 * (dist0 + cpu) + cpu) / dist0) * risk; let sl = stop;
+              for (let j = i + 1; j < n; j++) {
+                const c = bars[j]; let px = null, stopX = false;
+                if (d === 1 ? c.open <= sl : c.open >= sl) { px = c.open; stopX = true; } else if (d === 1 ? c.low <= sl : c.high >= sl) { px = sl; stopX = true; }
+                else if (d === 1 ? c.high >= tgt : c.low <= tgt) px = tgt; else if (j - i >= p.hold) px = c.close;
+                if (px !== null) { o.r = (d * (px - e) - side(e) - side(px) - (stopX ? (k.slippage || 0) : 0)) / risk; o.done = j; break; }
+                const kk = Math.floor((d === 1 ? c.high - e : e - c.low) / risk + 1e-9); if (kk >= 1) { const ns = e + d * kk * risk; if (d === 1 ? ns > sl : ns < sl) sl = ns; }
+              }
+            }
+          }
+          sigs[h].push(o);
+        }
+      }
+      return { bars, F, p, sigs };
+    },
+    /** Beweislage der Hypothese h zur Kerze i – nur Signale, deren Ausgang vor i feststand. */
+    evidence(st, h, i) {
+      const p = st.p, rs = st.sigs[h].filter((o) => o.done < i && o.i >= i - p.win && Number.isFinite(o.r)).map((o) => o.r), n = rs.length;
+      if (n < 2) return { n, mean: NaN, t: NaN, h1: NaN, h2: NaN, ok: false };
+      const mean = rs.reduce((a, b) => a + b, 0) / n, sd = Math.sqrt(rs.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)), t = sd > 0 ? mean / (sd / Math.sqrt(n)) : 0;
+      const half = Math.floor(n / 2), h1 = rs.slice(0, half).reduce((a, b) => a + b, 0), h2 = rs.slice(half).reduce((a, b) => a + b, 0);
+      return { n, mean, t, h1, h2, ok: n >= p.minN && mean > 0 && t >= p.tMin && h1 > 0 && h2 > 0 };
+    },
+    decide(st, i, pos) {
+      if (pos || i < st.p.warm) return null;
+      const fired = []; for (const h of Object.keys(st.sigs)) { const o = st.sigs[h].find((x) => x.i === i); if (o) fired.push([h, o]); }
+      if (!fired.length) return null;
+      let obs = null;
+      for (const [h, o] of fired) {
+        const ev = STRATEGIES["kian-golden-ratio"].evidence(st, h, i), f = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d) : "–"), info = `n ${ev.n}, Ø ${f(ev.mean)} R, t ${f(ev.t, 1)}, Hälften ${f(ev.h1, 1)}/${f(ev.h2, 1)} R`;
+        if (ev.ok) return { side: "entry", dir: o.dir, stop: o.stop, targets: [], maxBars: st.p.hold, stepR: true, tag: `Kian · ${KIAN_H[h].name} (bewiesen: ${info})` };
+        obs = obs || { side: "observe", dir: o.dir, tag: `Kian · ${KIAN_H[h].name}: nicht bewiesen (${info}; nötig n ≥ ${st.p.minN}, t ≥ ${st.p.tMin}, beide Hälften > 0) – kein Trade` };
+      }
+      return obs;
+    },
+  };
+
+  STRATEGIES["kian-golden-ratio-3r"] = with3R(STRATEGIES["kian-golden-ratio"]);
+
   // ───────────── Backtester ─────────────
   /**
    * @param cost { spread, slippage, commissionPct } in Preiseinheiten je Einheit; Kosten werden in R umgerechnet

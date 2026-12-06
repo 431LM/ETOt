@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.15.0 – 2026-12-06 (Kian Golden Ratio)
+* Der Gold VWAP Scalper ist jetzt **Kian Golden Ratio**, eine forschungsgesteuerte Strategie (`kian-golden-ratio-3r`).
+  * Sie prüft 5 Hypothesen: Strukturbruch, Kalman-Trend, Orderfluss, Absorption.
+  * Sie handelt nur die, die sich auf den vorherigen Kerzen mit Kosten bewiesen haben (n ≥ 30, t ≥ 2,3, beide Hälften im Plus). Sonst beobachtet sie nur.
+  * Reset `2026-12-06-kian`; der alte Lauf ist archiviert.
+* Messung auf 10 Wochen PAXG 5m: keine Hypothese bewiesen, 0 Trades. Details in docs/BOTS.md.
+* Binance-Kerzen tragen jetzt das Taker-Kaufvolumen (`tbv`).
 ## 4.14.2 – 2026-12-06 (Vergleichs-Chart Spot-Gold)
 * Neuer Knopf „⇄ Spot-Gold“ im Chart (nur im Bereich Gold): Er öffnet den offiziellen TradingView-Chart von XAU/USD (OANDA) zum Vergleich. Der Chart dient nur zur Anzeige, die Bots lesen ihn nicht. Spot-Gold ist nicht identisch mit eToro „GOLD (Non Expiry)“ und steht am Wochenende still.
 ## 4.14.1 – 2026-12-05 (Übergang: PAXG 24/7 bis zum eToro-Schlüssel)

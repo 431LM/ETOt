@@ -1,5 +1,57 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## Stand 4.15 (2026-12-06) – Kian Golden Ratio (ersetzt den Gold VWAP Scalper)
+
+**Warum dieser Bot.** Der Gold VWAP Scalper (`gold-vwap`) war über alle Läufe der schwächste Gold-Bot mit eigener Strategie (−130 €). Er wird per `resetRev 2026-12-06-kian` zurückgesetzt. Der alte Lauf wird archiviert, nicht gelöscht.
+
+**Grundsatz (aus dem Lernmuster).** Eine Hypothese wird erst gehandelt, wenn sie sich auf den vorherigen Kerzen mit Kosten bewiesen hat. Eine gute Erklärung reicht nicht. Ohne Beweis beobachtet der Bot nur („nicht bewiesen … – kein Trade“ im Protokoll).
+
+**Merkmale.** Alle kausal, also nur aus Daten bis zur aktuellen Kerze:
+- EWMA-Volatilität (λ 0,94) und ihr Perzentil über einen Tag
+- Kalman-Filter (lokaler linearer Trend) mit dem z-Wert der Steigung
+- CUSUM-Strukturbruch auf vola-standardisierten Renditen
+- Orderfluss-Imbalance aus dem Taker-Kaufvolumen, nur wenn die Quelle es liefert (Binance PAXG ja, eToro nein)
+
+**Hypothesen**, jede einzeln geprüft:
+1. Strukturbruch-Fortsetzung
+2. Strukturbruch-Umkehr
+3. Kalman-Trend bei ruhiger Vola
+4. Fluss-bestätigter Kalman-Trend
+5. Absorption
+
+**Beweis-Schwelle je Kerze.** Gezählt werden alle früheren Signale der Hypothese der letzten 2.000 Kerzen, deren Ausgang schon feststand. Nachgerechnet wird mit denselben Ausstiegen wie live: 3R netto, R-Stufen, Zeit-Stop nach 24 Kerzen, Spread und Slippage. Freigabe nur, wenn alle Bedingungen erfüllt sind:
+- n ≥ 30
+- Ø R > 0
+- t ≥ 2,3 (strenger wegen 5 Hypothesen)
+- beide Hälften der Stichprobe im Plus
+
+Die Strategie ist fest (`lockStrategy`, keine Kandidaten).
+
+**Messung, keine Prognose.** PAXG/USDT 5m, 28.09.–06.12.2026, 20.000 Kerzen, Spread 0,45 + Slippage 0,10:
+
+| Hypothese | Signale | letztes Fenster: n / Ø R / t | freigegeben |
+|---|---|---|---|
+| Strukturbruch-Fortsetzung | 172 | 14 / −0,07 / −0,27 | nie |
+| Strukturbruch-Umkehr | 172 | 14 / −0,63 / −1,53 | nie |
+| Kalman-Trend ruhig | 15 | 1 / – / – | nie |
+| Fluss-Trend | 209 | 42 / +0,03 / +0,21 | nie |
+| Absorption | 181 | 10 / +0,24 / +0,59 | nie |
+
+**Ergebnis: 0 Trades in 10 Wochen.** Auf diesen Daten hat keine Hypothese einen belastbaren Vorteil gezeigt. Auch die Vorstudie fand nichts Stabiles:
+- Der IC der Orderfluss-Imbalance war in Hälfte 1 schwach positiv und in Hälfte 2 bei null.
+- Das Vorzeichen der Kalman-Steigung wechselte zwischen den Hälften.
+
+Der Bot handelt also erst, wenn sich das ändert. Das ist beabsichtigt. Auf einem Zufallspfad darf ebenfalls kein Beweis entstehen; ein Test prüft das.
+
+**Nicht angebunden.** Dafür gibt es ohne neue Quellen oder Schlüssel keine zugänglichen Daten:
+- Optionen/GEX
+- CFTC-COT
+- Makro/Realzinsen
+- ETF-Flüsse
+- Nachrichten
+
+Nichts davon wird geschätzt. Mit eToro-Kerzen (ohne Taker-Volumen) entfallen außerdem die beiden Fluss-Hypothesen.
+
 ## Stand 4.12 (2026-12-03) – R-Stufen-Regel, Gold Sweep ersetzt, GO-Knopf entfernt
 
 **R-Stufen-Regel (Vorgabe des Nutzers, gilt für alle Bots; `stepR` in `bots.json`).**

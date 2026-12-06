@@ -122,6 +122,7 @@
     "momentum": "Momentum: Schluss auf dem 20er-Hoch/-Tief, Kursänderung und EMA50 zeigen in dieselbe Richtung.",
     "vwap-reversion": "Überdehnung: Kurs weit vom Tages-VWAP entfernt und RSI extrem – Rückkehr zum VWAP erwartet.",
     "orb-session": "Eröffnungs-Ausbruch: Kurs verlässt die Spanne der ersten Handelsminuten (London/New York).",
+    "kian-golden-ratio": "Kian Golden Ratio: prüft laufend 5 Hypothesen (Strukturbruch, Kalman-Trend, Orderfluss, Absorption) und handelt nur die, die sich auf den vorherigen Kerzen mit Kosten bewiesen haben. Ohne Beweis: nur beobachten.",
     "martin-triangle": "Martin-Strategie: Der Markt läuft auf 15m/10m/5m in eine Richtung, auf 1m hat sich ein Dreieck gebildet, der Kurs bricht in Marktrichtung aus (weiße Linien).",
   };
   function whyText(id, pattern) { const base = String(id || "").replace(/-3r$/, ""); return WHY[base] || (pattern ? `Formation „${pattern}“ ist bestätigt ausgebrochen.` : ""); }

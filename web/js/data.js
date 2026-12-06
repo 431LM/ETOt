@@ -50,7 +50,7 @@
     throw err;
   }
 
-  const parseKlines = (d) => d.map((k) => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5] }));
+  const parseKlines = (d) => d.map((k) => ({ time: Math.floor(k[0] / 1000), open: +k[1], high: +k[2], low: +k[3], close: +k[4], volume: +k[5], tbv: +k[9] }));
 
   // ───────────── Validierung ─────────────
   /**

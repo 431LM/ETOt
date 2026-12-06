@@ -78,18 +78,13 @@
     },
     {
       "id": "gold-vwap",
-      "name": "Gold VWAP Scalper",
+      "name": "Kian Golden Ratio",
       "market": "GOLD",
-      "strategy": "vwap-reversion-3r",
+      "strategy": "kian-golden-ratio-3r",
       "tf": 300,
       "mode": "always",
-      "candidates": [
-        "toi-core-3r",
-        "rsi2-connors-3r",
-        "turtle-donchian-3r",
-        "momentum-3r",
-        "turtle-soup-3r"
-      ],
+      "candidates": [],
+      "lockStrategy": true,
       "stakeEur": 100,
       "levMin": 20,
       "levMax": 100,
@@ -99,8 +94,9 @@
       "cooldownMin": 5,
       "maxConsecLosses": 8,
       "failDdEur": 2000,
-      "resetRev": "2026-12-03-a",
-      "resetReason": "Auswertung 03.12.: beide Trades waren Shorts gegen den steigenden Markt (vor Einführung der Short-Regel), je nach 0–1 Kerzen ausgestoppt (−67 €). Die Short-Regel sperrt solche Einstiege seitdem (11 gesperrte Short-Signale)."
+      "resetRev": "2026-12-06-kian",
+      "resetReason": "Umbau auf Kian Golden Ratio (schwächster Bot: VWAP-Scalper −130 € über alle Läufe). Neue Strategie handelt nur Hypothesen, die sich vorher mit Kosten bewiesen haben.",
+      "_replaced": "bis 06.12.2026: Gold VWAP Scalper (vwap-reversion-3r)"
     },
     {
       "id": "gold-rsi",
