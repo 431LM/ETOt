@@ -1,5 +1,7 @@
 # Changelog
 
+## 4.14.2 – 2026-12-06 (Vergleichs-Chart Spot-Gold)
+* Neuer Knopf „⇄ Spot-Gold“ im Chart (nur im Bereich Gold): Er öffnet den offiziellen TradingView-Chart von XAU/USD (OANDA) zum Vergleich. Der Chart dient nur zur Anzeige, die Bots lesen ihn nicht. Spot-Gold ist nicht identisch mit eToro „GOLD (Non Expiry)“ und steht am Wochenende still.
 ## 4.14.1 – 2026-12-05 (Übergang: PAXG 24/7 bis zum eToro-Schlüssel)
 * Ohne eToro-Schlüssel handeln die Gold-Bots übergangsweise mit Binance PAXG, rund um die Uhr und ohne Gold-Pausen. Bots, Karten und Website kennzeichnen das als „PAXG – Übergang“.
 * Mit eingetragenem Schlüssel wechseln Bots und Website automatisch auf eToro „GOLD (Non Expiry)“. Die Historie wird neu geladen, die Quellen werden nicht gemischt.

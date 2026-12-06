@@ -360,6 +360,9 @@
     #mbar { gap: 8px 14px; padding: 8px 12px; } .stats { gap: 12px; } #qPx { font-size: 21px; } .mright .lbl { display: none; }
     table.radar .opt { display: none; } .scroll { padding: 12px; }
   }
+  #tvBox { position: fixed; inset: 64px 16px 16px; z-index: 60; background: var(--bg, #0B0C10); border: 1px solid var(--line2, #2A2E37); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+  #tvBox[hidden] { display: none; } #tvBox .tvHead { display: flex; justify-content: space-between; align-items: center; gap: 8px; } #tvWidget { flex: 1; min-height: 300px; }
+  #tvWidget > div, #tvWidget iframe { height: 100% !important; width: 100% !important; }
 </style>
 </head>
 <body>
@@ -450,6 +453,12 @@
       <div class="layersWrap"><button class="ibtn" id="btnLayers" type="button" aria-expanded="false">◧ Ebenen ▾</button><div class="chips layersPop" id="indChips"></div></div>
       <label class="hint">Unten <select id="subSel"><option value="rsi">RSI</option><option value="macd">MACD</option><option value="atr">ATR</option><option value="off">aus</option></select></label>
       <button class="ibtn" id="btnPanel" type="button" title="Analyse-Panel ein/aus">◫ Panel</button>
+      <button class="ibtn" id="btnTv" type="button" title="Vergleichs-Chart Spot-Gold (TradingView) – nur Anzeige">⇄ Spot-Gold</button>
+    </div>
+    <div id="tvBox" hidden>
+      <div class="tvHead"><b>Vergleich: Spot-Gold XAU/USD (OANDA) · TradingView</b><button class="btn" id="tvClose" type="button">Schließen</button></div>
+      <div class="hint">Nur zum Anschauen – die Bots lesen diesen Chart nicht. Spot-Gold ist nicht identisch mit eToro „GOLD (Non Expiry)“ und steht am Wochenende still.</div>
+      <div class="tradingview-widget-container" id="tvWidget"></div>
     </div>
     <div id="cbody">
       <div id="charts">

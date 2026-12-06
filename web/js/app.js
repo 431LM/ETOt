@@ -1358,6 +1358,7 @@
   $("navScrim").addEventListener("click", () => navOpen(false));
   document.querySelector('#nav [data-mmopen]').addEventListener("click", () => { navOpen(false); if (MMUI) MMUI.open(); });
   function renderMarkets() {
+    if ($("btnTv")) $("btnTv").hidden = S.area !== "GOLD";
     $("mkts").innerHTML = Object.values(MARKETS).filter((m) => (S.watch.includes(m.id) || m.id === S.market) && areaOf(m.id) === S.area).map((m) => `<button class="mkt" data-m="${m.id}" aria-pressed="${m.id === S.market}" title="${esc(m.note)}">${esc(m.name)}</button>`).join("");
   }
   $("mkts").addEventListener("click", (e) => {
@@ -1375,6 +1376,17 @@
   });
   $("subSel").value = S.sub;
   $("subSel").addEventListener("change", (e) => { S.sub = e.target.value; save(); if (lastRun) { const f = formingBar(); renderSub(lastRun.rows, f); } });
+  // Vergleichs-Chart Spot-Gold: offizielles TradingView-Widget (Einbettung mit Quellenhinweis), nur Anzeige – keine Datenquelle der Bots
+  const TV_IV = { 60: "1", 300: "5", 900: "15", 1800: "30", 3600: "60", 14400: "240", 86400: "D", 604800: "W" };
+  function openTv() {
+    const box = $("tvBox"), host = $("tvWidget"); box.hidden = false; host.innerHTML = '<div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div>';
+    const sc = document.createElement("script"); sc.type = "text/javascript"; sc.async = true;
+    sc.src = "https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js";
+    sc.text = JSON.stringify({ autosize: true, symbol: "OANDA:XAUUSD", interval: TV_IV[S.tf] || "5", timezone: "Europe/Berlin", theme: "dark", style: "1", locale: "de_DE", allow_symbol_change: false, hide_side_toolbar: true, support_host: "https://www.tradingview.com" });
+    host.appendChild(sc);
+  }
+  $("btnTv").addEventListener("click", openTv);
+  $("tvClose").addEventListener("click", () => { $("tvBox").hidden = true; $("tvWidget").innerHTML = ""; });
   $("btnPanel").addEventListener("click", () => { S.panel = !S.panel; save(); $("cbody").classList.toggle("collapsed", !S.panel); });
   $("cbody").classList.toggle("collapsed", !S.panel);
   const updNotify = () => { $("btnNotify").textContent = S.notify ? "🔔" : "🔕"; };
