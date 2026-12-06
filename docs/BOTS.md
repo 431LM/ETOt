@@ -43,6 +43,21 @@ Die Strategie ist fest (`lockStrategy`, keine Kandidaten).
 
 Der Bot handelt also erst, wenn sich das ändert. Das ist beabsichtigt. Auf einem Zufallspfad darf ebenfalls kein Beweis entstehen; ein Test prüft das.
 
+**Weitere Zeiteinheiten (Messung 06.12., gleiche Regeln und Kosten).** Ø R über alle nachgerechneten Signale, Kian-Trades nach Beweis-Schwelle:
+
+| TF | Daten | Kian-Trades | Auffällig |
+|---|---|---|---|
+| 1m | 60.000 Kerzen, 26.10.–06.12. | 0 | Alle Hypothesen negativ, die Kosten dominieren (Umkehr Ø −1,58 R, Absorption −0,46 R, Fortsetzung −0,34 R) |
+| 5m | 20.000 Kerzen, 28.09.–06.12. | 0 | siehe oben |
+| 15m | 20.000 Kerzen, 12.05.–06.12. | 16, Σ −3,6 R, 7 Gewinner | siehe unten |
+
+Zum 15m-Lauf:
+- Der Fluss-Trend war im Juni kurz „bewiesen“ (n 75–89, t 2,3–3,0), danach brach der Vorteil weg. Über alle 498 Signale: Ø +0,03 R, Hälften +36 / −22 R.
+- Das Beispiel zeigt: Auch eine bestandene Schwelle garantiert nichts.
+- Die Strukturbruch-Umkehr ist auf 15m schwach positiv (Ø +0,12 R, t 0,9), aber nicht signifikant.
+
+Der Live-Bot bleibt auf 5m.
+
 **Nicht angebunden.** Dafür gibt es ohne neue Quellen oder Schlüssel keine zugänglichen Daten:
 - Optionen/GEX
 - CFTC-COT
