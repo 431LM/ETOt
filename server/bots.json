@@ -6,17 +6,14 @@
   "bots": [
     {
       "id": "gold-trend",
-      "name": "Gold Trend Scalper",
+      "name": "Gold Momentum Swing 4h",
       "market": "GOLD",
-      "strategy": "toi-core-3r",
-      "tf": 300,
+      "strategy": "momentum-3r",
+      "tf": 14400,
       "mode": "always",
       "candidates": [
-        "rsi2-connors-3r",
-        "turtle-donchian-3r",
-        "vwap-reversion-3r",
-        "momentum-3r",
-        "turtle-soup-3r"
+        "toi-core-3r",
+        "rsi2-connors-3r"
       ],
       "stakeEur": 100,
       "levMin": 20,
@@ -26,18 +23,19 @@
       "maxTradesPerDay": 100,
       "cooldownMin": 5,
       "maxConsecLosses": 8,
-      "failDdEur": 2000
+      "failDdEur": 2000,
+      "resetRev": "2026-12-09-a",
+      "resetReason": "Auswertung 09.12.: TOI-Core 5m live 20 Trades −12,4 R (−432 €), 14 volle Stops; Backtest live-gleich (24/7, R-Stufen) auf 5m negativ. Neu: Momentum auf 4h (Research live-gleich, 4 Jahre PAXG: WF 280 Trades +0,12 R, ×2 Kosten +0,16 R).",
+      "_replaced": "bis 09.12.2026: Gold Trend Scalper (toi-core-3r, 5m)"
     },
     {
       "id": "gold-sweep",
-      "name": "Gold RSI Daytrader 15m",
+      "name": "Gold RSI Swing 1h",
       "market": "GOLD",
       "strategy": "rsi2-connors-3r",
-      "tf": 900,
+      "tf": 3600,
       "mode": "always",
       "candidates": [
-        "vwap-reversion-3r",
-        "toi-core-3r",
         "turtle-donchian-3r",
         "momentum-3r"
       ],
@@ -50,7 +48,9 @@
       "cooldownMin": 5,
       "maxConsecLosses": 8,
       "failDdEur": 2000,
-      "_replaced": "03.12.2026: Turtle Soup (5m) ersetzt – Backtest −0,45 R/Trade mit R-Stufen-Regel; RSI(2) 15m +0,008 R, beide Datenhälften positiv (docs/BOTS.md 4.12)"
+      "resetRev": "2026-12-09-a",
+      "resetReason": "Auswertung 09.12.: lief per Research auf TOI-Core 15m, live 10 Trades −4,2 R (−358 €), zuletzt 6 volle Stops in Folge; auf 15m qualifiziert sich derzeit keine Strategie. Neu: RSI(2)-Connors auf 1h (einzige qualifizierte Strategie).",
+      "_replaced": "09.12.2026: 15m → 1h. Davor 03.12.2026: Turtle Soup (5m) ersetzt – Backtest −0,45 R/Trade mit R-Stufen-Regel; RSI(2) 15m +0,008 R, beide Datenhälften positiv (docs/BOTS.md 4.12)"
     },
     {
       "id": "gold-momentum",

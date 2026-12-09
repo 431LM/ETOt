@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.16.0 – 2026-12-09 (Auswertung: zwei Bots neu, Research wie live)
+* Gold Trend Scalper (TOI-Core 5m, −432 €) → **Gold Momentum Swing 4h**. Gold RSI Daytrader 15m (−358 €) → **Gold RSI Swing 1h** (RSI(2)-Connors). Beide zurückgesetzt, alte Läufe archiviert.
+* Research testet Gold jetzt so, wie die Bots handeln: rund um die Uhr (ohne Sitzungsfilter) und mit R-Stufen. Vorher galt TOI-Core 5m fälschlich als qualifiziert.
+* Ein Reset startet immer mit der konfigurierten Strategie.
+* Details und Messwerte: docs/BOTS.md 4.16.
 ## 4.15.0 – 2026-12-06 (Kian Golden Ratio)
 * Der Gold VWAP Scalper ist jetzt **Kian Golden Ratio**, eine forschungsgesteuerte Strategie (`kian-golden-ratio-3r`).
   * Sie prüft 5 Hypothesen: Strukturbruch, Kalman-Trend, Orderfluss, Absorption.

@@ -21,6 +21,11 @@ const TOI = require(path.join(ROOT, "web/toi-engine.js"));
 const D = require(path.join(ROOT, "web/js/data.js"));
 const Lab = require(path.join(ROOT, "web/js/lab.js"));
 
+/** Wie live: mit R-Stufen-Regel (bots.json stepR), sonst misst das Research eine andere Strategie als die, die handelt. */
+function live(S, stepR) {
+  if (!stepR) return S;
+  return Object.assign({}, S, { decide(w, i, pos) { const o = S.decide(w, i, pos); return o && o.side === "entry" ? Object.assign({}, o, { stepR: true }) : o; } });
+}
 function score(v) {
   const wf = v.walkForward.metrics, n = wf.trades, sd = Number.isFinite(wf.sdR) && n > 1 ? wf.sdR : 1.2;
   return n ? wf.expR - sd / Math.sqrt(n) : -Infinity;
@@ -36,12 +41,13 @@ function qualified(v) {
 
 async function main() {
   const cfg = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), out = { at: new Date().toISOString(), bots: {}, datasets: {} };
-  const cache = new Map(), now = Math.floor(Date.now() / 1000);
+  const cache = new Map(), allDayOf = {}, now = Math.floor(Date.now() / 1000);
   for (const b of cfg.bots.filter((x) => x.role !== "research")) {
-    const m = D.MARKETS[b.market], tf = b.tf, key = `${b.market}|${tf}`;
+    const m = D.MARKETS[b.market], tf = b.tf, key = `${b.market}|${tf}`, allDay = b.market === "GOLD" && !!cfg.goldSource;
     if (!cache.has(key)) {
       const raw = await D.binance(m).history(tf, tf <= 300 ? 12000 : 9000);
-      const bars = raw.filter((x) => x.time + tf <= now && (!m.goldHours || TOI.sessionBar(x.time, tf)));
+      // Gold mit goldSource (eToro bzw. PAXG-Übergang) handelt live rund um die Uhr → auch hier ohne Sitzungsfilter testen
+      const bars = raw.filter((x) => x.time + tf <= now && (allDay || !m.goldHours || TOI.sessionBar(x.time, tf)));
       cache.set(key, bars); out.datasets[key] = { bars: bars.length, from: bars[0].time, to: bars[bars.length - 1].time, source: `Binance ${m.symbol}` };
     }
     const bars = cache.get(key), cost = (cfg.markets[b.market] || {}).cost;
@@ -49,7 +55,7 @@ async function main() {
     const rows = [];
     for (const id of ids) {
       try {
-        const v = Lab.validate(Lab.STRATEGIES[id], bars, { tf, market: b.market, goldHours: !!m.goldHours }, cost);
+        const v = Lab.validate(live(Lab.STRATEGIES[id], cfg.stepR && b.stepR !== false), bars, { tf, market: b.market, goldHours: !!m.goldHours && !allDay }, cost);
         const q = qualified(v), folds = v.walkForward.folds, last = folds[folds.length - 1];
         rows.push({ strategy: id, version: v.version, score: score(v), qualified: q.ok, failed: q.failed, params: last && last.params ? last.params : {},
           wfTrades: v.walkForward.metrics.trades, wfExpR: v.walkForward.metrics.expR, wfFolds: v.walkForward.positiveFolds, oosTrades: v.oos.trades, oosExpR: v.oos.expR,

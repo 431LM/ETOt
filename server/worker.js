@@ -93,6 +93,8 @@ function applyReset(b, now) {
   const start = CFG.startBalance || 1000, why = b.cfg.resetReason || "manueller Reset";
   if (s.acct.closed.length) archiveRun(s, `Reset ${rev}: ${why}`, now);
   freshAccount(s, start); s.esc.level = 0; s.esc.resetRev = rev; delete s.esc.resetWait;
+  if (s.only[0] !== b.cfg.strategy) MM.note(s, now, "CONTROL", `Reset: Strategie ${s.only[0]} → ${b.cfg.strategy} (Konfiguration)`, "warn");
+  delete s.esc.strategy; s.only = [b.cfg.strategy]; if (!s.esc.tried.includes(b.cfg.strategy)) s.esc.tried.push(b.cfg.strategy); // Reset = Neustart mit der konfigurierten Strategie
   s.learn.adaptations.push({ t: now, kind: "RESET", strategy: s.only[0], reason: why });
   MM.note(s, now, "CONTROL", `RESET ${rev}: ${why} → Lauf archiviert, neues Konto ${start.toLocaleString("de-DE")} € (Lernfilter bleiben)`, "warn");
   return true;

@@ -81,7 +81,7 @@ test("Server-API: Gesundheit/Übersicht ohne Token, Steuerung nur mit Token, COR
     const h = await req("GET", "/api/health"); assert.equal(h.code, 200); assert.equal(h.body.bots, 10);
     const o = await req("GET", "/api/overview", null, { Origin: "https://431lm.github.io" });
     assert.equal(o.headers["access-control-allow-origin"], "https://431lm.github.io");
-    assert.equal(o.body.bots.length, 10); assert.ok(o.body.bots.every((b) => b.balance === 100000 && b.start === 100000 && b.book === "ALWAYS" && b.tf <= 900), "10 Scalper/Daytrader mit 100.000 €");
+    assert.equal(o.body.bots.length, 10); assert.ok(o.body.bots.every((b) => b.balance === 100000 && b.start === 100000 && b.book === "ALWAYS" && b.tf <= 14400), "10 Bots (Scalper/Daytrader/Swing bis 4h) mit 100.000 €");
     assert.ok(o.body.bots.every((b) => /^(GOLD|BTC)$/.test(b.market)) && o.body.markets.BTC.maxLeverage === 2 && o.body.markets.GOLD.maxLeverage === 100);
     const tr = await req("GET", "/api/trades?limit=50"); assert.equal(tr.code, 200);
     assert.equal(tr.body.bots.length, 10); assert.ok(Array.isArray(tr.body.trades) && tr.body.bots.every((b) => Number.isFinite(b.run)), "Trade-Historie mit Lauf-Nummer je Bot");
@@ -105,7 +105,7 @@ test("Server-API: Gesundheit/Übersicht ohne Token, Steuerung nur mit Token, COR
 });
 
 test("Eskalation: 1. Scheitern → Lernen + Neustart, 2. Scheitern → Kill-Switch + neue Strategie, ohne Kandidaten → Bot gestoppt; Historie und Gesamt-G/V bleiben", () => {
-  const W = require("../../server/worker.js"), b = W.bots.get("gold-trend"), s = b.s, now = Math.floor(Date.now() / 1000);
+  const W = require("../../server/worker.js"), b = W.bots.get("gold-momentum"), s = b.s, now = Math.floor(Date.now() / 1000);
   assert.equal(s.book, "ALWAYS", "Scalping-Bot im Dauerbetrieb");
   assert.equal(W.bots.get("gold-breakout").s.book, "ALWAYS", "alle Bots im Dauerbetrieb");
   assert.equal(W.escalate(b, now), null, "ohne Scheitern keine Eskalation");
@@ -113,10 +113,10 @@ test("Eskalation: 1. Scheitern → Lernen + Neustart, 2. Scheitern → Kill-Swit
   s.acct.closed = [{ fillTime: now - 100, r: -1, pnlEur: -15000 }];
   assert.equal(W.escalate(b, now), "restart");
   assert.equal(s.acct.balance, 100000); assert.equal(s.esc.level, 1); assert.equal(s.esc.runs.length, 1); assert.equal(s.esc.runs[0].pnl, -15000);
-  assert.equal(s.only[0], "toi-core-3r", "Neustart mit derselben Strategie");
+  assert.equal(s.only[0], "momentum-3r", "Neustart mit derselben Strategie");
   s.acct.balance = 88000; assert.equal(W.escalate(b, now), "switch");
-  assert.equal(s.only[0], "rsi2-connors-3r"); assert.equal(s.esc.level, 0); assert.equal(s.acct.balance, 100000);
-  const sum = W.botSummary(b); assert.equal(sum.run, 3); assert.equal(sum.totalPnl, -15000 - 12000, "Gesamt-G/V über alle Läufe"); assert.equal(sum.strategy, "rsi2-connors-3r");
+  assert.equal(s.only[0], "toi-core-3r"); assert.equal(s.esc.level, 0); assert.equal(s.acct.balance, 100000);
+  const sum = W.botSummary(b); assert.equal(sum.run, 3); assert.equal(sum.totalPnl, -15000 - 12000, "Gesamt-G/V über alle Läufe"); assert.equal(sum.strategy, "toi-core-3r");
   assert.ok(s.log.some((l) => /Bot-Kill-Switch/.test(l.msg)));
   let guard = 0; while (!s.esc.killed && guard++ < 30) { s.acct.balance = 85000; W.escalate(b, now); }
   assert.ok(s.esc.killed); assert.equal(s.mode, "STOPPED");
@@ -141,12 +141,12 @@ test("Research-Übernahme: beste qualifizierte (freie) Strategie + Feineinstellu
 });
 
 test("Research: keine Doppelbelegung derselben Strategie auf demselben Markt/TF", () => {
-  const W = require("../../server/worker.js"), now = Math.floor(Date.now() / 1000), a = W.bots.get("gold-trend"), b = W.bots.get("gold-rsi");
+  const W = require("../../server/worker.js"), now = Math.floor(Date.now() / 1000), a = W.bots.get("gold-momentum"), b = W.bots.get("gold-rsi");
   a.s.only = ["toi-core-3r"]; b.s.only = ["rsi2-connors-3r"]; b.s.acct.positions = []; b.s.esc.killed = false;
   const rank = [{ strategy: "toi-core-3r", qualified: true, params: {} }, { strategy: "rsi2-connors-3r", qualified: false, failed: ["x"], params: {} }];
   W.setResearch({ at: new Date().toISOString(), bots: { "gold-rsi": { best: rank[0], ranking: rank } } });
   W.applyResearch(now);
-  assert.equal(b.s.only[0], "rsi2-connors-3r", "bleibt, weil toi-core-3r auf GOLD 5m schon vom Trend-Scalper gehandelt wird");
+  assert.equal(b.s.only[0], "rsi2-connors-3r", "bleibt, weil toi-core-3r auf GOLD 5m schon von einem anderen 5m-Bot gehandelt wird");
 });
 
 test("Einsatz-Modus (Gold): Einsatz ≤ 100 €, Hebel 20–100×, Verlust am Stop inkl. Kosten ≤ 90 % des Einsatzes, sonst kein Trade", () => {
@@ -170,7 +170,7 @@ test("Einsatz-Modus (Gold): Einsatz ≤ 100 €, Hebel 20–100×, Verlust am St
 test("Konfiguration: 8 Gold-Bots im Einsatz-Modus (100 €, 20–100×, inkl. Golden Martin Ratio auf 1m), 2 BTC-Bots mit ≤ 2×; jede Gold-Strategie je TF nur einmal", () => {
   const cfg = require("../../server/bots.json"), gold = cfg.bots.filter((b) => b.market === "GOLD"), btc = cfg.bots.filter((b) => b.market === "BTC");
   assert.equal(gold.length, 8); assert.equal(btc.length, 2);
-  assert.ok(gold.every((b) => b.stakeEur === 100 && b.levMin === 20 && b.levMax === 100 && b.tf <= 900 && b.mode === "always"));
+  assert.ok(gold.every((b) => b.stakeEur === 100 && b.levMin === 20 && b.levMax === 100 && b.tf <= 14400 && b.mode === "always"));
   const keys = gold.map((b) => b.strategy + "|" + b.tf); assert.equal(new Set(keys).size, keys.length);
   assert.equal(cfg.markets.BTC.maxLeverage, 2);
 });
@@ -201,10 +201,21 @@ test("Reset per Konfiguration (resetRev): wartet auf offene Position, archiviert
   for (const b of W.bots.values()) assert.ok(!b.cfg.beR && b.cfg.stepR !== false, b.cfg.id + ": R-Stufen-Regel statt Break-even");
 });
 
-test("Gold Sweep ersetzt: RSI(2) auf 15m statt Turtle Soup auf 5m", () => {
-  const W = require("../../server/worker.js"), b = W.bots.get("gold-sweep");
-  assert.equal(b.cfg.strategy, "rsi2-connors-3r"); assert.equal(b.cfg.tf, 900); assert.equal(b.s.only[0], "rsi2-connors-3r");
+test("Auswertung 09.12.: Trend Scalper → Momentum 4h, RSI Daytrader 15m → RSI(2) 1h, beide mit Reset", () => {
+  const W = require("../../server/worker.js"), t = W.bots.get("gold-trend"), w = W.bots.get("gold-sweep");
+  assert.equal(t.cfg.strategy, "momentum-3r"); assert.equal(t.cfg.tf, 14400); assert.equal(t.cfg.resetRev, "2026-12-09-a");
+  assert.equal(w.cfg.strategy, "rsi2-connors-3r"); assert.equal(w.cfg.tf, 3600); assert.equal(w.cfg.resetRev, "2026-12-09-a");
+  assert.ok(!w.cfg.candidates.includes("toi-core-3r"), "die per Research gewählte TOI-Core-15m-Strategie kommt nicht zurück");
   assert.ok(![...W.bots.values()].some((x) => x.s.only[0] === "turtle-soup-3r"), "Turtle Soup bei keinem Bot mehr aktiv");
+  // Reset setzt die konfigurierte Strategie, auch wenn das Research vorher eine andere gewählt hatte
+  const s = w.s, now = Math.floor(Date.now() / 1000); s.esc.resetRev = null; s.esc.strategy = "toi-core-3r"; s.only = ["toi-core-3r"]; s.acct.positions = [];
+  assert.equal(W.applyReset(w, now), true); assert.equal(s.only[0], "rsi2-connors-3r"); assert.equal(s.esc.strategy, undefined);
+  assert.ok(s.log.some((l) => /Strategie toi-core-3r → rsi2-connors-3r/.test(l.msg)));
+});
+
+test("Research testet wie live: Gold ohne Sitzungsfilter (24/7) und mit R-Stufen", () => {
+  const src = require("fs").readFileSync(require("path").join(__dirname, "../../server/research.js"), "utf8");
+  assert.match(src, /allDay = b\.market === "GOLD" && !!cfg\.goldSource/); assert.match(src, /live\(Lab\.STRATEGIES\[id\], cfg\.stepR && b\.stepR !== false\)/);
 });
 
 test("Kian Golden Ratio: ersetzt den VWAP-Scalper, Strategie fest, keine Kandidaten, Reset", () => {

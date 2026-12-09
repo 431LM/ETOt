@@ -1,5 +1,41 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## Stand 4.16 (2026-12-09) – Auswertung, zwei Bots neu gestartet, Research wie live
+
+**Live seit 03.12.** (PAXG-Übergang, je 100 € Einsatz):
+
+| Bot | Trades | Σ R | G/V | Befund |
+|---|---|---|---|---|
+| Gold Trend Scalper (TOI-Core 5m) | 20 | −12,4 | −432 € | 14 volle Stops, Ø −0,62 R; dazu −4,38 R am 04.12. (Nachrichten-Gap) |
+| Gold RSI Daytrader 15m (lief per Research auf TOI-Core 15m) | 10 | −4,2 | −358 € | zuletzt 6 volle Stops in Folge, Trades bis 11 h offen |
+| Gold Momentum Scalper (5m) | 27 | −0,3 | +18 € | ausgeglichen |
+| Gold Breakout Scalper 5m | 16 | +5,8 | +140 € | bester Bot |
+| übrige Gold-Bots | | | | um 0 |
+
+**Ursache 1: Das Research hat etwas anderes getestet als live gehandelt wird.**
+- Es filterte Gold noch auf die alten Handelszeiten. Die Bots handeln seit 4.14 rund um die Uhr.
+- Es rechnete ohne R-Stufen-Regel. Die Bots handeln mit ihr.
+
+Deshalb galt TOI-Core 5m als „qualifiziert“ (WF +0,17 R). Live-gleich gerechnet (24/7, R-Stufen, PAXG 24.10.–09.12.) besteht auf 5m, 15m und 30m **keine** Strategie:
+- TOI-Core 5m: WF −0,07 R
+- Momentum 5m: −0,14 R
+- Donchian 5m: −0,12 R
+
+Behoben: `server/research.js` testet Gold mit `goldSource` jetzt ohne Sitzungsfilter und mit R-Stufen (`stepR` aus bots.json).
+
+**Ursache 2: Einstiege außerhalb der Gold-Handelszeiten.** Im Backtest waren sie bei jeder Strategie klar negativ (−0,2 bis −0,8 R pro Trade). Live waren es bisher nur 8 Trades (−1,6 R), die Verluste entstanden überwiegend in den Handelszeiten. Das wird beobachtet, die 24/7-Vorgabe bleibt.
+
+**Neu (Entscheidung des Nutzers 09.12.):** Beide Bots per `resetRev 2026-12-09-a` zurückgesetzt, alte Läufe archiviert.
+
+| Bot | Strategie | Beleg (Research live-gleich) |
+|---|---|---|
+| Gold Momentum Swing 4h (`gold-trend`) | Momentum · 3R, 4h | 4 Jahre PAXG: WF 280 Trades +0,12 R, 3/5 Folds, ×2 Kosten +0,16 R, P(E≤0) 0,04 – PBO 0,90 (hohe Überanpassungsgefahr) |
+| Gold RSI Swing 1h (`gold-sweep`) | RSI(2)-Connors · 3R, 1h | 1 Jahr PAXG: WF 156 Trades +0,07 R, 4/5 Folds, ×2 Kosten +0,12 R, P(E≤0) 0,005 – PBO 0,74 |
+
+- Beide sind Swing-Bots, keine Daytrader: Trades laufen über Stunden bzw. Tage.
+- Ein Reset startet jetzt immer mit der konfigurierten Strategie. Eine vorher vom Research gewählte Strategie wird verworfen.
+- Momentum 5m wurde **nicht** neu gestartet: live ausgeglichen (+18 €). Der Backtest auf 5m ist allerdings negativ, das gilt derzeit für alle 5m-Bots.
+
 ## Stand 4.15 (2026-12-06) – Kian Golden Ratio (ersetzt den Gold VWAP Scalper)
 
 **Warum dieser Bot.** Der Gold VWAP Scalper (`gold-vwap`) war über alle Läufe der schwächste Gold-Bot mit eigener Strategie (−130 €). Er wird per `resetRev 2026-12-06-kian` zurückgesetzt. Der alte Lauf wird archiviert, nicht gelöscht.
