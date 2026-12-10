@@ -141,12 +141,12 @@ test("Research-Übernahme: beste qualifizierte (freie) Strategie + Feineinstellu
 });
 
 test("Research: keine Doppelbelegung derselben Strategie auf demselben Markt/TF", () => {
-  const W = require("../../server/worker.js"), now = Math.floor(Date.now() / 1000), a = W.bots.get("gold-momentum"), b = W.bots.get("gold-rsi");
-  a.s.only = ["toi-core-3r"]; b.s.only = ["rsi2-connors-3r"]; b.s.acct.positions = []; b.s.esc.killed = false;
-  const rank = [{ strategy: "toi-core-3r", qualified: true, params: {} }, { strategy: "rsi2-connors-3r", qualified: false, failed: ["x"], params: {} }];
-  W.setResearch({ at: new Date().toISOString(), bots: { "gold-rsi": { best: rank[0], ranking: rank } } });
+  const W = require("../../server/worker.js"), now = Math.floor(Date.now() / 1000), a = W.bots.get("gold-donchian"), b = W.bots.get("gold-momentum");
+  a.s.only = ["toi-core-3r"]; b.s.only = ["momentum-3r"]; b.s.acct.positions = []; b.s.esc.killed = false;
+  const rank = [{ strategy: "toi-core-3r", qualified: true, params: {} }, { strategy: "momentum-3r", qualified: false, failed: ["x"], params: {} }];
+  W.setResearch({ at: new Date().toISOString(), bots: { "gold-momentum": { best: rank[0], ranking: rank } } });
   W.applyResearch(now);
-  assert.equal(b.s.only[0], "rsi2-connors-3r", "bleibt, weil toi-core-3r auf GOLD 5m schon von einem anderen 5m-Bot gehandelt wird");
+  assert.equal(b.s.only[0], "momentum-3r", "bleibt, weil toi-core-3r auf GOLD 5m schon von einem anderen 5m-Bot gehandelt wird");
 });
 
 test("Einsatz-Modus (Gold): Einsatz ≤ 100 €, Hebel 20–100×, Verlust am Stop inkl. Kosten ≤ 90 % des Einsatzes, sonst kein Trade", () => {
@@ -247,4 +247,28 @@ test("Kian: handelt nur bewiesene Hypothesen – Beweis nur aus Signalen, deren 
   st.sigs["bruch-fortsetzung"] = mk(good, 1e6).concat([{ i, dir: 1, stop: 99, r: NaN, done: Infinity }]);
   assert.equal(K.evidence(st, "bruch-fortsetzung", i).n, 0, "Ausgang noch offen → zählt nicht (kein Vorgriff)");
   assert.equal(K.decide(st, i, null).side, "observe");
+});
+
+test("Fibonacci-Bot: OTE 1h mit Sweep, Strategie fest, Reset", () => {
+  const W = require("../../server/worker.js"), b = W.bots.get("gold-rsi");
+  assert.equal(b.cfg.name, "Fibonacci"); assert.equal(b.cfg.strategy, "fib-ote-3r"); assert.equal(b.cfg.tf, 3600); assert.ok(b.cfg.lockStrategy);
+  assert.equal(b.cfg.resetRev, "2026-12-10-fib"); assert.equal(Lab.STRATEGIES["fib-ote"].defaults.sweep, 1);
+});
+
+test("Fibonacci OTE: Einstieg nur nach Strukturbruch + Rücklauf in 0,62–0,79 mit Bestätigung, Stop hinter dem Ursprung, kein Vorgriff", () => {
+  const F = Lab.STRATEGIES["fib-ote"], bars = []; let t = 0; const P = (o, h, l, c) => bars.push({ time: (t += 3600), open: o, high: h, low: l, close: c, volume: 1 });
+  for (let i = 0; i < 20; i++) P(100, 100.5, 99.5, 100);            // ruhig (ATR ≈ 1)
+  P(100, 103, 99.8, 102.5); P(102.5, 103.2, 101, 101.5); P(101.5, 101.8, 98, 98.5); P(98.5, 99.5, 98.2, 99); P(99, 99.6, 98.6, 99.2); P(99.2, 99.8, 98.9, 99.5); // Swing-Hoch 103,2, Tief 98
+  P(99.5, 99.7, 96.5, 97.2); P(97.2, 98, 96.9, 97.8); P(97.8, 98.5, 97.5, 98.2); P(98.2, 98.8, 97.9, 98.4); // Sweep unter das Swing-Tief 98 → Ursprung 96,5
+  P(98.4, 102, 98.3, 101.8); P(101.8, 105, 101.5, 104.8);           // Bruch über 103,2 (BOS), Impulshoch 105
+  const bos = bars.length - 1;
+  P(104.8, 104.9, 103, 103.2); P(103.2, 103.4, 99.5, 101.3);         // Rücklauf: 0,62 = 105 − 0,62·8,5 = 99,73 berührt, Schluss 101,3 ≥ 0,79-Level, aber rot → noch kein Einstieg
+  P(101.3, 102.5, 100.2, 102.3);                                     // grüne Kerze: Low 100,2 > 0,62-Level → keine Berührung, kein Signal
+  P(102.3, 102.4, 99.6, 100.9);                                      // berührt 0,62, schließt grün? nein (100,9 < 102,3) → kein Signal
+  P(100.9, 101.6, 99.4, 101.5);                                      // berührt Zone, grün, Schluss über 0,79 → Signal
+  const st = F.prepare(bars, Object.assign({}, F.defaults, { k: 2, imp: 2 }), {}), sigs = st.sig.map((x, i) => (x ? i : -1)).filter((i) => i >= 0);
+  assert.deepEqual(sigs, [bars.length - 1], "genau ein Signal, erst mit Bestätigung");
+  const o = st.sig[bars.length - 1]; assert.equal(o.dir, 1); assert.ok(o.stop < 96.5, "Stop unter dem Ursprung"); assert.match(o.tag, /Sweep/);
+  for (let i = 0; i < bars.length; i++) { const s2 = F.prepare(bars.slice(0, i + 1), Object.assign({}, F.defaults, { k: 2, imp: 2 }), {}); assert.equal(!!s2.sig[i], !!st.sig[i], "Kerze " + i + " ohne Blick in die Zukunft"); }
+  assert.ok(bos > 0);
 });

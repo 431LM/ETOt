@@ -100,18 +100,13 @@
     },
     {
       "id": "gold-rsi",
-      "name": "Gold RSI Scalper",
+      "name": "Fibonacci",
       "market": "GOLD",
-      "strategy": "rsi2-connors-3r",
-      "tf": 300,
+      "strategy": "fib-ote-3r",
+      "tf": 3600,
       "mode": "always",
-      "candidates": [
-        "toi-core-3r",
-        "turtle-donchian-3r",
-        "vwap-reversion-3r",
-        "momentum-3r",
-        "turtle-soup-3r"
-      ],
+      "candidates": [],
+      "lockStrategy": true,
       "stakeEur": 100,
       "levMin": 20,
       "levMax": 100,
@@ -120,7 +115,10 @@
       "maxTradesPerDay": 100,
       "cooldownMin": 5,
       "maxConsecLosses": 8,
-      "failDdEur": 2000
+      "failDdEur": 2000,
+      "resetRev": "2026-12-10-fib",
+      "resetReason": "Umbau auf Fibonacci (OTE 0,62–0,79 nach Strukturbruch und Liquiditäts-Sweep, 1h). Schwächster frei verfügbarer Bot: RSI Scalper −53 €, auf 5m qualifiziert sich derzeit keine Strategie.",
+      "_replaced": "bis 10.12.2026: Gold RSI Scalper (rsi2-connors-3r, 5m; zuletzt per Research momentum-3r)"
     },
     {
       "id": "gold-donchian",

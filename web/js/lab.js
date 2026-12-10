@@ -450,7 +450,70 @@
     },
   };
 
+  // 10) Fibonacci (OTE – Optimal Trade Entry), Vorgabe des Nutzers 2026-12-10.
+  //     QUELLENLAGE: Eine öffentlich dokumentierte Methode von „Pew Trades“ war nicht auffindbar (keine Videos, Transkripte oder
+  //     Regeln). Umgesetzt ist die allgemein beschriebene ICT-OTE-Methode (Lehrbuchwissen, NICHT Pew Trades zugeschrieben):
+  //       · Swing-Hoch/-Tief = Pivot mit k Kerzen links/rechts, gilt erst nach Bestätigung (kein Blick in die Zukunft)
+  //       · Marktstrukturbruch (BOS/MSS): Schluss über dem letzten bestätigten Swing-Hoch (Long) bzw. unter dem Swing-Tief (Short)
+  //       · Impuls gültig: Bein vom Ursprung (tiefstes Tief seit dem gebrochenen Hoch) ≥ p.imp × ATR; optional mit Fair Value Gap
+  //         im Bein (p.fvg) und optional Liquiditäts-Sweep: Ursprung unter dem vorigen Swing-Tief (p.sweep)
+  //       · Dealing Range = Ursprung (100 %) bis Impulshoch (0 %); das Hoch wächst mit, bis der Rücklauf die Zone erreicht
+  //       · OTE-Zone 0,62–0,79 (Sweet Spot 0,705, nur Anzeige): Rücklauf berührt 0,62, schließt nicht unter 0,79 und die Kerze
+  //         schließt in Trade-Richtung (Bestätigung). Einstieg zur nächsten Eröffnung – kein Fill zum Wunschpreis.
+  //       · Stop hinter dem Ursprung (100 %) + 0,1 ATR. Ungültig: Kurs unter den Ursprung, oder Setup älter als p.maxAge Kerzen.
+  //       · Bot „Fibonacci“ (1h): mit Sweep (Standard). Messung 2026-12-10 in docs/BOTS.md 4.17 – kein belastbarer Vorteil.
+  //       · Optional Kill Zones (p.kz): Signal nur London 07–10 und New York 12–15 UTC.
+  //       · Ziel und Stop-Nachzug wie alle Bots: 3R netto (with3R) und R-Stufen. Short nur im bearischen Markt (with3R).
+  //     NICHT enthalten: GEX/Gamma (keine Optionsdaten – nichts geschätzt), DXY, US-Renditen, News-Kalender.
+  STRATEGIES["fib-ote"] = {
+    id: "fib-ote", version: "1.0", name: "Fibonacci OTE (BOS + Rücklauf 0,62–0,79)",
+    defaults: { k: 3, imp: 2, fvg: 0, sweep: 1, kz: 0, maxAge: 48 }, grid: { k: [3, 5], imp: [1.5, 2.5] },
+    prepare(bars, p) {
+      const n = bars.length, h = bars.map((b) => b.high), l = bars.map((b) => b.low), atr = I.atr(bars, 14), pv = pivotsFor(h, l, p.k), sig = new Array(n).fill(null);
+      const PH = [], PL = []; let a = 0, c = 0, brokeH = -1, brokeL = -1, set = null;
+      const fvgIn = (d, from, to) => { for (let x = Math.max(from + 2, 2); x <= to; x++) if (d === 1 ? l[x] > h[x - 2] : h[x] < l[x - 2]) return true; return false; };
+      const kzOk = (t) => { const H = utcH(t); return (H >= 7 && H < 10) || (H >= 12 && H < 15); };
+      for (let i = 0; i < n; i++) {
+        while (a < pv.ph.length && pv.ph[a].at <= i) PH.push(pv.ph[a++]);
+        while (c < pv.pl.length && pv.pl[c].at <= i) PL.push(pv.pl[c++]);
+        const b = bars[i], A = atr[i]; if (na(A)) continue;
+        // laufendes Setup führen
+        if (set) {
+          const d = set.dir, rng = Math.abs(set.H - set.L);
+          if ((d === 1 ? b.low < set.L : b.high > set.L) || i - set.born > p.maxAge) set = null;
+          else {
+            const z62 = set.H - d * 0.62 * rng, z79 = set.H - d * 0.79 * rng, z705 = set.H - d * 0.705 * rng;
+            const touched = d === 1 ? b.low <= z62 : b.high >= z62;
+            if (touched && i > set.born) {
+              set.touched = true;
+              const okClose = d === 1 ? b.close >= z79 && b.close > b.open : b.close <= z79 && b.close < b.open;
+              if (okClose && (!p.kz || kzOk(b.time))) {
+                sig[i] = { side: "entry", dir: d, stop: set.L - d * 0.1 * A, targets: [], maxBars: 0, tag: `OTE ${d === 1 ? "Long" : "Short"}: BOS ${set.lvl.toFixed(2)}, Range ${Math.min(set.L, set.H).toFixed(2)}–${Math.max(set.L, set.H).toFixed(2)}, Zone 0,62–0,79 (0,705 = ${z705.toFixed(2)})${set.sw ? ", nach Sweep" : ""}` };
+                set = null;
+              }
+            } else if (!set.touched && (d === 1 ? b.high > set.H : b.low < set.H)) set.H = d === 1 ? b.high : b.low;
+          }
+        }
+        // neuer Strukturbruch → neues Setup (ersetzt ein altes)
+        const lastH = PH[PH.length - 1], lastL = PL[PL.length - 1];
+        for (const d of [1, -1]) {
+          const pvt = d === 1 ? lastH : lastL; if (!pvt || (d === 1 ? brokeH : brokeL) === pvt.j) continue;
+          if (!(d === 1 ? b.close > pvt.v : b.close < pvt.v)) continue;
+          if (d === 1) brokeH = pvt.j; else brokeL = pvt.j;
+          let o = pvt.j; for (let x = pvt.j; x <= i; x++) if (d === 1 ? l[x] < l[o] : h[x] > h[o]) o = x;
+          const L = d === 1 ? l[o] : h[o], H = d === 1 ? b.high : b.low; if (Math.abs(H - L) < p.imp * A) continue;
+          if (p.fvg && !fvgIn(d, o, i)) continue;
+          const prev = (d === 1 ? PL : PH).filter((q) => q.j < o).pop(), sw = !!prev && (d === 1 ? L < prev.v : L > prev.v);
+          if (p.sweep && !sw) continue;
+          set = { dir: d, L, H, born: i, lvl: pvt.v, sw, touched: false };
+        }
+      }
+      return { bars, sig, p };
+    },
+    decide(st, i, pos) { return pos ? null : st.sig[i]; },
+  };
   STRATEGIES["kian-golden-ratio-3r"] = with3R(STRATEGIES["kian-golden-ratio"]);
+  STRATEGIES["fib-ote-3r"] = with3R(STRATEGIES["fib-ote"]);
 
   // ───────────── Backtester ─────────────
   /**

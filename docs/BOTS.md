@@ -1,5 +1,41 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## Stand 4.17 (2026-12-10) – Bot „Fibonacci“ (OTE), ersetzt den Gold RSI Scalper
+
+**Quellenlage.** Eine öffentlich dokumentierte Methode von „Pew Trades“ war nicht auffindbar: keine Videos, Transkripte, Regeln oder GEX-Angaben. Umgesetzt ist deshalb die allgemein beschriebene ICT-OTE-Methode. Das ist Lehrbuchwissen und wird **nicht** Pew Trades zugeschrieben. Mit Material von Pew Trades (Videos, Transkripte, Screenshots) lassen sich die Regeln gezielt anpassen.
+
+**Regeln** (`fib-ote` in `web/js/lab.js`, alles kausal):
+1. Swing-Hoch/-Tief = Pivot mit k Kerzen links und rechts. Es zählt erst nach Bestätigung.
+2. Strukturbruch (BOS/MSS): Schluss über dem letzten bestätigten Swing-Hoch (Long) bzw. unter dem Swing-Tief (Short).
+3. Impuls gültig: Das Bein vom Ursprung bis zum Bruch ist ≥ 2 ATR lang.
+4. Liquiditäts-Sweep (Standard an): Der Ursprung liegt unter dem vorigen Swing-Tief (Long) bzw. über dem vorigen Swing-Hoch (Short).
+5. Dealing Range: Ursprung (100 %) bis Impulshoch (0 %). Das Hoch wächst mit, bis der Rücklauf die Zone erreicht.
+6. Einstieg: Der Rücklauf berührt 0,62, die Kerze schließt nicht hinter 0,79 und in Trade-Richtung (Bestätigung). Ausführung zur nächsten Eröffnung. 0,705 steht nur im Protokoll.
+7. Stop: hinter dem Ursprung + 0,1 ATR.
+8. Ungültig, wenn der Kurs hinter den Ursprung läuft oder das Setup älter als 48 Kerzen ist.
+9. Ziel und Stop-Nachzug wie alle Bots: 3R netto und R-Stufen. Shorts nur im bearischen Markt.
+
+**Nicht enthalten** (keine Daten, nichts geschätzt):
+- GEX/Gamma
+- DXY, US-Renditen
+- News-Kalender (FOMC/CPI)
+- GC-Futures
+
+**Messung (Backtest wie live: 24/7, R-Stufen, Spread 0,45 + Slippage 0,10).**
+- **24 Varianten getestet:** 1m/5m/15m/1h, jeweils mit und ohne Sweep, FVG und Kill Zones.
+- **1m und 15m:** alle Varianten negativ.
+- **5m:** um 0.
+- **1h mit Sweep:** einzige Variante, die den Research-Filter besteht (WF 30 Trades, +0,54 R, 4/5 Folds; Dez. 2025–Dez. 2026).
+- **Gegenprobe auf nie getesteten Daten** (PAXG 1h, Nov. 2022–Nov. 2025):
+
+| Variante 1h | n | Ø R | t | bei ×2 Kosten |
+|---|---|---|---|---|
+| Basis | 259 | −0,07 | −1,05 | −0,14 |
+| **+ Sweep (Bot)** | 110 | **+0,02** | 0,18 | −0,05 |
+| + Sweep + FVG | 56 | −0,06 | −0,43 | −0,13 |
+
+Der gute Wert im Testzeitraum (+0,51 R) stammt fast ganz aus 2026 und hält über die Jahre nicht: 2023 −0,8 R, 2024 −7,0 R, 2025 +8,5 R. Bei 24 Varianten ist ein Treffer auch durch Zufall zu erwarten. **Ergebnis: kein belastbarer Vorteil.** Der Bot läuft auf Wunsch des Nutzers mit der am wenigsten schlechten Variante (1h + Sweep) und fester Strategie (`lockStrategy`). Das Research stellt nur die Parameter nach.
+
 ## Stand 4.16 (2026-12-09) – Auswertung, zwei Bots neu gestartet, Research wie live
 
 **Live seit 03.12.** (PAXG-Übergang, je 100 € Einsatz):

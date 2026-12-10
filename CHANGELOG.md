@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.17.0 – 2026-12-10 (Bot „Fibonacci“)
+* Der Gold RSI Scalper ist jetzt **Fibonacci** mit der neuen Strategie `fib-ote-3r` (1h).
+  * Ablauf: Strukturbruch nach Liquiditäts-Sweep, dann Rücklauf in die OTE-Zone 0,62–0,79 mit Bestätigungskerze.
+  * Stop hinter dem Ursprung des Impulses.
+  * Reset `2026-12-10-fib`.
+* Eine dokumentierte Pew-Trades-Methode war nicht auffindbar. Umgesetzt ist die allgemeine ICT-OTE-Methode, GEX ist nicht enthalten.
+* Messung: Auf nie getesteten Daten 2022–2025 liegt der Bot bei +0,02 R pro Trade, also ohne belastbaren Vorteil. Details: docs/BOTS.md 4.17.
 ## 4.16.0 – 2026-12-09 (Auswertung: zwei Bots neu, Research wie live)
 * Gold Trend Scalper (TOI-Core 5m, −432 €) → **Gold Momentum Swing 4h**. Gold RSI Daytrader 15m (−358 €) → **Gold RSI Swing 1h** (RSI(2)-Connors). Beide zurückgesetzt, alte Läufe archiviert.
 * Research testet Gold jetzt so, wie die Bots handeln: rund um die Uhr (ohne Sitzungsfilter) und mit R-Stufen. Vorher galt TOI-Core 5m fälschlich als qualifiziert.
