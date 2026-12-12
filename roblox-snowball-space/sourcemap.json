@@ -1,0 +1,119 @@
+{
+ "name": "Game",
+ "className": "DataModel",
+ "children": [
+  {
+   "name": "ReplicatedStorage",
+   "className": "ReplicatedStorage",
+   "children": [
+    {
+     "name": "Shared",
+     "className": "Folder",
+     "children": [
+      {
+       "name": "Config",
+       "className": "ModuleScript",
+       "filePaths": [
+        "src/ReplicatedStorage/Shared/Config.luau"
+       ]
+      },
+      {
+       "name": "Util",
+       "className": "ModuleScript",
+       "filePaths": [
+        "src/ReplicatedStorage/Shared/Util.luau"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "ServerScriptService",
+   "className": "ServerScriptService",
+   "children": [
+    {
+     "name": "Main",
+     "className": "Script",
+     "filePaths": [
+      "src/ServerScriptService/Main.server.luau"
+     ]
+    },
+    {
+     "name": "Modules",
+     "className": "Folder",
+     "children": [
+      {
+       "name": "DataService",
+       "className": "ModuleScript",
+       "filePaths": [
+        "src/ServerScriptService/Modules/DataService.luau"
+       ]
+      },
+      {
+       "name": "WorldBuilder",
+       "className": "ModuleScript",
+       "filePaths": [
+        "src/ServerScriptService/Modules/WorldBuilder.luau"
+       ]
+      },
+      {
+       "name": "Models",
+       "className": "ModuleScript",
+       "filePaths": [
+        "src/ServerScriptService/Modules/Models.luau"
+       ]
+      },
+      {
+       "name": "BaseService",
+       "className": "ModuleScript",
+       "filePaths": [
+        "src/ServerScriptService/Modules/BaseService.luau"
+       ]
+      },
+      {
+       "name": "EnemyService",
+       "className": "ModuleScript",
+       "filePaths": [
+        "src/ServerScriptService/Modules/EnemyService.luau"
+       ]
+      },
+      {
+       "name": "SnowService",
+       "className": "ModuleScript",
+       "filePaths": [
+        "src/ServerScriptService/Modules/SnowService.luau"
+       ]
+      },
+      {
+       "name": "LootService",
+       "className": "ModuleScript",
+       "filePaths": [
+        "src/ServerScriptService/Modules/LootService.luau"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "name": "StarterPlayer",
+   "className": "StarterPlayer",
+   "children": [
+    {
+     "name": "StarterPlayerScripts",
+     "className": "StarterPlayerScripts",
+     "children": [
+      {
+       "name": "Client",
+       "className": "LocalScript",
+       "filePaths": [
+        "src/StarterPlayerScripts/Client.client.luau"
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}
