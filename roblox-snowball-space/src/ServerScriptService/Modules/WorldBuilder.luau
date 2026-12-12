@@ -91,6 +91,61 @@ local function setupLighting()
 	cc.Saturation = 0.15
 	cc.Contrast = 0.05
 	cc.Parent = Lighting
+	Lighting.EnvironmentDiffuseScale = 0.6
+	Lighting.EnvironmentSpecularScale = 0.6
+	local atmosphere = Instance.new("Atmosphere")
+	atmosphere.Density = 0.18
+	atmosphere.Offset = 0.3
+	atmosphere.Color = Color3.fromRGB(205, 225, 255)
+	atmosphere.Decay = Color3.fromRGB(110, 140, 190)
+	atmosphere.Glare = 0.2
+	atmosphere.Haze = 1.2
+	atmosphere.Parent = Lighting
+	local sunRays = Instance.new("SunRaysEffect")
+	sunRays.Intensity = 0.04
+	sunRays.Spread = 0.6
+	sunRays.Parent = Lighting
+end
+
+-- Echtes Gelände: Schneehügel, Berge mit Schneegipfeln, zugefrorener See
+local function buildEarthTerrain(rng: Random)
+	local terrain = workspace.Terrain
+	terrain:SetMaterialColor(Enum.Material.Snow, Color3.fromRGB(240, 246, 255))
+	terrain:SetMaterialColor(Enum.Material.Glacier, Color3.fromRGB(170, 215, 245))
+	terrain:FillBlock(CFrame.new(0, -6, 0), Vector3.new(2400, 8, 2400), Enum.Material.Snow)
+
+	local lake = Vector3.new(520, 0, -320)
+	local function hill(x: number, z: number, radius: number)
+		if (Vector3.new(x, 0, z) - lake).Magnitude < 75 + radius then
+			return
+		end
+		terrain:FillBall(Vector3.new(x, -radius * 0.55, z), radius, Enum.Material.Snow)
+	end
+	for _ = 1, 38 do
+		local side = if rng:NextNumber() < 0.5 then -1 else 1
+		hill(side * rng:NextNumber(400, 660), rng:NextNumber(-650, 120), rng:NextNumber(25, 60))
+	end
+	for _ = 1, 16 do
+		hill(rng:NextNumber(-650, 650), rng:NextNumber(450, 660), rng:NextNumber(25, 60))
+	end
+	for _ = 1, 8 do
+		hill(rng:NextNumber(-380, 380), rng:NextNumber(-690, -630), rng:NextNumber(20, 45))
+	end
+
+	-- Bergkette rundherum
+	for i = 0, 23 do
+		local a = i / 24 * math.pi * 2 + rng:NextNumber(-0.08, 0.08)
+		local d = rng:NextNumber(780, 880)
+		local radius = rng:NextNumber(90, 140)
+		local base = Vector3.new(math.cos(a) * d, -radius * 0.3, math.sin(a) * d)
+		terrain:FillBall(base, radius, Enum.Material.Rock)
+		terrain:FillBall(base + Vector3.new(0, radius * 0.55, 0), radius * 0.62, Enum.Material.Snow)
+		terrain:FillBall(base + Vector3.new(0, radius * 0.95, 0), radius * 0.35, Enum.Material.Snow)
+	end
+
+	-- zugefrorener See
+	terrain:FillCylinder(CFrame.new(lake + Vector3.new(0, 20, 0)), 44, 70, Enum.Material.Air)
+	terrain:FillCylinder(CFrame.new(lake + Vector3.new(0, -2.5, 0)), 3, 65, Enum.Material.Glacier)
 end
 
 local function pineTree(parent: Instance, pos: Vector3, height: number, rng: Random)
@@ -194,14 +249,14 @@ local function buildEarth(map: Folder): (CFrame, ProximityPrompt, Vector3)
 		Color = Color3.fromRGB(110, 70, 40),
 		Material = Enum.Material.Wood,
 	})
-	billboard(signPost, "❄️ SCHNEEFELD & STARTRAMPE ↓", Color3.fromRGB(140, 220, 255), UDim2.fromOffset(320, 50), 7)
+	billboard(signPost, "❄️ SCHNEEFELD & STARTRAMPE ↓", Color3.fromRGB(140, 220, 255), UDim2.fromScale(20, 3), 7, 300)
 	local signPost2 = part(earth, {
 		Size = Vector3.new(1, 10, 1),
 		Position = Vector3.new(0, 5, 70),
 		Color = Color3.fromRGB(110, 70, 40),
 		Material = Enum.Material.Wood,
 	})
-	billboard(signPost2, "🏰 BASEN ↓", Color3.fromRGB(255, 220, 90), UDim2.fromOffset(240, 50), 7)
+	billboard(signPost2, "🏰 BASEN ↓", Color3.fromRGB(255, 220, 90), UDim2.fromScale(12, 3), 7, 300)
 
 	-- Schneefeld
 	local fieldMin, fieldMax = Config.SnowfieldMin, Config.SnowfieldMax
@@ -249,7 +304,7 @@ local function buildEarth(map: Folder): (CFrame, ProximityPrompt, Vector3)
 		Color = Color3.fromRGB(60, 200, 255),
 		Material = Enum.Material.Neon,
 	})
-	billboard(pad, "🚀 STARTRAMPE\nSchnee sammeln, dann hier starten!", Color3.fromRGB(255, 255, 255), UDim2.fromOffset(360, 90), 12, 400)
+	billboard(pad, "🚀 STARTRAMPE\nSchnee sammeln, dann hier starten!", Color3.fromRGB(255, 255, 255), UDim2.fromScale(26, 6.5), 12, 600)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.ActionText = "Schneeball starten!"
 	prompt.ObjectText = "Startrampe"
@@ -308,27 +363,33 @@ local function buildPlanet(map: Folder, index: number, def: Config.PlanetDef): P
 		Color = def.groundColor,
 		Material = def.groundMaterial,
 	})
-	local sphereSize = r * 2.2
-	part(folder, {
-		Name = "PlanetBody",
-		Shape = Enum.PartType.Ball,
-		Size = Vector3.new(sphereSize, sphereSize, sphereSize),
-		Position = c - Vector3.new(0, sphereSize / 2 + 2, 0),
-		Color = def.planetColor,
-		Material = Enum.Material.Rock,
-	})
-	-- Ring wie bei Saturn
-	local ring = part(folder, {
-		Name = "Ring",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(1, sphereSize * 1.7, sphereSize * 1.7),
-		CFrame = CFrame.new(c - Vector3.new(0, sphereSize / 2 + 2, 0)) * CFrame.Angles(rad(15), 0, rad(90)),
-		Color = def.accentColor,
-		Material = Enum.Material.Neon,
-		Transparency = 0.6,
-		CanCollide = false,
-	})
-	ring.CastShadow = false
+	-- Planetenkörper aus Gelände: Kugel, oben flach abgeschnitten (dort liegt die Spielfläche)
+	local terrain = workspace.Terrain
+	terrain:SetMaterialColor(def.terrain, def.terrainColor)
+	local sphereRadius = r / 0.866
+	local sphereCenter = c - Vector3.new(0, sphereRadius * 0.5 + 1, 0)
+	terrain:FillBall(sphereCenter, sphereRadius, def.terrain)
+	terrain:FillBlock(CFrame.new(c + Vector3.new(0, sphereRadius / 2 - 1, 0)), Vector3.new(sphereRadius * 2.4, sphereRadius, sphereRadius * 2.4), Enum.Material.Air)
+
+	-- Ring wie bei Saturn (aus Segmenten, damit er wirklich ein Ring ist)
+	local ringRadius = sphereRadius * 1.55
+	local segments = 48
+	local ringTilt = CFrame.new(sphereCenter) * CFrame.Angles(rad(18), rad(index * 40), 0)
+	for i = 0, segments - 1 do
+		local a = i / segments * math.pi * 2
+		local seg = part(folder, {
+			Name = "Ring",
+			Size = Vector3.new(ringRadius * 2 * math.pi / segments + 1, 1.5, sphereRadius * 0.35),
+			CFrame = ringTilt * CFrame.Angles(0, -a, 0) * CFrame.new(0, 0, -ringRadius),
+			Color = def.accentColor,
+			Material = Enum.Material.Neon,
+			Transparency = 0.45,
+			CanCollide = false,
+			CanQuery = false,
+			CanTouch = false,
+		})
+		seg.CastShadow = false
+	end
 
 	-- Laternen am Rand
 	for i = 0, 15 do
@@ -451,7 +512,7 @@ local function buildPlanet(map: Folder, index: number, def: Config.PlanetDef): P
 		Transparency = 0.25,
 		CanCollide = false,
 	})
-	billboard(portal, "🏠 Zurück zur Basis", Color3.fromRGB(180, 255, 210), UDim2.fromOffset(240, 44), 9)
+	billboard(portal, "🏠 Zurück zur Basis", Color3.fromRGB(180, 255, 210), UDim2.fromScale(14, 2.6), 9, 250)
 	local portalPrompt = Instance.new("ProximityPrompt")
 	portalPrompt.ActionText = "Zurück zur Basis"
 	portalPrompt.ObjectText = "Portal"
@@ -489,6 +550,7 @@ function WorldBuilder.Build(): World
 	map.Parent = workspace
 
 	local hubSpawn, rampPrompt, rampTop = buildEarth(map)
+	buildEarthTerrain(Random.new(99))
 	local plotOrigins = buildPlots(map)
 	local planets = {}
 	for i, def in Config.Planets do

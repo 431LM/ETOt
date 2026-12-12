@@ -54,6 +54,11 @@ function Config.SnowPerFlake(growthLevel: number): number
 	return 1 + growthLevel
 end
 
+-- Durchmesser des rollenden Schneeballs (Client nutzt das für den Kamera-Abstand)
+function Config.BallDiameter(snow: number): number
+	return math.clamp(2 + snow ^ 0.35, 2, 22)
+end
+
 function Config.LaunchPower(snow: number, boosterLevel: number): number
 	return math.floor(snow * (1 + 0.2 * boosterLevel))
 end
@@ -156,6 +161,8 @@ export type PlanetDef = {
 	chestCoins: number,
 	maxChests: number,
 	jumpPower: number,
+	terrain: Enum.Material,
+	terrainColor: Color3,
 }
 
 Config.Planets = {
@@ -174,6 +181,8 @@ Config.Planets = {
 		chestCoins = 45,
 		maxChests = 5,
 		jumpPower = 85,
+		terrain = Enum.Material.Glacier,
+		terrainColor = Color3.fromRGB(150, 200, 235),
 	},
 	{
 		name = "Lebkuchen-Planet",
@@ -190,6 +199,8 @@ Config.Planets = {
 		chestCoins = 300,
 		maxChests = 5,
 		jumpPower = 60,
+		terrain = Enum.Material.Sandstone,
+		terrainColor = Color3.fromRGB(170, 105, 55),
 	},
 	{
 		name = "Krampus-Planet",
@@ -206,6 +217,8 @@ Config.Planets = {
 		chestCoins = 1800,
 		maxChests = 5,
 		jumpPower = 55,
+		terrain = Enum.Material.CrackedLava,
+		terrainColor = Color3.fromRGB(90, 35, 30),
 	},
 	{
 		name = "Schwarzer Nordpol",
@@ -222,6 +235,8 @@ Config.Planets = {
 		chestCoins = 9000,
 		maxChests = 5,
 		jumpPower = 50,
+		terrain = Enum.Material.Basalt,
+		terrainColor = Color3.fromRGB(45, 30, 70),
 	},
 } :: { PlanetDef }
 

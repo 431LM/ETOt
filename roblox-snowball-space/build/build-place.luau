@@ -26,7 +26,8 @@ workspace.StreamingEnabled = false -- die Map wird per Skript gebaut, alles soll
 local terrain = Instance.new("Terrain")
 terrain.Parent = workspace
 
-game:GetService("Lighting")
+local lighting = game:GetService("Lighting")
+lighting.Technology = roblox.Enum.Technology.Future -- moderne Beleuchtung mit echten Schatten
 game:GetService("Players")
 game:GetService("SoundService")
 

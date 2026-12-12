@@ -47,6 +47,14 @@ local function make(className: string, parent: Instance, props: { [string]: any 
 	return inst
 end
 
+-- Schilder nur zeigen, wenn sie etwas Sinnvolles sagen (sonst Text-Chaos)
+local function showLabel(label: TextLabel, visible: boolean)
+	local gui = label.Parent
+	if gui and gui:IsA("BillboardGui") then
+		gui.Enabled = visible
+	end
+end
+
 local function buildPlot(index: number, origin: CFrame): Plot
 	local folder = Instance.new("Folder")
 	folder.Name = "Plot" .. index
@@ -62,7 +70,7 @@ local function buildPlot(index: number, origin: CFrame): Plot
 		make("Part", folder, { Anchored = true, Size = Vector3.new(1.5, 14, 1.5), CFrame = origin * CFrame.new(s * 10, 7, -half + 0.5), Color = Color3.fromRGB(220, 40, 50), Material = Enum.Material.SmoothPlastic })
 	end
 	local beam = make("Part", folder, { Anchored = true, Size = Vector3.new(21.5, 2, 1.5), CFrame = origin * CFrame.new(0, 14, -half + 0.5), Color = Color3.fromRGB(250, 250, 250), Material = Enum.Material.SmoothPlastic })
-	local signLabel = WorldBuilder.Billboard(beam, "Freies Grundstück", Color3.fromRGB(255, 255, 255), UDim2.fromOffset(300, 50), 3, 200)
+	local signLabel = WorldBuilder.Billboard(beam, "Freies Grundstück", Color3.fromRGB(255, 255, 255), UDim2.fromScale(20, 3), 3, 250)
 
 	-- Sockel 6 x 4
 	local pedestals = {}
@@ -86,7 +94,8 @@ local function buildPlot(index: number, origin: CFrame): Plot
 				Color = Color3.fromRGB(60, 60, 70),
 				Material = Enum.Material.Neon,
 			})
-			local label = WorldBuilder.Billboard(ped, "🔒", Color3.fromRGB(200, 200, 210), UDim2.fromOffset(150, 36), 1.5, 90)
+			local label = WorldBuilder.Billboard(ped, "", Color3.fromRGB(200, 200, 210), UDim2.fromScale(8, 2.2), 1.5, 70)
+			showLabel(label, false)
 			table.insert(pedestals, { part = ped, ring = ring, label = label })
 		end
 	end
@@ -100,7 +109,8 @@ local function buildPlot(index: number, origin: CFrame): Plot
 		Color = Color3.fromRGB(255, 200, 40),
 		Material = Enum.Material.Neon,
 	})
-	local vaultLabel = WorldBuilder.Billboard(vault, "💰 Tresor", Color3.fromRGB(255, 230, 120), UDim2.fromOffset(260, 70), 5, 150)
+	local vaultLabel = WorldBuilder.Billboard(vault, "💰 Tresor", Color3.fromRGB(255, 230, 120), UDim2.fromScale(11, 3.4), 5, 90)
+	showLabel(vaultLabel, false)
 
 	local plot: Plot = {
 		index = index,
@@ -227,19 +237,18 @@ function BaseService.Refresh(player: Player)
 			if i > slots then
 				ped.part.Color = LOCKED_COLOR
 				ped.ring.Color = Color3.fromRGB(60, 60, 70)
-				ped.label.Text = "🔒 Basis ausbauen"
-				ped.label.TextColor3 = Color3.fromRGB(190, 190, 200)
+				showLabel(ped.label, false)
 			elseif id then
 				local def = Config.Enemies[id]
 				ped.part.Color = OPEN_COLOR
 				ped.ring.Color = Config.RarityColors[def.rarity] or OPEN_COLOR
 				ped.label.Text = string.format("%s\n+%s/s", def.name, Util.Format(def.income))
 				ped.label.TextColor3 = Config.RarityColors[def.rarity] or OPEN_COLOR
+				showLabel(ped.label, true)
 			else
 				ped.part.Color = OPEN_COLOR
 				ped.ring.Color = Color3.fromRGB(120, 200, 255)
-				ped.label.Text = "Leer – fange Monster!"
-				ped.label.TextColor3 = Color3.fromRGB(170, 220, 255)
+				showLabel(ped.label, false)
 			end
 		end
 	end
@@ -253,6 +262,7 @@ function BaseService.Assign(player: Player): boolean
 			plot.owner = player
 			playerPlot[player] = plot
 			plot.signLabel.Text = "🏰 Basis von " .. player.DisplayName
+			showLabel(plot.vaultLabel, true)
 			plot.signature = ""
 			BaseService.Refresh(player)
 			return true
@@ -273,6 +283,7 @@ function BaseService.Release(player: Player)
 	plot.signature = ""
 	plot.signLabel.Text = "Freies Grundstück"
 	plot.vaultLabel.Text = "💰 Tresor"
+	showLabel(plot.vaultLabel, false)
 	for _, ped in plot.pedestals do
 		if ped.display then
 			ped.display:Destroy()
@@ -281,7 +292,7 @@ function BaseService.Release(player: Player)
 		ped.monsterId = nil
 		ped.part.Color = LOCKED_COLOR
 		ped.ring.Color = Color3.fromRGB(60, 60, 70)
-		ped.label.Text = "🔒"
+		showLabel(ped.label, false)
 	end
 end
 

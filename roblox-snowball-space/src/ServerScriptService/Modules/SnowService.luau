@@ -18,7 +18,7 @@ local balls: { [Player]: { part: Part, last: Vector3, rot: CFrame } } = {}
 local ballFolder: Folder
 
 local function ballDiameter(snow: number): number
-	return math.clamp(2 + snow ^ 0.38, 2, 26)
+	return Config.BallDiameter(snow)
 end
 
 local function spawnFlake()

@@ -556,13 +556,48 @@ local function setSpace(space: boolean)
 		then { ClockTime = 0, Brightness = 2.6, Ambient = Color3.fromRGB(150, 145, 180), OutdoorAmbient = Color3.fromRGB(165, 160, 195) }
 		else { ClockTime = 14, Brightness = 2.2, Ambient = Color3.fromRGB(110, 120, 140), OutdoorAmbient = Color3.fromRGB(150, 160, 180) }
 	TweenService:Create(Lighting, TweenInfo.new(1.5), goal):Play()
+	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
+	if atmosphere then
+		TweenService:Create(atmosphere, TweenInfo.new(1.5), { Density = if space then 0 else 0.18 }):Play()
+	end
 end
+
+-- Fallender Schnee (nur auf der Erde, nur lokal)
+local snowAnchor = new("Part", {
+	Name = "SnowfallAnchor",
+	Anchored = true,
+	CanCollide = false,
+	CanQuery = false,
+	CanTouch = false,
+	Transparency = 1,
+	Size = Vector3.new(160, 1, 160),
+	Parent = workspace,
+})
+local snowfall = new("ParticleEmitter", {
+	Texture = "rbxasset://textures/particles/sparkles_main.dds",
+	Color = ColorSequence.new(Color3.new(1, 1, 1)),
+	LightEmission = 0.4,
+	Size = NumberSequence.new(0.35),
+	Transparency = NumberSequence.new(0.1),
+	Rate = 220,
+	Lifetime = NumberRange.new(6, 9),
+	Speed = NumberRange.new(6, 10),
+	SpreadAngle = Vector2.new(15, 15),
+	EmissionDirection = Enum.NormalId.Bottom,
+	Acceleration = Vector3.new(2, -1, 1),
+	Rotation = NumberRange.new(0, 360),
+	RotSpeed = NumberRange.new(-60, 60),
+	Parent = snowAnchor,
+})
 
 local envAcc = 0
 RunService.RenderStepped:Connect(function(dt)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+
+	snowAnchor.CFrame = CFrame.new(camera.CFrame.Position + Vector3.new(0, 40, 0))
+	snowfall.Enabled = not inSpace
 
 	if humanoid then
 		if os.clock() < shakeUntil then
@@ -579,6 +614,14 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	envAcc = 0
 	setSpace(root.Position.Y > 500)
+	-- Kamera weiter weg, wenn der Schneeball groß ist (sonst verdeckt er die Sicht)
+	local minZoom = 0.5
+	if state and state.snow > 0 and root.Position.Y < 300 then
+		minZoom = math.clamp(Config.BallDiameter(state.snow) * 2.4 + 8, 0.5, 70)
+	end
+	if player.CameraMinZoomDistance ~= minZoom then
+		player.CameraMinZoomDistance = minZoom
+	end
 	local jump = 50
 	for _, def in Config.Planets do
 		local offset = root.Position - def.position
