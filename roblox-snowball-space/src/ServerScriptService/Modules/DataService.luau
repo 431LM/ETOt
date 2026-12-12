@@ -17,6 +17,32 @@ export type PlayerData = {
 	lastOnline: number,
 	totalCaptured: number,
 	totalKills: number,
+	-- seit dem großen Update
+	xp: number,
+	level: number,
+	weapons: { [string]: boolean },
+	equippedWeapon: string,
+	ballSkins: { [string]: boolean },
+	equippedBall: string,
+	weaponSkins: { [string]: boolean },
+	equippedWeaponSkin: string,
+	eggs: { [string]: number },
+	boosts: { [string]: number }, -- Ablauf als os.time()
+	discovered: { [string]: boolean }, -- im Bestiarium gesehen (besiegt)
+	tutorial: number, -- nächster Schritt (1..10), 0 = fertig/übersprungen
+	mission: number,
+	missionProgress: number,
+	daily: { day: number, list: { any } },
+	weekly: { week: number, list: { any } },
+	bounty: { progress: number, completed: number },
+	login: { lastDay: number, streak: number },
+	starterPackOffered: boolean,
+	purchases: { [string]: boolean }, -- einmalige Produkte (Starterpaket, Skins)
+	receipts: { [string]: number }, -- bereits verarbeitete Kauf-IDs (gegen doppelte Gutschrift)
+	title: string,
+	stats: { [string]: number },
+	treasureDay: number,
+	treasures: { [string]: boolean },
 }
 
 local store: DataStore? = nil
@@ -50,6 +76,31 @@ local function defaultData(): PlayerData
 		lastOnline = os.time(),
 		totalCaptured = 0,
 		totalKills = 0,
+		xp = 0,
+		level = 1,
+		weapons = { candy_cane = true },
+		equippedWeapon = "candy_cane",
+		ballSkins = { snow = true },
+		equippedBall = "snow",
+		weaponSkins = { none = true },
+		equippedWeaponSkin = "none",
+		eggs = {},
+		boosts = {},
+		discovered = {},
+		tutorial = 1,
+		mission = 1,
+		missionProgress = 0,
+		daily = { day = -1, list = {} },
+		weekly = { week = -1, list = {} },
+		bounty = { progress = 0, completed = 0 },
+		login = { lastDay = -1, streak = 0 },
+		starterPackOffered = false,
+		purchases = {},
+		receipts = {},
+		title = "",
+		stats = { goldenFlakes = 0, chests = 0, launches = 0, bossKills = 0, hatched = 0 },
+		treasureDay = -1,
+		treasures = {},
 	}
 end
 
@@ -79,8 +130,14 @@ function DataService.Load(player: Player): PlayerData
 			end)
 			if ok then
 				if type(result) == "table" then
+					local isOld = result.tutorial == nil
 					reconcile(result, defaultData())
 					data = result
+					-- Bestehende Spieler (vor dem Update) überspringen das Tutorial
+					if isOld and (result.maxPlanet or 0) >= 1 then
+						data.tutorial = 0
+					end
+					-- alte Seltenheits-Namen sind nur Anzeige; Monster-IDs bleiben gleich
 				end
 				loaded = true
 				break
@@ -100,10 +157,28 @@ function DataService.Get(player: Player): PlayerData?
 	return profiles[player]
 end
 
-function DataService.Save(player: Player)
+function DataService.CanSave(player: Player): boolean
+	return canSave[player] == true
+end
+
+-- true = gespeichert
+function DataService.Save(player: Player): boolean
 	local data = profiles[player]
 	if not data or not store or not canSave[player] then
-		return
+		return false
+	end
+	-- alte Kauf-IDs ausdünnen (nur die letzten 60 behalten)
+	local ids = {}
+	for id, t in data.receipts do
+		table.insert(ids, { id = id, t = t })
+	end
+	if #ids > 60 then
+		table.sort(ids, function(a, b)
+			return a.t > b.t
+		end)
+		for i = 61, #ids do
+			data.receipts[ids[i].id] = nil
+		end
 	end
 	data.lastOnline = os.time()
 	for attempt = 1, 3 do
@@ -111,11 +186,12 @@ function DataService.Save(player: Player)
 			(store :: DataStore):SetAsync(key(player), data, { player.UserId })
 		end)
 		if ok then
-			return
+			return true
 		end
 		warn(string.format("[DataService] Speichern fehlgeschlagen (%d/3): %s", attempt, tostring(err)))
 		task.wait(1.5 * attempt)
 	end
+	return false
 end
 
 function DataService.Release(player: Player)

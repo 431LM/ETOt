@@ -45,22 +45,23 @@ local function openChest(planet: any, model: Model, cursed: boolean, player: Pla
 	end
 	local def = planet.def
 	local coins = math.floor(def.chestCoins * rng:NextNumber(0.8, 1.3) * (if cursed then 4 else 1))
-	ctx.AddCoins(player, coins, true)
-	ctx.Popup(player, pos + Vector3.new(0, 5, 0), "+" .. Util.Format(coins * ctx.CoinMult(player)) .. " 💰", Color3.fromRGB(255, 220, 60))
+	local paid = ctx.AddCoins(player, coins, true)
+	ctx.Popup(player, pos + Vector3.new(0, 5, 0), "+" .. Util.Format(paid) .. " 💰", Color3.fromRGB(255, 220, 60), cursed)
+	ctx.FX(pos, { kind = "chest", at = pos + Vector3.new(0, 3, 0), color = if cursed then Color3.fromRGB(200, 60, 255) else def.accentColor })
 	ctx.Sound(player, "chest")
+	data.stats.chests = (data.stats.chests or 0) + 1
+	ctx.Progress.Track(player, "chest", "any", 1)
+	ctx.Progress.AddXp(player, Config.Xp.chest)
 
 	if cursed then
 		ctx.Notify(player, "💀 Verfluchte Truhe! Ein Hinterhalt!", Color3.fromRGB(200, 90, 255))
 		ctx.Enemies.SpawnAmbush(planet, pos, 3)
 	elseif rng:NextNumber() < 0.1 then
-		-- Monster-Ei: direkt ein Monster für die Basis
-		local id = def.enemies[rng:NextInteger(1, #def.enemies)]
-		data.monsters[id] = (data.monsters[id] or 0) + 1
-		data.totalCaptured += 1
-		ctx.Notify(player, "🥚 Monster-Ei gefunden: " .. Config.Enemies[id].name .. " ist jetzt in deiner Basis!", Color3.fromRGB(120, 255, 160))
-		ctx.Bases.Refresh(player)
-	else
-		ctx.Notify(player, "🎁 Truhe geöffnet!", Color3.fromRGB(255, 230, 120))
+		-- Planeten-Ei: wird in "Eier" ausgebrütet
+		local eggId = Config.PlanetEgg[planet.index] or "frost"
+		data.eggs[eggId] = (data.eggs[eggId] or 0) + 1
+		ctx.Notify(player, "🥚 " .. Config.Eggs[eggId].name .. " gefunden! Öffne es unter „Eier“.", Color3.fromRGB(120, 255, 160))
+		ctx.MarkDirty(player)
 	end
 
 	-- Deckel fliegt weg, dann verschwinden
@@ -98,8 +99,8 @@ spawnChest = function(planet: any)
 	light.Parent = lid
 
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = if cursed then "Verfluchte Truhe öffnen" else "Truhe öffnen"
-	prompt.ObjectText = if cursed then "💀 ???" else "🎁 Geschenk"
+	prompt.ActionText = if cursed then "Verfluchte Truhe öffnen" else "Öffnen"
+	prompt.ObjectText = if cursed then "💀 ???" else "🎁 " .. planet.def.chestName
 	prompt.HoldDuration = 0.8
 	prompt.MaxActivationDistance = 12
 	prompt.RequiresLineOfSight = false
@@ -119,6 +120,58 @@ spawnChest = function(planet: any)
 	chestCount[planet.index] = (chestCount[planet.index] or 0) + 1
 end
 
+----------------------------------------------------------------------
+-- Versteckte Schätze: einer pro Planet, für jeden Spieler einmal pro Tag
+----------------------------------------------------------------------
+local function buildTreasure(planet: any)
+	local spot = planet.treasure
+	if not spot then
+		return
+	end
+	local model = Instance.new("Model")
+	model.Name = "HiddenTreasure"
+	local base = CFrame.new(spot)
+	piece(model, Vector3.new(3, 2, 2.4), base * CFrame.new(0, 1, 0), Color3.fromRGB(255, 200, 50), Enum.Material.Foil)
+	local lid = piece(model, Vector3.new(3.2, 0.7, 2.6), base * CFrame.new(0, 2.35, 0), Color3.fromRGB(255, 225, 110), Enum.Material.Foil)
+	local sparkle = Instance.new("ParticleEmitter")
+	sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparkle.Color = ColorSequence.new(Color3.fromRGB(255, 230, 120))
+	sparkle.LightEmission = 1
+	sparkle.Size = NumberSequence.new(0.4, 0)
+	sparkle.Rate = 4
+	sparkle.Lifetime = NumberRange.new(1, 1.5)
+	sparkle.Speed = NumberRange.new(1, 2)
+	sparkle.Parent = lid
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Schatz bergen"
+	prompt.ObjectText = "✨ Versteckter Schatz"
+	prompt.HoldDuration = 1
+	prompt.MaxActivationDistance = 10
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = lid
+	model.Parent = planet.folder
+
+	local key = tostring(planet.index)
+	prompt.Triggered:Connect(function(player)
+		local data = ctx.Data.Get(player)
+		if not data then
+			return
+		end
+		local day = math.floor(os.time() / 86400)
+		if data.treasureDay ~= day then
+			data.treasureDay = day
+			data.treasures = {}
+		end
+		if data.treasures[key] then
+			ctx.Notify(player, "Diesen Schatz hast du heute schon geborgen. Morgen wieder!", Color3.fromRGB(200, 210, 240))
+			return
+		end
+		data.treasures[key] = true
+		ctx.FX(spot, { kind = "chest", at = spot + Vector3.new(0, 3, 0), color = Color3.fromRGB(255, 220, 80) }, player)
+		ctx.Progress.Grant(player, { coins = planet.def.chestCoins * 12, eggs = { [Config.PlanetEgg[planet.index] or "frost"] = 1 }, xp = 25 }, "✨ Versteckter Schatz: " .. planet.def.name)
+	end)
+end
+
 function LootService.Init(c: any)
 	ctx = c
 	for _, planet in ctx.World.planets do
@@ -126,6 +179,7 @@ function LootService.Init(c: any)
 		for _ = 1, planet.def.maxChests do
 			spawnChest(planet)
 		end
+		buildTreasure(planet)
 	end
 end
 

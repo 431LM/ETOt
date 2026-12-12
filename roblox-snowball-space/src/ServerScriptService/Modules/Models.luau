@@ -2,6 +2,8 @@
 -- Jedes Modell steht mit den Füßen auf y = 0 und schaut in Richtung -Z.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
+local Weapons = require(ReplicatedStorage.Shared.Weapons)
+local Shop = require(ReplicatedStorage.Shared.Shop)
 
 local Models = {}
 
@@ -372,22 +374,246 @@ function Models.Build(enemyId: string, scaleOverride: number?): Model
 	model.Name = def.name
 	local style = Styles[def.style] or Styles.elf
 	style(model)
+	-- Secret-/Event-Varianten: eigene Farbe und Material, Augen leuchten weiter
+	if def.tint then
+		for _, d in model:GetDescendants() do
+			if d:IsA("BasePart") and d.Material ~= NEON then
+				d.Color = d.Color:Lerp(def.tint, 0.7)
+				if def.tintMaterial then
+					d.Material = def.tintMaterial
+				end
+			end
+		end
+	end
 	return finish(model, scaleOverride or def.scale)
 end
 
--- Schneeball (wird auch beim Start verwendet)
-function Models.Snowball(diameter: number): Part
+-- Schneeball (wird auch beim Start verwendet), optional mit Skin
+function Models.Snowball(diameter: number, skinId: string?): Part
+	local skin = Shop.BallSkinById[skinId or "snow"] or Shop.BallSkinById.snow
 	local ball = Instance.new("Part")
 	ball.Name = "Snowball"
 	ball.Shape = Enum.PartType.Ball
 	ball.Size = Vector3.new(diameter, diameter, diameter)
-	ball.Material = Enum.Material.Snow
-	ball.Color = Color3.fromRGB(240, 246, 255)
+	ball.Material = skin.material
+	ball.Color = skin.color
 	ball.Anchored = true
 	ball.CanCollide = false
 	ball.CanTouch = false
 	ball.CanQuery = false
+	ball.CastShadow = true
+	if skin.sparkle then
+		local sparkle = Instance.new("ParticleEmitter")
+		sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+		sparkle.Color = ColorSequence.new(skin.sparkle)
+		sparkle.LightEmission = 1
+		sparkle.Size = NumberSequence.new(0.6, 0)
+		sparkle.Rate = 12
+		sparkle.Lifetime = NumberRange.new(0.6, 1.2)
+		sparkle.Speed = NumberRange.new(1, 3)
+		sparkle.SpreadAngle = Vector2.new(180, 180)
+		sparkle.Parent = ball
+	end
+	if skin.fire then
+		local fire = Instance.new("Fire")
+		fire.Size = 4
+		fire.Heat = 6
+		fire.Color = Color3.fromRGB(255, 120, 30)
+		fire.SecondaryColor = Color3.fromRGB(255, 220, 90)
+		fire.Parent = ball
+	end
 	return ball
+end
+
+----------------------------------------------------------------------
+-- Waffen: jedes Modell ist ein Tool. Konvention: der Griff liegt in der Hand,
+-- die Klinge zeigt Richtung -Z, "oben" ist +Y (wie die ursprüngliche Zuckerstange).
+----------------------------------------------------------------------
+local function weaponPart(tool: Tool, handle: BasePart, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material?, shape: Enum.PartType?, blade: boolean?): Part
+	local p = Instance.new("Part")
+	p.Size = size
+	p.Color = color
+	p.Material = material or SMOOTH
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Massless = true
+	if shape then
+		p.Shape = shape
+	end
+	p.CFrame = handle.CFrame * offset
+	if blade then
+		p:SetAttribute("Blade", true)
+	end
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = handle
+	weld.Part1 = p
+	weld.Parent = p
+	p.Parent = tool
+	return p
+end
+
+local WeaponBuilders: { [string]: (Tool, BasePart, Color3) -> BasePart } = {}
+
+local function caneStripes(tool: Tool, handle: BasePart, a: Color3, b: Color3)
+	for i = -3, 3 do
+		weaponPart(tool, handle, Vector3.new(0.18, 0.56, 0.56), CFrame.new(0, 0, i * 0.6) * CFrame.Angles(0, rad(90), 0), if i % 2 == 0 then b else a, SMOOTH, CYL, true)
+	end
+	weaponPart(tool, handle, Vector3.new(0.5, 1.4, 0.5), CFrame.new(0, 0.45, -2.25), a, SMOOTH, nil, true)
+	return weaponPart(tool, handle, Vector3.new(0.5, 0.5, 1.0), CFrame.new(0, 1.15, -1.9), b, SMOOTH, nil, true)
+end
+
+WeaponBuilders.candy_cane = function(tool, handle, _)
+	handle.Size = Vector3.new(0.5, 0.5, 4.5)
+	handle.Color = rgb(230, 30, 40)
+	return caneStripes(tool, handle, rgb(230, 30, 40), rgb(250, 250, 250))
+end
+
+WeaponBuilders.star_cane = function(tool, handle, color)
+	handle.Size = Vector3.new(0.5, 0.5, 4.5)
+	handle.Color = rgb(255, 200, 50)
+	caneStripes(tool, handle, rgb(255, 200, 50), rgb(250, 250, 250))
+	return weaponPart(tool, handle, Vector3.new(0.9, 0.9, 0.9), CFrame.new(0, 1.6, -1.4), color, NEON, BALL)
+end
+
+WeaponBuilders.ice_blade = function(tool, handle, color)
+	handle.Size = Vector3.new(0.4, 0.4, 1.4)
+	handle.Color = rgb(40, 50, 70)
+	weaponPart(tool, handle, Vector3.new(1.8, 0.3, 0.3), CFrame.new(0, 0, -0.8), rgb(180, 220, 255), Enum.Material.Metal)
+	weaponPart(tool, handle, Vector3.new(0.22, 0.75, 4.2), CFrame.new(0, 0, -3), rgb(170, 225, 255), Enum.Material.Glass, nil, true)
+	return weaponPart(tool, handle, Vector3.new(0.1, 0.2, 4), CFrame.new(0, 0.3, -3), color, NEON, nil, true)
+end
+
+WeaponBuilders.ginger_hammer = function(tool, handle, _)
+	handle.Size = Vector3.new(0.45, 0.45, 4.2)
+	handle.Color = rgb(150, 95, 50)
+	handle.Material = Enum.Material.Wood
+	local head = weaponPart(tool, handle, Vector3.new(1.8, 1.8, 2.6), CFrame.new(0, 0, -2.4) * CFrame.Angles(0, rad(90), 0), rgb(175, 105, 55), Enum.Material.Sand, nil, true)
+	for _, x in { -0.9, 0, 0.9 } do
+		weaponPart(tool, handle, Vector3.new(0.25, 1.85, 1.85), CFrame.new(0, 0, -2.4) * CFrame.Angles(0, rad(90), 0) * CFrame.new(0, 0, x), rgb(250, 250, 250))
+	end
+	return head
+end
+
+WeaponBuilders.frost_twins = function(tool, handle, color)
+	handle.Size = Vector3.new(0.4, 0.4, 1.6)
+	handle.Color = rgb(30, 40, 60)
+	for _, dir in { -1, 1 } do
+		weaponPart(tool, handle, Vector3.new(0.2, 0.6, 3.4), CFrame.new(0, 0, dir * 2.4), rgb(200, 225, 255), Enum.Material.Metal, nil, true)
+		weaponPart(tool, handle, Vector3.new(0.08, 0.15, 3.2), CFrame.new(0, 0.25, dir * 2.4), color, NEON, nil, true)
+		weaponPart(tool, handle, Vector3.new(1.2, 0.25, 0.25), CFrame.new(0, 0, dir * 0.8), rgb(140, 180, 230), Enum.Material.Metal)
+	end
+	return handle
+end
+
+WeaponBuilders.krampus_axe = function(tool, handle, color)
+	handle.Size = Vector3.new(0.45, 0.45, 4.6)
+	handle.Color = rgb(55, 30, 25)
+	handle.Material = Enum.Material.Wood
+	local head = weaponPart(tool, handle, Vector3.new(0.35, 2.4, 2), CFrame.new(0, 0.9, -1.8), rgb(60, 55, 60), Enum.Material.Metal, nil, true)
+	weaponPart(tool, handle, Vector3.new(0.38, 2.2, 0.25), CFrame.new(0, 0.95, -0.85), color, NEON, nil, true)
+	weaponPart(tool, handle, Vector3.new(0.5, 0.9, 0.9), CFrame.new(0, -0.3, -2.2), rgb(60, 55, 60), Enum.Material.Metal)
+	-- Hörner-Verzierung
+	weaponPart(tool, handle, Vector3.new(0.3, 0.3, 1.2), CFrame.new(0, 0, -2.9) * CFrame.Angles(rad(-35), 0, 0), rgb(230, 220, 200))
+	return head
+end
+
+WeaponBuilders.shadow_blade = function(tool, handle, color)
+	handle.Size = Vector3.new(0.35, 0.35, 1.5)
+	handle.Color = rgb(20, 15, 25)
+	weaponPart(tool, handle, Vector3.new(0.9, 0.2, 0.9), CFrame.new(0, 0, -0.8) * CFrame.Angles(0, rad(45), 0), color, NEON)
+	local last = handle
+	for i = 0, 4 do
+		last = weaponPart(tool, handle, Vector3.new(0.18, 0.55, 1.05), CFrame.new(0, i * 0.07, -1.4 - i * 0.95) * CFrame.Angles(rad(-i * 2.5), 0, 0), rgb(35, 20, 50), Enum.Material.Metal, nil, true)
+	end
+	weaponPart(tool, handle, Vector3.new(0.06, 0.12, 4.6), CFrame.new(0, 0.28, -3.3), color, NEON, nil, true)
+	return last
+end
+
+WeaponBuilders.aurora_blade = function(tool, handle, color)
+	handle.Size = Vector3.new(0.4, 0.4, 1.6)
+	handle.Color = rgb(230, 230, 240)
+	weaponPart(tool, handle, Vector3.new(2.2, 0.35, 0.35), CFrame.new(0, 0, -0.9), rgb(255, 215, 90), Enum.Material.Foil)
+	local blade = weaponPart(tool, handle, Vector3.new(0.3, 1.1, 5.2), CFrame.new(0, 0, -3.6), rgb(170, 255, 230), Enum.Material.Glass, nil, true)
+	weaponPart(tool, handle, Vector3.new(0.12, 0.4, 5), CFrame.new(0, 0, -3.6), color, NEON, nil, true)
+	local light = Instance.new("PointLight")
+	light.Color = color
+	light.Range = 10
+	light.Brightness = 2
+	light.Parent = blade
+	local sparkle = Instance.new("ParticleEmitter")
+	sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparkle.Color = ColorSequence.new(color, rgb(170, 110, 255))
+	sparkle.LightEmission = 1
+	sparkle.Size = NumberSequence.new(0.4, 0)
+	sparkle.Rate = 10
+	sparkle.Lifetime = NumberRange.new(0.4, 0.8)
+	sparkle.Speed = NumberRange.new(0.5, 1.5)
+	sparkle.Parent = blade
+	return blade
+end
+
+function Models.Weapon(weaponId: string, skinId: string?): Tool
+	local def = Weapons.ById[weaponId] or Weapons.ById[Weapons.Default]
+	local tool = Instance.new("Tool")
+	tool.Name = def.name
+	tool.ToolTip = def.special.name .. " (Spezial)"
+	tool.CanBeDropped = false
+	tool.RequiresHandle = true
+	tool:SetAttribute("WeaponId", def.id)
+
+	local handle = Instance.new("Part")
+	handle.Name = "Handle"
+	handle.Material = SMOOTH
+	handle.CanCollide = false
+	handle.CanQuery = false
+	handle.CanTouch = false
+	handle.Massless = true
+	handle.Parent = tool
+
+	local builder = WeaponBuilders[def.id] or WeaponBuilders.candy_cane
+	local tip = builder(tool, handle, def.color)
+
+	-- Schwung-Spur (wird beim Angriff kurz eingeschaltet)
+	local a0 = Instance.new("Attachment")
+	a0.Name = "TrailA"
+	a0.Parent = handle
+	local a1 = Instance.new("Attachment")
+	a1.Name = "TrailB"
+	a1.Parent = tip
+	local trail = Instance.new("Trail")
+	trail.Name = "SwingTrail"
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Color = ColorSequence.new(def.color)
+	trail.LightEmission = 0.8
+	trail.Transparency = NumberSequence.new(0.2, 1)
+	trail.Lifetime = 0.18
+	trail.FaceCamera = true
+	trail.Enabled = false
+	trail.Parent = handle
+
+	-- Waffen-Skin färbt die Klingenteile
+	local skin = Weapons.SkinById[skinId or "none"]
+	if skin and skin.color then
+		for _, d in tool:GetDescendants() do
+			if d:IsA("BasePart") and d:GetAttribute("Blade") then
+				d.Color = skin.color
+				if skin.material then
+					d.Material = skin.material
+				end
+			end
+		end
+		trail.Color = ColorSequence.new(skin.color)
+	end
+
+	local slash = Instance.new("Sound")
+	slash.Name = "Swing"
+	slash.SoundId = "rbxasset://sounds/swordslash.wav"
+	slash.Volume = 0.6
+	slash.PlaybackSpeed = math.clamp(0.45 / def.cooldown, 0.7, 1.4)
+	slash.Parent = handle
+	return tool
 end
 
 return Models

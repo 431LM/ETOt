@@ -31,22 +31,58 @@ lighting.Technology = roblox.Enum.Technology.Future -- moderne Beleuchtung mit e
 game:GetService("Players")
 game:GetService("SoundService")
 
-local replicated = game:GetService("ReplicatedStorage")
-local shared = folder("Shared", replicated)
-script("ModuleScript", "Config", "src/ReplicatedStorage/Shared/Config.luau", shared)
-script("ModuleScript", "Util", "src/ReplicatedStorage/Shared/Util.luau", shared)
-
-local sss = game:GetService("ServerScriptService")
-script("Script", "Main", "src/ServerScriptService/Main.server.luau", sss)
-local modules = folder("Modules", sss)
-for _, name in { "DataService", "WorldBuilder", "Models", "BaseService", "EnemyService", "SnowService", "LootService" } do
-	script("ModuleScript", name, "src/ServerScriptService/Modules/" .. name .. ".luau", modules)
+-- Alle Skripte aus src/ übernehmen (wie Rojo):
+--   *.server.luau -> Script, *.client.luau -> LocalScript, sonst ModuleScript, Ordner -> Folder
+local function className(file: string): (string, string)
+	if file:match("%.server%.luau$") then
+		return "Script", (file:gsub("%.server%.luau$", ""))
+	elseif file:match("%.client%.luau$") then
+		return "LocalScript", (file:gsub("%.client%.luau$", ""))
+	end
+	return "ModuleScript", (file:gsub("%.luau$", ""))
 end
 
+local sourcemap = { name = "Game", className = "DataModel", children = {} }
+
+local function addDir(dir: string, parent: any, mapNode: any)
+	local entries = fs.readDir(dir)
+	table.sort(entries)
+	for _, entry in entries do
+		local path = dir .. "/" .. entry
+		if fs.isDir(path) then
+			local f = folder(entry, parent)
+			local node = { name = entry, className = "Folder", children = {} }
+			table.insert(mapNode.children, node)
+			addDir(path, f, node)
+		elseif entry:match("%.luau$") then
+			local cls, name = className(entry)
+			script(cls, name, path, parent)
+			table.insert(mapNode.children, { name = name, className = cls, filePaths = { path } })
+		end
+	end
+end
+
+local roots = {
+	{ dir = "src/ReplicatedStorage", parent = game:GetService("ReplicatedStorage"), name = "ReplicatedStorage" },
+	{ dir = "src/ServerScriptService", parent = game:GetService("ServerScriptService"), name = "ServerScriptService" },
+}
 local starterPlayer = game:GetService("StarterPlayer")
 local sps = Instance.new("StarterPlayerScripts")
 sps.Parent = starterPlayer
-script("LocalScript", "Client", "src/StarterPlayerScripts/Client.client.luau", sps)
+table.insert(roots, { dir = "src/StarterPlayerScripts", parent = sps, name = "StarterPlayerScripts" })
+
+for _, root in roots do
+	local node = { name = root.name, className = if root.name == "StarterPlayerScripts" then "StarterPlayerScripts" else root.name, children = {} }
+	if root.name == "StarterPlayerScripts" then
+		table.insert(sourcemap.children, { name = "StarterPlayer", className = "StarterPlayer", children = { node } })
+	else
+		table.insert(sourcemap.children, node)
+	end
+	addDir(root.dir, root.parent, node)
+end
+
+local serde = require("@lune/serde")
+fs.writeFile("sourcemap.json", serde.encode("json", sourcemap, true))
 
 fs.writeFile("SnowballToSpace.rbxl", roblox.serializePlace(game))
 print("✔ SnowballToSpace.rbxl gebaut")

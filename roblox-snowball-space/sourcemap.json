@@ -1,119 +1,195 @@
 {
- "name": "Game",
- "className": "DataModel",
- "children": [
-  {
-   "name": "ReplicatedStorage",
-   "className": "ReplicatedStorage",
-   "children": [
+  "children": [
     {
-     "name": "Shared",
-     "className": "Folder",
-     "children": [
-      {
-       "name": "Config",
-       "className": "ModuleScript",
-       "filePaths": [
-        "src/ReplicatedStorage/Shared/Config.luau"
-       ]
-      },
-      {
-       "name": "Util",
-       "className": "ModuleScript",
-       "filePaths": [
-        "src/ReplicatedStorage/Shared/Util.luau"
-       ]
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "name": "ServerScriptService",
-   "className": "ServerScriptService",
-   "children": [
-    {
-     "name": "Main",
-     "className": "Script",
-     "filePaths": [
-      "src/ServerScriptService/Main.server.luau"
-     ]
+      "children": [
+        {
+          "children": [
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Config.luau"
+              ],
+              "name": "Config"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Events.luau"
+              ],
+              "name": "Events"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Quests.luau"
+              ],
+              "name": "Quests"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Shop.luau"
+              ],
+              "name": "Shop"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Util.luau"
+              ],
+              "name": "Util"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Weapons.luau"
+              ],
+              "name": "Weapons"
+            }
+          ],
+          "className": "Folder",
+          "name": "Shared"
+        }
+      ],
+      "className": "ReplicatedStorage",
+      "name": "ReplicatedStorage"
     },
     {
-     "name": "Modules",
-     "className": "Folder",
-     "children": [
-      {
-       "name": "DataService",
-       "className": "ModuleScript",
-       "filePaths": [
-        "src/ServerScriptService/Modules/DataService.luau"
-       ]
-      },
-      {
-       "name": "WorldBuilder",
-       "className": "ModuleScript",
-       "filePaths": [
-        "src/ServerScriptService/Modules/WorldBuilder.luau"
-       ]
-      },
-      {
-       "name": "Models",
-       "className": "ModuleScript",
-       "filePaths": [
-        "src/ServerScriptService/Modules/Models.luau"
-       ]
-      },
-      {
-       "name": "BaseService",
-       "className": "ModuleScript",
-       "filePaths": [
-        "src/ServerScriptService/Modules/BaseService.luau"
-       ]
-      },
-      {
-       "name": "EnemyService",
-       "className": "ModuleScript",
-       "filePaths": [
-        "src/ServerScriptService/Modules/EnemyService.luau"
-       ]
-      },
-      {
-       "name": "SnowService",
-       "className": "ModuleScript",
-       "filePaths": [
-        "src/ServerScriptService/Modules/SnowService.luau"
-       ]
-      },
-      {
-       "name": "LootService",
-       "className": "ModuleScript",
-       "filePaths": [
-        "src/ServerScriptService/Modules/LootService.luau"
-       ]
-      }
-     ]
-    }
-   ]
-  },
-  {
-   "name": "StarterPlayer",
-   "className": "StarterPlayer",
-   "children": [
+      "children": [
+        {
+          "className": "Script",
+          "filePaths": [
+            "src/ServerScriptService/Main.server.luau"
+          ],
+          "name": "Main"
+        },
+        {
+          "children": [
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Modules/BaseService.luau"
+              ],
+              "name": "BaseService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Modules/CombatService.luau"
+              ],
+              "name": "CombatService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Modules/DataService.luau"
+              ],
+              "name": "DataService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Modules/EggService.luau"
+              ],
+              "name": "EggService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Modules/EnemyService.luau"
+              ],
+              "name": "EnemyService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Modules/LootService.luau"
+              ],
+              "name": "LootService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Modules/Models.luau"
+              ],
+              "name": "Models"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Modules/MonetizationService.luau"
+              ],
+              "name": "MonetizationService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Modules/ProgressService.luau"
+              ],
+              "name": "ProgressService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Modules/SnowService.luau"
+              ],
+              "name": "SnowService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Modules/WorldBuilder.luau"
+              ],
+              "name": "WorldBuilder"
+            }
+          ],
+          "className": "Folder",
+          "name": "Modules"
+        }
+      ],
+      "className": "ServerScriptService",
+      "name": "ServerScriptService"
+    },
     {
-     "name": "StarterPlayerScripts",
-     "className": "StarterPlayerScripts",
-     "children": [
-      {
-       "name": "Client",
-       "className": "LocalScript",
-       "filePaths": [
-        "src/StarterPlayerScripts/Client.client.luau"
-       ]
-      }
-     ]
+      "children": [
+        {
+          "children": [
+            {
+              "className": "LocalScript",
+              "filePaths": [
+                "src/StarterPlayerScripts/Client.client.luau"
+              ],
+              "name": "Client"
+            },
+            {
+              "children": [
+                {
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/StarterPlayerScripts/UI/Effects.luau"
+                  ],
+                  "name": "Effects"
+                },
+                {
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/StarterPlayerScripts/UI/Kit.luau"
+                  ],
+                  "name": "Kit"
+                }
+              ],
+              "className": "Folder",
+              "name": "UI"
+            }
+          ],
+          "className": "StarterPlayerScripts",
+          "name": "StarterPlayerScripts"
+        }
+      ],
+      "className": "StarterPlayer",
+      "name": "StarterPlayer"
     }
-   ]
-  }
- ]
+  ],
+  "className": "DataModel",
+  "name": "Game"
 }

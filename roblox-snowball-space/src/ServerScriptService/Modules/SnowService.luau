@@ -15,7 +15,11 @@ local rng = Random.new()
 local flakeFolder: Folder
 local flakeCount = 0
 local balls: { [Player]: { part: Part, last: Vector3, rot: CFrame } } = {}
+local flakes: { [Part]: boolean } = {}
+local MAGNET_RANGE = 22
 local ballFolder: Folder
+
+local collectFlake: (Part, Player) -> ()
 
 local function ballDiameter(snow: number): number
 	return Config.BallDiameter(snow)
@@ -42,35 +46,51 @@ local function spawnFlake()
 		light.Parent = flake
 	end
 	flakeCount += 1
+	flakes[flake] = true
 
-	local taken = false
 	flake.Touched:Connect(function(hit)
-		if taken then
-			return
-		end
 		local character = hit:FindFirstAncestorOfClass("Model")
 		local player = character and Players:GetPlayerFromCharacter(character)
-		if not player then
-			return
+		if player then
+			collectFlake(flake, player)
 		end
-		local data = ctx.Data.Get(player)
-		if not data then
-			return
-		end
-		taken = true
-		local amount = Config.SnowPerFlake(data.upgrades.growth or 0) * ctx.SnowMult(player)
-		if golden then
-			amount *= Config.GoldenFlakeMult
-		end
-		data.snow += amount
-		ctx.Popup(player, flake.Position + Vector3.new(0, 2, 0), "+" .. Util.Format(amount) .. " ❄️", if golden then Color3.fromRGB(255, 220, 80) else Color3.fromRGB(170, 230, 255))
-		ctx.Sound(player, if golden then "golden" else "flake")
-		ctx.MarkDirty(player)
-		flake:Destroy()
-		flakeCount -= 1
-		task.delay(rng:NextNumber(2, 5), spawnFlake)
 	end)
 	flake.Parent = flakeFolder
+end
+
+collectFlake = function(flake: Part, player: Player)
+	if not flakes[flake] then
+		return
+	end
+	local data = ctx.Data.Get(player)
+	if not data then
+		return
+	end
+	flakes[flake] = nil
+	local golden = flake:GetAttribute("Golden") == true
+	local oldDiameter = ballDiameter(data.snow)
+	local amount = math.floor(Config.SnowPerFlake(data.upgrades.growth or 0) * ctx.SnowMult(player))
+	if golden then
+		amount *= Config.GoldenFlakeMult
+		data.stats.goldenFlakes = (data.stats.goldenFlakes or 0) + 1
+	end
+	data.snow += amount
+	ctx.Popup(player, flake.Position + Vector3.new(0, 2, 0), "+" .. Util.Format(amount) .. " ❄️", if golden then Color3.fromRGB(255, 220, 80) else Color3.fromRGB(170, 230, 255), golden)
+	ctx.Sound(player, if golden then "golden" else "flake")
+	-- Wachstums-Effekt, wenn der Ball sichtbar größer wird
+	local b = balls[player]
+	if b and math.floor(ballDiameter(data.snow)) > math.floor(oldDiameter) then
+		ctx.FX(b.part.Position, { kind = "grow", at = b.part.Position, size = ballDiameter(data.snow) }, player)
+	end
+	ctx.Progress.Track(player, "flake", "any", 1)
+	ctx.Progress.Track(player, "flakes", "any", 1)
+	if golden then
+		ctx.Progress.Track(player, "golden", "any", 1)
+	end
+	ctx.MarkDirty(player)
+	flake:Destroy()
+	flakeCount -= 1
+	task.delay(rng:NextNumber(2, 5), spawnFlake)
 end
 
 local function removeBall(player: Player)
@@ -94,7 +114,8 @@ local function updateBalls()
 		end
 		local b = balls[player]
 		if not b then
-			local part = Models.Snowball(2)
+			local skin = if ctx.Monetization.OwnsBallSkin(player, data.equippedBall) then data.equippedBall else "snow"
+			local part = Models.Snowball(2, skin)
 			part.Parent = ballFolder
 			b = { part = part, last = root.Position, rot = CFrame.identity }
 			balls[player] = b
@@ -117,6 +138,16 @@ end
 local function bezier(p0: Vector3, p1: Vector3, p2: Vector3, t: number): Vector3
 	local u = 1 - t
 	return p0 * (u * u) + p1 * (2 * u * t) + p2 * (t * t)
+end
+
+function SnowService.RefreshSkin(player: Player)
+	removeBall(player)
+end
+
+function SnowService.IsNearRamp(player: Player): boolean
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	return root ~= nil and (root.Position - Config.RampPosition).Magnitude <= 40
 end
 
 function SnowService.Launch(player: Player)
@@ -149,11 +180,16 @@ function SnowService.Launch(player: Player)
 	end
 	local diameter = ballDiameter(data.snow)
 	data.snow = 0
+	data.stats.launches = (data.stats.launches or 0) + 1
 	ctx.MarkDirty(player)
+	ctx.Progress.Track(player, "launch", tostring(target.index), 1)
+	ctx.Progress.AddXp(player, Config.Xp.launch)
+	ctx.FX(Config.RampPosition, { kind = "launch", at = ctx.World.rampTop }, nil, 600)
 
 	ctx.Flying[player] = true
 	removeBall(player)
-	local ball = Models.Snowball(math.min(diameter, 14))
+	local skin = if ctx.Monetization.OwnsBallSkin(player, data.equippedBall) then data.equippedBall else "snow"
+	local ball = Models.Snowball(math.min(diameter, 14), skin)
 	local fire = Instance.new("Fire")
 	fire.Size = 12
 	fire.Heat = 20
@@ -210,9 +246,12 @@ function SnowService.Launch(player: Player)
 	end
 	ctx.Flying[player] = false
 	ctx.LastPlanet[player] = target
-	ctx.Notify(player, "🌍 Gelandet auf " .. target.def.name .. "!", target.def.accentColor)
 	if firstTime then
+		ctx.Remotes.Discover:FireClient(player, target.index)
 		ctx.Notify(player, "🔓 Neuer Planet! Über „Planeten“ kannst du jetzt jederzeit hierher reisen.", Color3.fromRGB(120, 255, 160))
+		ctx.Progress.CheckState(player)
+	else
+		ctx.Notify(player, "🌍 Gelandet auf " .. target.def.name .. "!", target.def.accentColor)
 	end
 end
 
@@ -243,6 +282,26 @@ function SnowService.Init(c: any)
 		if acc >= 1 / 20 then
 			acc = 0
 			updateBalls()
+		end
+	end)
+
+	-- Auto Collect: Magnet zieht Flocken in der Nähe ein
+	task.spawn(function()
+		while true do
+			task.wait(0.25)
+			for _, player in Players:GetPlayers() do
+				if ctx.Monetization.HasPass(player, "AutoCollect") then
+					local character = player.Character
+					local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+					if root and root.Position.Y < 100 then
+						for flake in flakes do
+							if (flake.Position - root.Position).Magnitude <= MAGNET_RANGE then
+								collectFlake(flake, player)
+							end
+						end
+					end
+				end
+			end
 		end
 	end)
 end

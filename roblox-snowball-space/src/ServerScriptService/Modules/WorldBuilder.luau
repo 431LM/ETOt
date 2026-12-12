@@ -14,6 +14,8 @@ export type PlanetInfo = {
 	radius: number,
 	landing: CFrame,
 	portalPrompt: ProximityPrompt,
+	arena: Vector3,
+	treasure: Vector3,
 }
 
 export type World = {
@@ -521,6 +523,66 @@ local function buildPlanet(map: Folder, index: number, def: Config.PlanetDef): P
 	portalPrompt.RequiresLineOfSight = false
 	portalPrompt.Parent = portal
 
+	-- Boss-Arena: leuchtender Ring mit Säulen, gegenüber vom Landeplatz
+	local arena = c + Vector3.new(0, 0, -r * 0.45)
+	local arenaRadius = 34
+	part(folder, {
+		Name = "ArenaFloor",
+		Shape = Enum.PartType.Cylinder,
+		Size = Vector3.new(0.3, arenaRadius * 2, arenaRadius * 2),
+		CFrame = CFrame.new(arena + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, 0, rad(90)),
+		Color = def.planetColor:Lerp(Color3.new(0, 0, 0), 0.4),
+		Material = Enum.Material.Slate,
+		CanCollide = false,
+	})
+	for i = 0, 7 do
+		local a = i / 8 * math.pi * 2
+		local p = arena + Vector3.new(math.cos(a) * arenaRadius, 0, math.sin(a) * arenaRadius)
+		part(folder, {
+			Size = Vector3.new(3, 16, 3),
+			Position = p + Vector3.new(0, 8, 0),
+			Color = Color3.fromRGB(35, 30, 40),
+			Material = Enum.Material.Basalt,
+		})
+		local flame = part(folder, {
+			Shape = Enum.PartType.Ball,
+			Size = Vector3.new(3, 3, 3),
+			Position = p + Vector3.new(0, 17.5, 0),
+			Color = def.accentColor,
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+		})
+		local fire = Instance.new("Fire")
+		fire.Color = def.accentColor
+		fire.SecondaryColor = Color3.new(1, 1, 1)
+		fire.Size = 5
+		fire.Parent = flame
+	end
+	for i = 0, 31 do
+		local a = i / 32 * math.pi * 2
+		local seg = part(folder, {
+			Size = Vector3.new(arenaRadius * 2 * math.pi / 32 + 0.4, 0.3, 1.2),
+			CFrame = CFrame.new(arena + Vector3.new(0, 0.35, 0)) * CFrame.Angles(0, -a, 0) * CFrame.new(0, 0, -arenaRadius),
+			Color = def.accentColor,
+			Material = Enum.Material.Neon,
+			CanCollide = false,
+		})
+		seg.CastShadow = false
+	end
+	billboard(part(folder, { Size = Vector3.new(1, 1, 1), Position = arena + Vector3.new(0, 24, 0), Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false }), "⚔️ BOSS-ARENA", def.accentColor, UDim2.fromScale(22, 4), 0, 400)
+
+	-- Versteckter Schatz: hinter einem Felsen am Rand, seitlich vom Landeplatz
+	local tAngle = rng:NextNumber(0.3, 1.2) * (if index % 2 == 0 then 1 else -1)
+	local treasure = c + Vector3.new(math.sin(tAngle) * (r - 14), 0, math.cos(tAngle) * (r - 14) - r * 0.2)
+	for k = 0, 2 do
+		part(folder, {
+			Size = Vector3.new(7 - k, 6 - k, 4),
+			CFrame = CFrame.new(treasure + Vector3.new((k - 1) * 4, 3 - k * 0.5, -4)) * CFrame.Angles(0, rng:NextNumber(0, 1), 0),
+			Color = def.planetColor:Lerp(Color3.new(0, 0, 0), 0.3),
+			Material = Enum.Material.Rock,
+		})
+	end
+
 	-- Großer Name über dem Planeten
 	local nameAnchor = part(folder, {
 		Size = Vector3.new(1, 1, 1),
@@ -540,6 +602,8 @@ local function buildPlanet(map: Folder, index: number, def: Config.PlanetDef): P
 		radius = r,
 		landing = CFrame.new(landingPos + Vector3.new(0, 4, 0)) * CFrame.Angles(0, 0, 0),
 		portalPrompt = portalPrompt,
+		arena = arena,
+		treasure = treasure,
 	}
 end
 

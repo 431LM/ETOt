@@ -1,73 +1,93 @@
 # ❄️🚀 Snowball to Space: Krampus Planets
 
-Ein komplettes Roblox-Spiel: Schneeball rollen, ins All starten, auf Horror-Weihnachtsplaneten landen,
-Beute looten, Krampus & Co. besiegen, ihre Seelen einfangen und in der eigenen Basis Münzen pro Sekunde verdienen.
+Roblox-Spiel: Schneeball rollen, ins All starten, auf Horror-Weihnachtsplaneten kämpfen, Monster fangen,
+Eier ausbrüten und in der eigenen Basis Münzen pro Sekunde verdienen.
 
-**Fertige Datei:** `SnowballToSpace.rbxl`. Die ganze Map, alle Monster und die Oberfläche werden beim Start per Skript gebaut.
-Du brauchst keine Assets, Plugins oder Toolbox-Modelle.
+**Fertige Datei:** `SnowballToSpace.rbxl`. Map, Monster, Waffen und Oberfläche werden beim Start per Skript gebaut.
+Es werden keine Assets, Plugins oder Toolbox-Modelle gebraucht.
 
-## Spielablauf
+## Spielablauf (Kern-Loop)
 
-1. **Schneefeld (Erde):** Laufe über Schneeflocken ❄️, dein Schneeball wächst (+1 pro Flocke). Goldene Flocken zählen ×10.
-2. **Startrampe:** Halte **E** (oder tippe auf dem Tablet). Deine **Startkraft** = Schnee × Booster.
-   Je mehr Kraft, desto weiter fliegst du, und du landest auf dem besten erreichbaren Planeten.
-3. **Planeten** (jeder einmal erreicht = jederzeit per Menü „Planeten“ besuchbar):
+Schnee sammeln → Startkraft → Planet → Monster besiegen und fangen → Basis-Einkommen → Upgrades und Waffen → weiter entfernte Planeten.
 
-| Planet | Startkraft | Monster | Boss |
-|---|---|---|---|
-| Frostmond (niedrige Schwerkraft) | 30 | Böser Elf, Spuk-Schneemann | Frostgeist |
-| Lebkuchen-Planet | 300 | Lebkuchen-Ghoul, Nussknacker-Zombie | Zuckerhexe |
-| Krampus-Planet | 2.000 | Schiach-Percht, Krampus | Krampus-König |
-| Schwarzer Nordpol | 10.000 | Schatten-Rentier, Krampus | Der Dunkle Weihnachtsmann |
+| Planet | Startkraft | Monster | Boss | Secret |
+|---|---|---|---|---|
+| Frostmond | 30 | Böser Elf, Spuk-Schneemann | Frostgeist | Goldener Elf |
+| Lebkuchen-Planet | 300 | Lebkuchen-Ghoul, Nussknacker-Zombie | Zuckerhexe | – |
+| Krampus-Planet | 2.000 | Schiach-Percht, Krampus | Krampus-König | Kristall-Krampus |
+| Schwarzer Nordpol | 10.000 | Schatten-Rentier, Krampus | Dunkler Weihnachtsmann | – |
 
-4. **Kämpfen:** Mit der **Zuckerstange** zuschlagen (Klick/Tippen). Besiegte Monster geben Münzen,
-   manchmal erscheint ihre **Seele** 👻. Mit E/Tippen einfangen, dann steht das Monster in deiner Basis.
-5. **Looten:** Geschenk-Truhen 🎁 geben Münzen, manchmal ein **Monster-Ei**. Verfluchte Truhen 💀 geben ×4 Münzen, aber es gibt einen Hinterhalt.
-6. **Basis:** Jeder Spieler bekommt ein Grundstück. Gefangene Monster stehen auf Sockeln und erzeugen **Münzen pro Sekunde** im
-   **Tresor** (drauflaufen = einsammeln). Die wertvollsten Monster werden automatisch ausgestellt.
-   Offline-Einnahmen: 50 %, maximal 2 Stunden.
-7. **Shop-Upgrades:** Schneewachstum, Raketen-Booster, Schwert, Rüstung, Tempo, Basis-Ausbau (mehr Sockel + Einkommens-Multiplikator).
+Jeder Planet hat eine Boss-Arena, eigene Truhen, eine eigene Lichtstimmung und einen versteckten Tagesschatz.
 
-Gespeichert wird automatisch (DataStore): beim Verlassen, alle 90 Sekunden und beim Herunterfahren des Servers.
+## Was eingebaut ist
 
-**Steuerung PC:** WASD, Leertaste, E = interagieren, Klick = Schlag, B = Shop, P = Planeten, C = Sammlung, H = Basis.
-**Tablet/Handy:** Joystick, Knöpfe links, Tippen auf die Prompts.
+- **Oberfläche:** kompakt und responsiv (Handy, Tablet, PC), Neuaufbau bei Größenänderung.
+  - Oben: Münzen, Schnee, Startkraft, Level und Ort.
+  - Links: Shop, Upgrades, Eier, Sammlung, Planeten, Quests.
+  - Rechts: Event, Tutorial oder Mission, nächster Planet, Tagesaufgaben, aktive Boosts.
+  - Unten: Kontext-Knöpfe (Starten, Einsammeln, Basis …) und Hinweise wie „Noch 12 Schnee bis zum Frostmond!“.
+- **Tutorial:** 10 Schritte mit Leuchtpfeil zum Ziel, Belohnung am Ende und Überspringen-Knopf.
+- **Kampf:**
+  - 8 Waffen mit eigenem Modell, Tempo, Kombo, Finisher, Krit, Rückstoß und Spezialfähigkeit.
+  - Ausweichen mit Unverwundbarkeit; Gegner zeigen Angriffe vorher als roten Kreis an.
+  - Bosse: Stampfen, Ansturm, ab 50 %/25 % Leben rufen sie Helfer.
+  - Schadenszahlen und Trefferreaktionen.
+- **Sammlung:**
+  - 7 Seltenheiten (Common bis Secret) und Bestiarium mit Fundort, Fangchance und Einkommen.
+  - Fang-Animation, die mit der Seltenheit stärker wird.
+  - 6 Eier-Sorten; die Chancen stehen offen im Spiel.
+- **Basis:** bis zu 28 Sockel und Deko je Ausbaustufe. Der Tresor wird animiert; Offline-Einnahmen berechnet der Server.
+- **Quests:** Missionen, 3 Tages- und 3 Wochenaufgaben, endloses Kopfgeld und eine 7-Tage-Login-Serie. Belohnungen gibt der Server automatisch.
+- **Events:** Weihnachts-Event vom 1.12.2026 bis 7.1.2027 (UTC) mit +25 % Münzen, Event-Boss „Eis-Golem“ und Event-Ei.
+- **Shop:**
+  - Starterpaket, Game Passes, Developer Products, Schneeball- und Waffen-Skins.
+  - Preise kommen live von Roblox; es gibt keine Fake-Rabatte und keine Fake-Timer.
+  - Käufe werden sicher verarbeitet: keine Doppelgutschrift, Speichern vor der Bestätigung.
+- **Sicherheit:**
+  - Der Server prüft Cooldowns, Reichweite, Fänge, Teleports und Käufe.
+  - Rate-Limits auf allen Remotes.
+  - Nach einem fehlgeschlagenen Laden wird nie gespeichert, damit kein Spielstand überschrieben wird.
 
-## Veröffentlichen (einmalig ca. 5 Minuten, nur am PC oder Mac)
+**Steuerung PC:** Klick = Schlag, F = Spezial, Q = Ausweichen, B = Upgrades, G = Eier, C = Sammlung, P = Planeten, J = Quests, H = Basis.
+**Tablet/Handy:** Joystick, Knöpfe ⚔️ (gedrückt halten), ⚡ (Spezial) und 💨 (Ausweichen) neben dem Sprung-Knopf.
 
-Roblox Studio gibt es nur für Windows und Mac, nicht für iPad. Das Veröffentlichen geht nur über dein eigenes Roblox-Konto.
+## ⚠️ Was du noch im Creator Hub einstellen musst
 
-1. **Roblox Studio** installieren: <https://create.roblox.com>, dort anmelden.
-2. `SnowballToSpace.rbxl` doppelklicken (oder in Studio: *File → Open from File*).
-3. Zum Testen **Play** (F5) drücken.
-4. *File → Publish to Roblox* → **Create new experience** → Name: *Snowball to Space: Krampus Planets*, Genre: Adventure → **Create**.
-5. *Home → Game Settings*:
-   - **Security** → *Enable Studio Access to API Services* **an** (damit das Speichern auch in Studio funktioniert) → Save.
-   - **Permissions** → *Playability*: **Public** → Save.
-   - Optional bei **Places** → *Server Fill*: **Max Players = 12** (es gibt 12 Basen pro Server).
-6. Im Creator Hub (create.roblox.com → dein Spiel) den Fragebogen **Maturity & Compliance Questionnaire** ausfüllen
-   (Horror-Weihnachtsmonster, cartoonhafte Gewalt ohne Blut). Erst danach kann das Spiel öffentlich sein.
-7. Fertig! Das Spiel ist jetzt auf Roblox spielbar, auch auf deinem iPad.
+Diese Dinge kann man nicht im Code erledigen. Ohne sie läuft das Spiel trotzdem. Shop-Artikel ohne ID zeigen „Bald verfügbar“.
 
-## Game Passes (optional, Geld verdienen)
-
-1. Creator Hub → dein Spiel → *Monetization → Passes* → zwei Passes erstellen („2× Münzen“, „2× Schnee“).
-2. Die **Pass-IDs** in `src/ReplicatedStorage/Shared/Config.luau` bei `Config.GamePasses` eintragen
-   (in Studio: *ReplicatedStorage → Shared → Config*). Die Kauf-Knöpfe erscheinen dann automatisch im Shop.
-3. Erneut *Publish to Roblox*.
-
-## Anpassen
-
-Alle Zahlen (Preise, Monster-Leben, Einkommen, Planeten-Anforderungen) stehen in **`Config`**.
+1. **Game Passes anlegen** (Creator Hub → dein Spiel → *Monetization → Passes*):
+   2× Münzen, 2× Schnee, VIP, Extra Monster Storage, Auto Collect, Lucky Hatch.
+2. **Developer Products anlegen** (*Monetization → Developer Products*):
+   Starterpaket, Premium-Ei, 3 Premium-Eier, 2× Münzen 15 Min, 2× Schnee 15 Min, Glück 15 Min,
+   Galaxie-Schneeball, Lava-Schneeball, Gold-Waffenskin, Leere-Waffenskin.
+3. Die **IDs** in `src/ReplicatedStorage/Shared/Shop.luau` beim jeweiligen Eintrag (`id = 0`) eintragen, oder sie einfach Claude schicken.
+   Den Preis legst du nur im Creator Hub fest; das Spiel liest ihn automatisch aus.
+4. **Musik (optional):** Audio-IDs aus dem Creator Store in `Config.luau` eintragen (`music = 0` je Planet, `Config.EarthMusic`).
+5. **Spiel-Einstellungen:**
+   - Name „Snowball to Space: Krampus Planets“.
+   - *Permissions → Public*.
+   - *Maturity & Compliance Questionnaire*: cartoonhafte Gewalt, kein Blut, Horror-Weihnachtsthema.
+   - Max. 12 Spieler pro Server (es gibt 12 Basen).
+6. **Icon und Thumbnails** hochladen. Vorschlag: ein riesiger Schneeball mit Raketenflamme vor einem roten Krampus-Planeten,
+   Text „ROLL TO SPACE!“.
+7. **Beschreibung (Vorschlag):**
+   „Roll den größten Schneeball, schieß dich ins All und fang gruselige Weihnachtsmonster! 4 Planeten, Bosse, 8 Waffen,
+   Secret-Monster, Eier und deine eigene Basis, die für dich Münzen verdient.“
 
 ## Projektstruktur
 
 ```
-src/ReplicatedStorage/Shared/   Config (Balancing), Util
-src/ServerScriptService/        Main (Hauptskript)
-  Modules/                      DataService, WorldBuilder, Models, BaseService,
-                                EnemyService, SnowService, LootService
-src/StarterPlayerScripts/       Client (HUD, Shop, Menüs, Effekte)
+src/ReplicatedStorage/Shared/   Config (Balancing, Monster, Planeten, Eier), Weapons, Shop, Quests, Events, Util
+src/ServerScriptService/        Main (Remotes, Status, Validierung)
+  Modules/                      DataService, WorldBuilder, Models, BaseService, EnemyService, CombatService,
+                                SnowService, LootService, ProgressService, EggService, MonetizationService
+src/StarterPlayerScripts/       Client (HUD, Fenster, Tutorial-Pfeil, Kampfsteuerung)
+  UI/                           Kit (UI-Bausteine), Effects (gepoolte Effekte)
 build/build-place.luau          baut SnowballToSpace.rbxl  (lune run build/build-place)
-preview/                        3D-Vorschaubilder der generierten Welt
 ```
+
+## Erweitern
+
+- **Neuer Planet:** einen Eintrag in `Config.Planets` hinzufügen (Monster, Boss, Farben, Truhe). Welt, Arena und Schatz werden automatisch gebaut.
+- **Neue Waffe:** einen Eintrag in `Weapons.List` und ein Modell-Builder in `Models.luau`.
+- **Neues Event:** ein Eintrag in `Events.luau` mit Start, Ende, Bonus, Boss und Ei.
