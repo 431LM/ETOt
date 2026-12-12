@@ -4,7 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
-local Models = require(script.Parent.Models)
+local Models = require(ReplicatedStorage.Shared.Models)
 
 local CombatService = {}
 

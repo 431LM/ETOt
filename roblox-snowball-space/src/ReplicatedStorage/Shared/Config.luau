@@ -53,6 +53,26 @@ function Config.BallDiameter(snow: number): number
 	return math.clamp(2 + snow ^ 0.35, 2, 22)
 end
 
+-- Wachstumsstufen des Schneeballs: jede Stufe wird sichtbar und hörbar gefeiert
+Config.BallTiers = {
+	{ diameter = 0, name = "Flocke" },
+	{ diameter = 4, name = "Schneekugel" },
+	{ diameter = 7, name = "Schneewalze" },
+	{ diameter = 11, name = "Lawine" },
+	{ diameter = 16, name = "Gletscher" },
+	{ diameter = 21, name = "Kosmische Kugel" },
+}
+function Config.BallTier(snow: number): number
+	local d = Config.BallDiameter(snow)
+	local tier = 1
+	for i, t in Config.BallTiers do
+		if d >= t.diameter then
+			tier = i
+		end
+	end
+	return tier
+end
+
 function Config.LaunchPower(snow: number, boosterLevel: number): number
 	return math.floor(snow * (1 + 0.2 * boosterLevel))
 end
@@ -143,13 +163,14 @@ Config.Enemies = {
 -- Seltenheiten: Reihenfolge = Wertigkeit. "fx" steuert Effekte in Basis, Fang und Sammlung.
 export type RarityDef = { id: string, label: string, color: Color3, order: number, fx: number }
 Config.Rarities = {
-	{ id = "Common", label = "Common", color = Color3.fromRGB(200, 205, 215), order = 1, fx = 0 },
-	{ id = "Uncommon", label = "Uncommon", color = Color3.fromRGB(90, 225, 110), order = 2, fx = 0 },
-	{ id = "Rare", label = "Rare", color = Color3.fromRGB(70, 155, 255), order = 3, fx = 1 },
-	{ id = "Epic", label = "Epic", color = Color3.fromRGB(190, 95, 255), order = 4, fx = 1 },
-	{ id = "Legendary", label = "Legendary", color = Color3.fromRGB(255, 190, 40), order = 5, fx = 2 },
-	{ id = "Mythic", label = "Mythic", color = Color3.fromRGB(255, 55, 85), order = 6, fx = 3 },
-	{ id = "Secret", label = "SECRET", color = Color3.fromRGB(80, 255, 230), order = 7, fx = 3 },
+	-- Farben folgen der Palette „Cosmic Christmas Nightmare“: kalt und ruhig unten, Gold/Rot/Aurora ganz oben
+	{ id = "Common", label = "Common", color = Color3.fromRGB(170, 186, 210), order = 1, fx = 0 },
+	{ id = "Uncommon", label = "Uncommon", color = Color3.fromRGB(110, 210, 150), order = 2, fx = 0 },
+	{ id = "Rare", label = "Rare", color = Color3.fromRGB(96, 200, 255), order = 3, fx = 1 },
+	{ id = "Epic", label = "Epic", color = Color3.fromRGB(168, 128, 255), order = 4, fx = 1 },
+	{ id = "Legendary", label = "Legendary", color = Color3.fromRGB(240, 200, 110), order = 5, fx = 2 },
+	{ id = "Mythic", label = "Mythic", color = Color3.fromRGB(235, 64, 82), order = 6, fx = 3 },
+	{ id = "Secret", label = "Secret", color = Color3.fromRGB(130, 255, 214), order = 7, fx = 3 },
 } :: { RarityDef }
 
 Config.RarityColors = {} :: { [string]: Color3 }
@@ -187,6 +208,8 @@ export type PlanetDef = {
 	ambient: Color3,
 	fog: Color3,
 	music: number, -- Audio-Asset-ID (0 = keine Musik, siehe README)
+	epithet: string, -- Untertitel für die Ankunfts-Inszenierung
+	look: any, -- Licht, Nebel und Farbstimmung des Planeten
 }
 
 Config.Planets = {
@@ -212,6 +235,8 @@ Config.Planets = {
 		ambient = Color3.fromRGB(150, 175, 215),
 		fog = Color3.fromRGB(120, 170, 230),
 		music = 0,
+		epithet = "Mond der ewigen Stille",
+		look = { clock = 0.5, brightness = 2.4, ambient = Color3.fromRGB(80, 110, 165), outdoor = Color3.fromRGB(120, 155, 210), atmos = Color3.fromRGB(150, 200, 245), decay = Color3.fromRGB(40, 70, 140), density = 0.32, haze = 1.6, glare = 0.4, tint = Color3.fromRGB(225, 240, 255), aurora = true },
 	},
 	{
 		name = "Lebkuchen-Planet",
@@ -234,6 +259,8 @@ Config.Planets = {
 		ambient = Color3.fromRGB(200, 160, 150),
 		fog = Color3.fromRGB(255, 140, 200),
 		music = 0,
+		epithet = "Die süße Falle",
+		look = { clock = 18.1, brightness = 2.2, ambient = Color3.fromRGB(150, 100, 105), outdoor = Color3.fromRGB(190, 130, 140), atmos = Color3.fromRGB(255, 175, 200), decay = Color3.fromRGB(120, 40, 80), density = 0.36, haze = 2, glare = 0.6, tint = Color3.fromRGB(255, 236, 240) },
 	},
 	{
 		name = "Krampus-Planet",
@@ -257,6 +284,8 @@ Config.Planets = {
 		ambient = Color3.fromRGB(200, 120, 100),
 		fog = Color3.fromRGB(255, 80, 30),
 		music = 0,
+		epithet = "Wo die Glocken brennen",
+		look = { clock = 18.6, brightness = 1.8, ambient = Color3.fromRGB(130, 55, 45), outdoor = Color3.fromRGB(170, 80, 60), atmos = Color3.fromRGB(255, 110, 60), decay = Color3.fromRGB(90, 20, 10), density = 0.45, haze = 2.6, glare = 1, tint = Color3.fromRGB(255, 222, 208) },
 	},
 	{
 		name = "Schwarzer Nordpol",
@@ -279,6 +308,8 @@ Config.Planets = {
 		ambient = Color3.fromRGB(150, 120, 200),
 		fog = Color3.fromRGB(170, 60, 255),
 		music = 0,
+		epithet = "Das Ende aller Weihnacht",
+		look = { clock = 0, brightness = 1.6, ambient = Color3.fromRGB(60, 45, 100), outdoor = Color3.fromRGB(90, 70, 140), atmos = Color3.fromRGB(70, 40, 120), decay = Color3.fromRGB(10, 0, 30), density = 0.5, haze = 3, glare = 0.2, tint = Color3.fromRGB(222, 208, 255), aurora = true },
 	},
 } :: { PlanetDef }
 
@@ -299,6 +330,7 @@ Config.RampPosition = Vector3.new(0, 0, -480)
 Config.PlotSize = 100
 Config.MaxPedestals = 28 -- 24 über Basis-Stufen + 4 durch "Extra Monster Storage"
 Config.ExtraStorageSlots = 4
+Config.EarthLook = { clock = 20.4, brightness = 2.6, ambient = Color3.fromRGB(70, 88, 128), outdoor = Color3.fromRGB(118, 138, 188), atmos = Color3.fromRGB(150, 180, 230), decay = Color3.fromRGB(50, 64, 120), density = 0.26, haze = 1.4, glare = 0.3, tint = Color3.fromRGB(232, 242, 255), aurora = true }
 Config.EarthMusic = 0 -- Audio-Asset-ID für die Erde (0 = aus)
 
 ----------------------------------------------------------------------

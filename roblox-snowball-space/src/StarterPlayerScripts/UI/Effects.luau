@@ -4,6 +4,8 @@ local TweenService = game:GetService("TweenService")
 local Debris = game:GetService("Debris")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Util = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Util"))
+local Theme = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Theme"))
+local PAL = Theme.Palette
 
 local Effects = {}
 
@@ -52,10 +54,10 @@ end
 
 emitter("hit", { Color = ColorSequence.new(Color3.fromRGB(255, 240, 200), Color3.fromRGB(255, 120, 60)), Size = NumberSequence.new(0.8, 0), Speed = NumberRange.new(10, 22), SpreadAngle = Vector2.new(180, 180), Lifetime = NumberRange.new(0.2, 0.45), Drag = 6 })
 emitter("crit", { Color = ColorSequence.new(Color3.fromRGB(255, 230, 80), Color3.fromRGB(255, 90, 40)), Size = NumberSequence.new(1.4, 0), Speed = NumberRange.new(18, 34), SpreadAngle = Vector2.new(180, 180), Lifetime = NumberRange.new(0.3, 0.6), Drag = 5 })
-emitter("snow", { Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(190, 230, 255)), Size = NumberSequence.new(1.2, 0), Speed = NumberRange.new(8, 20), SpreadAngle = Vector2.new(180, 180), Lifetime = NumberRange.new(0.5, 1), Drag = 3, Acceleration = Vector3.new(0, -15, 0) })
-emitter("coin", { Color = ColorSequence.new(Color3.fromRGB(255, 225, 80)), Size = NumberSequence.new(1, 0.2), Speed = NumberRange.new(16, 26), SpreadAngle = Vector2.new(50, 50), Lifetime = NumberRange.new(0.7, 1.1), Acceleration = Vector3.new(0, -45, 0), EmissionDirection = Enum.NormalId.Top })
+emitter("snow", { Color = ColorSequence.new(PAL.Ice, PAL.Cyan), Size = NumberSequence.new(1.2, 0), Speed = NumberRange.new(8, 20), SpreadAngle = Vector2.new(180, 180), Lifetime = NumberRange.new(0.5, 1), Drag = 3, Acceleration = Vector3.new(0, -15, 0) })
+emitter("coin", { Color = ColorSequence.new(PAL.GoldBright, PAL.Gold), Size = NumberSequence.new(1, 0.2), Speed = NumberRange.new(16, 26), SpreadAngle = Vector2.new(50, 50), Lifetime = NumberRange.new(0.7, 1.1), Acceleration = Vector3.new(0, -45, 0), EmissionDirection = Enum.NormalId.Top })
 emitter("smoke", { Texture = SMOKE, LightEmission = 0, Color = ColorSequence.new(Color3.fromRGB(70, 60, 80)), Transparency = NumberSequence.new(0.3, 1), Size = NumberSequence.new(3, 7), Speed = NumberRange.new(4, 10), SpreadAngle = Vector2.new(180, 180), Lifetime = NumberRange.new(0.8, 1.3) })
-emitter("magic", { Color = ColorSequence.new(Color3.fromRGB(150, 255, 230), Color3.fromRGB(180, 120, 255)), Size = NumberSequence.new(1.2, 0), Speed = NumberRange.new(6, 18), SpreadAngle = Vector2.new(180, 180), Lifetime = NumberRange.new(0.6, 1.2), Drag = 2 })
+emitter("magic", { Color = ColorSequence.new(PAL.Aurora, PAL.Nebula), Size = NumberSequence.new(1.2, 0), Speed = NumberRange.new(6, 18), SpreadAngle = Vector2.new(180, 180), Lifetime = NumberRange.new(0.6, 1.2), Drag = 2 })
 
 function Effects.Burst(kind: string, at: Vector3, count: number, color: Color3?)
 	local entry = pool[kind]
@@ -142,6 +144,15 @@ function Effects.Pillar(at: Vector3, color: Color3, height: number, duration: nu
 	Debris:AddItem(p, duration + 0.1)
 end
 
+-- Verwandlung des Schneeballs in eine neue Wachstumsstufe
+function Effects.Tier(at: Vector3, size: number)
+	Effects.Ring(at - Vector3.new(0, size / 2 - 0.3, 0), size * 2.4, PAL.Cyan, 0.7)
+	Effects.Ring(at - Vector3.new(0, size / 2 - 0.2, 0), size * 1.5, PAL.Ice, 0.5)
+	Effects.Pillar(at - Vector3.new(0, size / 2, 0), PAL.Ice, 40 + size * 2, 1)
+	Effects.Burst("snow", at, 90)
+	Effects.Burst("magic", at, 30)
+end
+
 function Effects.Slash(at: Vector3, color: Color3)
 	local p = basePart({ Size = Vector3.new(7, 0.3, 1.2), CFrame = CFrame.new(at) * CFrame.Angles(math.random() * 0.6 - 0.3, math.random() * 6.28, math.random() * 0.8 - 0.4), Color = color, Transparency = 0.1 })
 	TweenService:Create(p, TweenInfo.new(0.2), { Size = Vector3.new(9, 0.1, 0.3), Transparency = 1 }):Play()
@@ -204,13 +215,22 @@ function Effects.Play(fx: any, popup: (Vector3, string, Color3, boolean?) -> ())
 		Effects.Burst("smoke", fx.at, 80)
 	elseif kind == "launch" then
 		Effects.Burst("snow", fx.at, 80)
-		Effects.Ring(fx.at, 20, Color3.fromRGB(120, 220, 255), 0.6)
+		Effects.Ring(fx.at, 24, PAL.Cyan, 0.6)
+		Effects.Ring(fx.at, 14, PAL.Ice, 0.45)
+		Effects.Pillar(fx.at, PAL.Cyan, 90, 1.2)
 	elseif kind == "grow" then
 		Effects.Burst("snow", fx.at, 24)
-		Effects.Ring(fx.at - Vector3.new(0, fx.size / 2 - 0.2, 0), fx.size * 0.9, Color3.fromRGB(190, 235, 255), 0.4)
+		Effects.Ring(fx.at - Vector3.new(0, fx.size / 2 - 0.2, 0), fx.size * 0.9, PAL.Cyan, 0.4)
+	elseif kind == "golden" then
+		-- goldene Flocke: kurzer, klarer Unterschied zur normalen Flocke
+		Effects.Pillar(fx.at - Vector3.new(0, 2, 0), PAL.GoldBright, 26, 0.8)
+		Effects.Ring(fx.at - Vector3.new(0, 1.8, 0), 12, PAL.GoldBright, 0.5)
+		Effects.Ring(fx.at - Vector3.new(0, 1.6, 0), 7, PAL.Ice, 0.35)
+		Effects.Burst("coin", fx.at, 40)
 	elseif kind == "vault" then
 		Effects.Burst("coin", fx.at, 45)
-		popup(fx.at + Vector3.new(0, 3, 0), "+" .. Util.Format(fx.amount) .. " 💰", Color3.fromRGB(255, 225, 80), true)
+		Effects.Ring(fx.at - Vector3.new(0, 4.5, 0), 10, PAL.GoldBright, 0.5)
+		popup(fx.at + Vector3.new(0, 3, 0), "+" .. Util.Format(fx.amount), PAL.GoldBright, true)
 	elseif kind == "chest" then
 		Effects.Burst("coin", fx.at, 30)
 		Effects.Burst("magic", fx.at, 20, fx.color)

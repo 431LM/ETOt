@@ -388,13 +388,39 @@ function Models.Build(enemyId: string, scaleOverride: number?): Model
 	return finish(model, scaleOverride or def.scale)
 end
 
--- Schneeball (wird auch beim Start verwendet), optional mit Skin
+-- Schneeball (wird auch beim Start verwendet), optional mit Skin.
+-- Aufbau: Hauptkugel + eingedrückte Schneeklumpen (machen das Rollen sichtbar) + leichtes Eigenleuchten in der Nacht.
+-- Die Klumpen hängen per Weld an der Kugel; Models.ResizeSnowball passt alles an eine neue Größe an.
+local CLUMP_DIRS = {
+	Vector3.new(1, 0.3, 0.2), Vector3.new(-0.6, 0.7, 0.5), Vector3.new(0.2, -0.4, 1), Vector3.new(-0.3, 0.2, -1),
+	Vector3.new(0.7, -0.6, -0.4), Vector3.new(-1, -0.2, -0.1), Vector3.new(0.1, 1, -0.3),
+}
+
+function Models.ResizeSnowball(ball: BasePart, diameter: number)
+	ball.Size = Vector3.new(diameter, diameter, diameter)
+	for _, clump in ball:GetChildren() do
+		if clump:IsA("BasePart") and clump.Name == "Clump" then
+			local weld = clump:FindFirstChildOfClass("Weld")
+			local dir = clump:GetAttribute("Dir") :: Vector3
+			local k = clump:GetAttribute("K") :: number
+			local s = diameter * k
+			clump.Size = Vector3.new(s, s, s)
+			if weld and dir then
+				weld.C0 = CFrame.new(dir * (diameter * 0.5 - s * 0.32))
+			end
+		end
+	end
+	local glow = ball:FindFirstChild("Glow") :: PointLight?
+	if glow then
+		glow.Range = math.clamp(diameter * 1.6, 6, 40)
+	end
+end
+
 function Models.Snowball(diameter: number, skinId: string?): Part
 	local skin = Shop.BallSkinById[skinId or "snow"] or Shop.BallSkinById.snow
 	local ball = Instance.new("Part")
 	ball.Name = "Snowball"
 	ball.Shape = Enum.PartType.Ball
-	ball.Size = Vector3.new(diameter, diameter, diameter)
 	ball.Material = skin.material
 	ball.Color = skin.color
 	ball.Anchored = true
@@ -402,18 +428,46 @@ function Models.Snowball(diameter: number, skinId: string?): Part
 	ball.CanTouch = false
 	ball.CanQuery = false
 	ball.CastShadow = true
-	if skin.sparkle then
-		local sparkle = Instance.new("ParticleEmitter")
-		sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-		sparkle.Color = ColorSequence.new(skin.sparkle)
-		sparkle.LightEmission = 1
-		sparkle.Size = NumberSequence.new(0.6, 0)
-		sparkle.Rate = 12
-		sparkle.Lifetime = NumberRange.new(0.6, 1.2)
-		sparkle.Speed = NumberRange.new(1, 3)
-		sparkle.SpreadAngle = Vector2.new(180, 180)
-		sparkle.Parent = ball
+	-- Klumpen: etwas hellere/dunklere Schneebrocken in der Oberfläche
+	for i, dir in CLUMP_DIRS do
+		local clump = Instance.new("Part")
+		clump.Name = "Clump"
+		clump.Shape = Enum.PartType.Ball
+		clump.Material = skin.material
+		clump.Color = skin.color:Lerp(if i % 2 == 0 then Color3.new(1, 1, 1) else Color3.fromRGB(120, 150, 200), 0.12)
+		clump.CanCollide = false
+		clump.CanTouch = false
+		clump.CanQuery = false
+		clump.Massless = true
+		clump.CastShadow = false
+		clump:SetAttribute("Dir", dir.Unit)
+		clump:SetAttribute("K", 0.2 + (i % 3) * 0.05)
+		local weld = Instance.new("Weld")
+		weld.Part0 = ball
+		weld.Part1 = clump
+		weld.Parent = clump
+		clump.Parent = ball
 	end
+	-- Eigenleuchten: der Schneeball ist in der Nacht immer das hellste Objekt um den Spieler
+	local glow = Instance.new("PointLight")
+	glow.Name = "Glow"
+	glow.Color = skin.sparkle or Color3.fromRGB(150, 225, 255)
+	glow.Brightness = if skin.sparkle then 1.4 else 0.7
+	glow.Shadows = false
+	glow.Parent = ball
+	-- Funkelnder Pulverschnee, der von der Oberfläche stiebt
+	local dust = Instance.new("ParticleEmitter")
+	dust.Name = "Dust"
+	dust.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	dust.Color = ColorSequence.new(skin.sparkle or Color3.fromRGB(220, 245, 255))
+	dust.LightEmission = 0.7
+	dust.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
+	dust.Transparency = NumberSequence.new(0.2, 1)
+	dust.Rate = if skin.sparkle then 14 else 6
+	dust.Lifetime = NumberRange.new(0.6, 1.2)
+	dust.Speed = NumberRange.new(1, 3)
+	dust.SpreadAngle = Vector2.new(180, 180)
+	dust.Parent = ball
 	if skin.fire then
 		local fire = Instance.new("Fire")
 		fire.Size = 4
@@ -422,6 +476,7 @@ function Models.Snowball(diameter: number, skinId: string?): Part
 		fire.SecondaryColor = Color3.fromRGB(255, 220, 90)
 		fire.Parent = ball
 	end
+	Models.ResizeSnowball(ball, diameter)
 	return ball
 end
 

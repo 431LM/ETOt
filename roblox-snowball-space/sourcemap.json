@@ -21,6 +21,13 @@
             {
               "className": "ModuleScript",
               "filePaths": [
+                "src/ReplicatedStorage/Shared/Models.luau"
+              ],
+              "name": "Models"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
                 "src/ReplicatedStorage/Shared/Quests.luau"
               ],
               "name": "Quests"
@@ -31,6 +38,13 @@
                 "src/ReplicatedStorage/Shared/Shop.luau"
               ],
               "name": "Shop"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Theme.luau"
+              ],
+              "name": "Theme"
             },
             {
               "className": "ModuleScript",
@@ -110,13 +124,6 @@
             {
               "className": "ModuleScript",
               "filePaths": [
-                "src/ServerScriptService/Modules/Models.luau"
-              ],
-              "name": "Models"
-            },
-            {
-              "className": "ModuleScript",
-              "filePaths": [
                 "src/ServerScriptService/Modules/MonetizationService.luau"
               ],
               "name": "MonetizationService"
@@ -176,6 +183,13 @@
                     "src/StarterPlayerScripts/UI/Kit.luau"
                   ],
                   "name": "Kit"
+                },
+                {
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/StarterPlayerScripts/UI/Preview.luau"
+                  ],
+                  "name": "Preview"
                 }
               ],
               "className": "Folder",

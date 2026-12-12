@@ -6,7 +6,7 @@ local Debris = game:GetService("Debris")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(ReplicatedStorage.Shared.Util)
-local Models = require(script.Parent.Models)
+local Models = require(ReplicatedStorage.Shared.Models)
 
 local SnowService = {}
 
@@ -75,8 +75,11 @@ collectFlake = function(flake: Part, player: Player)
 		data.stats.goldenFlakes = (data.stats.goldenFlakes or 0) + 1
 	end
 	data.snow += amount
-	ctx.Popup(player, flake.Position + Vector3.new(0, 2, 0), "+" .. Util.Format(amount) .. " ❄️", if golden then Color3.fromRGB(255, 220, 80) else Color3.fromRGB(170, 230, 255), golden)
+	ctx.Popup(player, flake.Position + Vector3.new(0, 2, 0), "+" .. Util.Format(amount), if golden then Color3.fromRGB(255, 222, 140) else Color3.fromRGB(190, 240, 255), golden)
 	ctx.Sound(player, if golden then "golden" else "flake")
+	if golden then
+		ctx.FX(flake.Position, { kind = "golden", at = flake.Position, amount = amount }, player)
+	end
 	-- Wachstums-Effekt, wenn der Ball sichtbar größer wird
 	local b = balls[player]
 	if b and math.floor(ballDiameter(data.snow)) > math.floor(oldDiameter) then
@@ -121,7 +124,9 @@ local function updateBalls()
 			balls[player] = b
 		end
 		local d = ballDiameter(data.snow)
-		b.part.Size = Vector3.new(d, d, d)
+		if math.abs(b.part.Size.X - d) > 0.01 then
+			Models.ResizeSnowball(b.part, d)
+		end
 		local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
 		look = if look.Magnitude > 0 then look.Unit else Vector3.new(0, 0, -1)
 		local pos = Vector3.new(root.Position.X, d / 2, root.Position.Z) + look * (d / 2 + 2)
@@ -196,10 +201,36 @@ function SnowService.Launch(player: Player)
 	fire.Color = Color3.fromRGB(255, 140, 40)
 	fire.SecondaryColor = Color3.fromRGB(255, 230, 120)
 	fire.Parent = ball
+	-- Kometenschweif: cyanfarbener Lichtstreifen + Funken, damit der Start wie ein Ereignis wirkt
+	local a0 = Instance.new("Attachment")
+	a0.Position = Vector3.new(0, ball.Size.Y * 0.45, 0)
+	a0.Parent = ball
+	local a1 = Instance.new("Attachment")
+	a1.Position = Vector3.new(0, -ball.Size.Y * 0.45, 0)
+	a1.Parent = ball
+	local trail = Instance.new("Trail")
+	trail.Attachment0 = a0
+	trail.Attachment1 = a1
+	trail.Lifetime = 0.9
+	trail.LightEmission = 1
+	trail.FaceCamera = true
+	trail.Color = ColorSequence.new(Color3.fromRGB(236, 246, 255), Color3.fromRGB(96, 232, 255))
+	trail.Transparency = NumberSequence.new(0.1, 1)
+	trail.Parent = ball
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparks.Color = ColorSequence.new(Color3.fromRGB(150, 240, 255), Color3.fromRGB(255, 222, 140))
+	sparks.LightEmission = 1
+	sparks.Size = NumberSequence.new(1.2, 0)
+	sparks.Rate = 60
+	sparks.Lifetime = NumberRange.new(0.5, 1)
+	sparks.Speed = NumberRange.new(2, 6)
+	sparks.SpreadAngle = Vector2.new(180, 180)
+	sparks.Parent = ball
 	ball.Parent = ballFolder
 
 	local duration = 4.5
-	ctx.Remotes.LaunchFX:FireClient(player, target.def.name, duration)
+	ctx.Remotes.LaunchFX:FireClient(player, target.def.name, duration, target.index)
 	ctx.Sound(player, "launch")
 
 	root.Anchored = true

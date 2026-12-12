@@ -9,7 +9,7 @@ local Debris = game:GetService("Debris")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(ReplicatedStorage.Shared.Util)
 local Weapons = require(ReplicatedStorage.Shared.Weapons)
-local Models = require(script.Parent.Models)
+local Models = require(ReplicatedStorage.Shared.Models)
 
 local EnemyService = {}
 
@@ -170,7 +170,17 @@ local function addRarityGlow(model: Model, def: Config.EnemyDef)
 	light.Color = color
 	light.Range = 14
 	light.Brightness = 2
+	light.Shadows = false
 	light.Parent = root
+	if fx >= 3 then
+		-- Mythic/Secret: leuchtende Kontur, auch im Getümmel sofort erkennbar
+		local outline = Instance.new("Highlight")
+		outline.FillTransparency = 1
+		outline.OutlineColor = color
+		outline.OutlineTransparency = 0.25
+		outline.DepthMode = Enum.HighlightDepthMode.Occluded
+		outline.Parent = model
+	end
 end
 
 local function spawnEnemy(planet: any, id: string, isBoss: boolean, at: Vector3?, isAmbush: boolean?, isEvent: boolean?): Enemy
@@ -457,11 +467,42 @@ local function updateEnemy(enemy: Enemy, targets: { Target }, dt: number, now: n
 		end
 	end
 
-	local bob = if moving then math.abs(math.sin(now * 8 + enemy.phase)) * 0.6 else math.sin(now * 2 + enemy.phase) * 0.1
-	if def.style == "wraith" then
-		bob += 1.2 + math.sin(now * 2 + enemy.phase) * 0.6
+	-- Persönliche Bewegung je Kreaturtyp (Silhouette in Bewegung = Wiedererkennung)
+	local t = now + enemy.phase
+	local bob = if moving then math.abs(math.sin(t * 8)) * 0.6 else math.sin(t * 2) * 0.1
+	local tilt = CFrame.identity
+	local style = def.style
+	if style == "wraith" then
+		-- schwebt und wogt wie Nebel
+		bob += 1.2 + math.sin(t * 2) * 0.6
+		tilt = CFrame.Angles(math.sin(t * 1.3) * 0.08, 0, math.sin(t * 1.7) * 0.1)
+	elseif style == "witch" then
+		-- gleitet knapp über dem Boden
+		bob += 0.8 + math.sin(t * 1.6) * 0.4
+		tilt = CFrame.Angles(if moving then -0.18 else 0, 0, math.sin(t * 1.2) * 0.06)
+	elseif style == "snowman" then
+		-- schwerfälliges Wanken
+		tilt = CFrame.Angles(0, 0, math.sin(t * (if moving then 6 else 1.4)) * (if moving then 0.12 else 0.05))
+	elseif style == "krampus" or style == "perchta" then
+		-- lauerndes, schweres Atmen; beim Laufen nach vorn gebeugt
+		tilt = CFrame.Angles(if moving then -0.16 else math.sin(t * 1.1) * 0.04, math.sin(t * 0.7) * 0.06, 0)
+	elseif style == "elf" then
+		-- zappelig und unruhig
+		tilt = CFrame.Angles(0, math.sin(t * 5) * 0.15, math.sin(t * 9) * 0.05)
+	elseif style == "nutcracker" then
+		-- steifer Marsch: ruckartiges Kippen
+		tilt = CFrame.Angles(0, 0, (if math.sin(t * 6) > 0 then 1 else -1) * (if moving then 0.08 else 0.02))
+	elseif style == "reindeer" then
+		-- witterndes Kopfnicken
+		tilt = CFrame.Angles(math.sin(t * 2.4) * (if moving then 0.1 else 0.05), 0, 0)
+	elseif style == "santa" then
+		-- bedrohliches, langsames Schwanken des Endbosses
+		tilt = CFrame.Angles(0, math.sin(t * 0.6) * 0.08, math.sin(t * 0.9) * 0.04)
+	elseif style == "gingerbread" then
+		-- hüpfender, krümeliger Gang
+		bob += if moving then math.abs(math.sin(t * 10)) * 0.5 else 0
 	end
-	enemy.model:PivotTo(CFrame.new(enemy.pos + Vector3.new(0, bob, 0)) * enemy.yaw)
+	enemy.model:PivotTo(CFrame.new(enemy.pos + Vector3.new(0, bob, 0)) * enemy.yaw * tilt)
 end
 
 ----------------------------------------------------------------------
