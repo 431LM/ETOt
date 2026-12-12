@@ -21,7 +21,7 @@ const TOI = require(path.join(ROOT, "web/toi-engine.js"));
 const D = require(path.join(ROOT, "web/js/data.js"));
 const Lab = require(path.join(ROOT, "web/js/lab.js"));
 
-/** Wie live: mit R-Stufen-Regel (bots.json stepR), sonst misst das Research eine andere Strategie als die, die handelt. */
+/** Wie live: Daytrading-Tagesende (cfg.dayTrade → Lab.dayFlat) und R-Stufen-Regel (bots.json stepR), sonst misst das Research eine andere Strategie als die, die handelt. */
 function live(S, stepR) {
   if (!stepR) return S;
   return Object.assign({}, S, { decide(w, i, pos) { const o = S.decide(w, i, pos); return o && o.side === "entry" ? Object.assign({}, o, { stepR: true }) : o; } });
@@ -55,7 +55,7 @@ async function main() {
     const rows = [];
     for (const id of ids) {
       try {
-        const v = Lab.validate(live(Lab.STRATEGIES[id], cfg.stepR && b.stepR !== false), bars, { tf, market: b.market, goldHours: !!m.goldHours && !allDay }, cost);
+        const v = Lab.validate(live(Lab.STRATEGIES[id], cfg.stepR && b.stepR !== false), bars, { tf, market: b.market, goldHours: !!m.goldHours && !allDay, dayFlat: cfg.dayTrade === true ? Lab.dayFlat : undefined }, cost);
         const q = qualified(v), folds = v.walkForward.folds, last = folds[folds.length - 1];
         rows.push({ strategy: id, version: v.version, score: score(v), qualified: q.ok, failed: q.failed, params: last && last.params ? last.params : {},
           wfTrades: v.walkForward.metrics.trades, wfExpR: v.walkForward.metrics.expR, wfFolds: v.walkForward.positiveFolds, oosTrades: v.oos.trades, oosExpR: v.oos.expR,

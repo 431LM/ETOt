@@ -33,7 +33,7 @@ test("Martin 2.0: große Dreiecke, jeder Ausbruch wird gehandelt (beide Richtung
     const o = S.decide(st, i, null); if (!o) continue;
     assert.equal(o.side, "entry", "mit all gibt es keine reinen Beobachtungen");
     const t = S.triangle(st, i - 1, st.scales.find((x) => x.k === o.k)); assert.ok(t, "Signal nur bei intaktem Dreieck bis zur Vorkerze"); assert.ok(t.apex > i, "Spitze noch nicht überschritten");
-    assert.equal(o.draw.length, 2, "Dreieckslinien zum Einzeichnen"); assert.ok(o.draw.every((g) => g.b.t === bars[i].time && g.a.t < g.b.t));
+    assert.equal(o.draw.filter((g) => /Dreieckslinie/.test(g.label)).length, 2, "Dreieckslinien zum Einzeichnen"); assert.ok(o.draw.every((g) => g.b.t === bars[i].time && g.a.t < g.b.t));
     entries++; if (o.dir !== st.trend[i]) counter++;
     const c = bars[i].close; assert.ok(o.dir === 1 ? o.stop < c && o.stop <= t.L2.v : o.stop > c && o.stop >= t.H2.v, "Stop hinter Dreieck/letztem Tief bzw. Hoch");
   }

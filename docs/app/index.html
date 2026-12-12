@@ -2554,6 +2554,29 @@ const EXAMPLES = {
   //     Version 2.0 (Entscheidung des Nutzers 2026-12-03): GROSSE Dreiecke auf mehreren Swing-Größen (Standard 5/8/13/21 Kerzen links und rechts
   //     bestätigt – Dreiecke über Stunden wie in den eToro-Charts des Nutzers) und JEDER Ausbruch wird gehandelt (p.all), auch gegen die Marktrichtung.
   //     Dafür ist der Bot ausdrücklich von der Regel „Short nur im bearischen Markt“ ausgenommen (exemptShortRule).
+  // Volumenprofil / POC (Vorgabe des Nutzers 2026-12-12 für Golden Martin Ratio – nur Messung und Begründung, kein Filter):
+  //   Fenster der letzten N Kerzen (Standard 240 = 4 h auf 1m). Volumen je Preisstufe (Stufe = 0,02 % des Kurses, Kerze auf ihren
+  //   typischen Preis (H+L+C)/3). POC = Preisstufe mit dem meisten Volumen. Käufer/Verkäufer je Stufe aus dem Taker-Kaufvolumen
+  //   (Binance „taker buy volume“: aggressive Käufer; Rest = aggressive Verkäufer). Ohne Taker-Daten (eToro) wird NICHT geschätzt.
+  //   Volumen-Richtung: Käuferanteil ≥ 55 % → bullish, ≤ 45 % → bearish, sonst neutral; dazu Kurs über/unter dem POC.
+  function volumeProfile(bars, N) {
+    const n = bars.length, out = new Array(n).fill(null), bins = new Map(), flow = bars.length > 0 && bars.every((b) => Number.isFinite(b.tbv));
+    let buy = 0, tot = 0;
+    const key = (b) => { const tp = (b.high + b.low + b.close) / 3, w = b.close * 0.0002; return Math.round(tp / w) * w; };
+    const add = (b, sgn) => { const k = key(b), e = bins.get(k) || { v: 0, buy: 0 }; e.v += sgn * (b.volume || 0); e.buy += sgn * (flow ? b.tbv : 0); if (e.v <= 1e-12) bins.delete(k); else bins.set(k, e); tot += sgn * (b.volume || 0); buy += sgn * (flow ? b.tbv : 0); };
+    for (let i = 0; i < n; i++) {
+      add(bars[i], 1); if (i >= N) add(bars[i - N], -1);
+      if (i < Math.min(N, 30) - 1 || tot <= 0) continue;
+      let poc = null, pv = -1; for (const [k, e] of bins) if (e.v > pv) { pv = e.v; poc = k; }
+      if (poc === null) continue;
+      const e = bins.get(poc), side = bars[i].close > poc ? "über" : bars[i].close < poc ? "unter" : "am";
+      const bShare = flow ? buy / tot : NaN, pShare = flow && e.v > 0 ? e.buy / e.v : NaN;
+      const bias = !flow ? 0 : bShare >= 0.55 ? 1 : bShare <= 0.45 ? -1 : 0;
+      const text = `POC ${poc.toFixed(2)} (Kurs ${side} POC)` + (flow ? ` · am POC Käufer ${Math.round(pShare * 100)} % / Verkäufer ${Math.round((1 - pShare) * 100)} % · Volumen ${Math.min(N, i + 1)} Kerzen: Käufer ${Math.round(bShare * 100)} % → ${bias > 0 ? "bullish" : bias < 0 ? "bearish" : "neutral"}` : " · Käufer/Verkäufer: keine Taker-Daten (nicht geschätzt)");
+      out[i] = { poc, pocVol: e.v, pocBuyShare: pShare, buyShare: bShare, bias, above: bars[i].close > poc, text };
+    }
+    return out;
+  }
   STRATEGIES["martin-triangle"] = {
     id: "martin-triangle", version: "2.0", name: "Martin-Strategie (große Dreiecke 1m · jeder Ausbruch · Richtung 15m/10m/5m)", tfs: [60], exemptShortRule: true,
     defaults: { ks: [5, 8, 13, 21], hk: 2, all: true }, grid: { ks: [[5, 8, 13, 21], [8, 13, 21], [3, 5, 8, 13]], hk: [2, 3] },
@@ -2571,7 +2594,7 @@ const EXAMPLES = {
         }
         return { k, phAt, plAt };
       });
-      return { bars, c, trend, d5, d10, d15, scales, p };
+      return { bars, c, trend, d5, d10, d15, scales, p, poc: volumeProfile(bars, p.pocN || 240) };
     },
     triangle(st, i, sc) { // Dreieck, das bei Kerze i aus bestätigten Hochs/Tiefs einer Swing-Größe erkennbar ist (oder null)
       sc = sc || st.scales[0];
@@ -2601,7 +2624,8 @@ const EXAMPLES = {
         if (!(brk === 1 ? stop < c : stop > c)) continue;
         const T = (j) => st.bars[j].time, s0 = t.start;
         const draw = [{ label: "Obere Dreieckslinie", a: { t: T(s0), p: t.H1.v + t.su * (s0 - t.H1.j) }, b: { t: T(i), p: upI } }, { label: "Untere Dreieckslinie", a: { t: T(s0), p: t.L1.v + t.sl * (s0 - t.L1.j) }, b: { t: T(i), p: loI } }];
-        return { side: "entry", dir: brk, stop, targets: [], maxBars: 0, draw, k: sc.k, tag: `Dreiecksausbruch ${brk > 0 ? "oben" : "unten"} ${rel} (Swing-Größe ${sc.k}, ${info})` };
+        const vp = st.poc[i]; if (vp) draw.push({ label: `POC ${vp.poc.toFixed(2)}`, a: { t: T(Math.max(0, i - (st.p.pocN || 240) + 1)), p: vp.poc }, b: { t: T(i), p: vp.poc } });
+        return { side: "entry", dir: brk, stop, targets: [], maxBars: 0, draw, k: sc.k, poc: vp, tag: `Dreiecksausbruch ${brk > 0 ? "oben" : "unten"} ${rel} (Swing-Größe ${sc.k}, ${info}${vp ? " · " + vp.text : ""})` };
       }
       return observed;
     },
@@ -2802,6 +2826,12 @@ const EXAMPLES = {
   STRATEGIES["kian-golden-ratio-3r"] = with3R(STRATEGIES["kian-golden-ratio"]);
   STRATEGIES["fib-ote-3r"] = with3R(STRATEGIES["fib-ote"]);
 
+  // ───────────── Daytrading-Fenster (Gold, 24/7-Quellen) ─────────────
+  // Tägliche Gold-Pause 22:00–23:00 UTC (CME/eToro). Positionen werden ab 21:30 UTC geschlossen, bis 23:00 UTC keine Einstiege.
+  // Gleiche Regel im Backtest (ctx.dayFlat) und live (server/worker.js dayEnd) – sonst misst der Test etwas anderes als gehandelt wird.
+  const DAYTRADE = { fromMin: 21 * 60 + 30, toMin: 23 * 60 };
+  function dayFlat(t) { const d = new Date(t * 1000), m = d.getUTCHours() * 60 + d.getUTCMinutes(); return m >= DAYTRADE.fromMin && m < DAYTRADE.toMin; }
+
   // ───────────── Backtester ─────────────
   /**
    * @param cost { spread, slippage, commissionPct } in Preiseinheiten je Einheit; Kosten werden in R umgerechnet
@@ -2814,6 +2844,11 @@ const EXAMPLES = {
     const sideCost = (price) => cost.mult * (cost.spread / 2 + cost.slippage + (cost.commissionPct + cost.slipPct) / 100 * price);
     for (let i = 0; i < bars.length; i++) {
       const b = bars[i];
+      // 0) Daytrading (ctx.dayFlat): im Tagesende-Fenster wird zur Eröffnung geschlossen, ausstehende Einstiege verfallen
+      if (ctx && ctx.dayFlat && ctx.dayFlat(b.time)) {
+        if (pos) closePos(pos, i, b.open, "Tagesende (Daytrading)"); if (pos && pos.closed) pos = null;
+        pending = null;
+      }
       // 1) ausstehende Order zur Eröffnung ausführen
       if (pending) {
         if (pending.side === "entry" && !pos) {
@@ -3131,7 +3166,7 @@ const EXAMPLES = {
     return { action: "opened" };
   }
 
-  return { STRATEGIES, with3R, forwardStep, backtest, metrics, validate, gate, GATE, regimes, monteCarlo, deflatedSharpe, pbo, normCdf, normInv, transition, LIFECYCLE, TERMINAL, gridVariants };
+  return { STRATEGIES, with3R, volumeProfile, dayFlat, DAYTRADE, forwardStep, backtest, metrics, validate, gate, GATE, regimes, monteCarlo, deflatedSharpe, pbo, normCdf, normInv, transition, LIFECYCLE, TERMINAL, gridVariants };
 });
 
 </script>
@@ -3523,6 +3558,7 @@ const EXAMPLES = {
  *  · PAUSE: keine neuen Einstiege, offene Positionen werden weiter verwaltet. STOP: Schleife aus, offene Positionen werden zum aktuellen Kurs geschlossen.
  *  · Mehrere Positionen gleichzeitig nur bis limits.maxPositions und bis zum Gesamtrisiko limits.maxOpenRiskPct (Summe der Verluste am SL).
  *  · Daytrading: ctx.flat = true schließt alle Positionen (Tagesende) und sperrt neue Einstiege.
+ *  · ctx.noEntry = Begründung: keine neuen Einstiege (offene Positionen werden normal geführt).
  *  · Lernen ist nur einschränkend (Filter/WATCH/PAUSED); nichts davon erhöht Risiko oder ändert die Strategy Registry.
  */
 (function (root, factory) {
@@ -3841,6 +3877,7 @@ const EXAMPLES = {
     if (s.mode !== "RUNNING") { decision.reasons.push(s.mode === "PAUSED" ? "Agent pausiert – keine neuen Einstiege" : "Agent gestoppt"); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
     const L0 = ctx.limits || {}, maxPos = L0.maxPositions || 1, openRiskPct = s.acct.positions.reduce((x, p) => x + p.riskEur, 0) / s.acct.balance * 100;
     if (ctx.flat) { decision.reasons.push("Tagesende – Daytrading: keine neuen Einstiege"); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
+    if (ctx.noEntry) { decision.reasons.push(ctx.noEntry); log(s, now, "NEXT SCAN", ctx.noEntry); s.updated = now; return s; } // z. B. „wartet auf Beleg“ (requireQualified)
     if (s.acct.positions.length >= maxPos) { decision.reasons.push(`${s.acct.positions.length} Positionen offen – Maximum ${maxPos}`); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
     const newRiskPct = L0.stakeEur ? L0.stakeEur / s.acct.balance * 100 : (L0.riskPct || 1);
     if (L0.maxOpenRiskPct && openRiskPct + newRiskPct > L0.maxOpenRiskPct + 1e-9) { decision.reasons.push(`Offenes Risiko ${openRiskPct.toFixed(1)} % + neuer Trade > ${L0.maxOpenRiskPct} %`); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }

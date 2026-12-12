@@ -1,5 +1,74 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## Stand 4.18 (2026-12-12) – Neustart: alle Zahlen auf 0, 100 € × 20, nur Daytrading
+
+**Vorgaben des Nutzers:**
+- Alle Bots handeln mit 100 € Einsatz und festem Hebel 20×, Spread inklusive.
+- Hauptregel: Ziel 3:1. Ab 1 R sichert der Stop die zuletzt erreichte volle R-Stufe (R-Stufen-Regel, `stepR`).
+- Alle Bots werden zurückgesetzt, alle Zahlen auf 0.
+- Neue Strategien, ausschließlich Daytrading, Trades über mehrere Stunden.
+- Golden Martin Ratio bleibt unverändert, neu ist nur der POC.
+
+**Umsetzung:**
+- **Daytrading-Fenster** (`Lab.dayFlat`, gleich im Backtest, im Research und live):
+  - Ab 21:30 UTC werden alle Positionen geschlossen. Das liegt vor der täglichen Gold-Pause um 22:00 UTC.
+  - Bis 23:00 UTC gibt es keine Einstiege. Sonst wird rund um die Uhr gehandelt, auch am Wochenende.
+- **Einsatz:** `stakeEur 100`, `levMin = levMax = 20` für alle Bots. Die Risk Engine lehnt Trades ab, bei denen der Verlust am Stop mehr als 90 % des Einsatzes wäre (Stop > 4,5 %).
+- **Zahlen auf 0** (`resetClearTotals`): Frühere Läufe wandern in das Archiv der Bot-Datei (`esc.archive`). Sie werden nicht gelöscht, zählen aber nicht mehr ins Gesamt-G/V und erscheinen nicht mehr auf der Website.
+- **Nur mit Beleg** (`requireQualified`, Entscheidung des Nutzers):
+  - Diese Bots scannen, eröffnen aber erst, wenn das Research ihre Strategie wie live qualifiziert (Daytrading, R-Stufen, Kosten).
+  - Das Research wechselt automatisch auf eine qualifizierte freie Strategie. Begründung im Protokoll: „Wartet auf Beleg: …“.
+- **BTC-Bots → Gold** (Entscheidung des Nutzers):
+  - Bei eToro sind für Krypto nur 2× Hebel möglich.
+  - Bei 1 % Gebühr je Seite verlor jede Strategie etwa 4 € pro Trade, allein an Kosten.
+  - Die Bot-IDs `btc-trend`/`btc-breakout` bleiben (Statusdateien), der Markt ist Gold.
+
+**Messung als Daytrader** (Tagesende, R-Stufen, Spread 0,45 + Slippage 0,10, Ergebnis in € bei 100 € × 20; PAXG 15m Feb.–Dez. 2026, 1h Nov. 2022–Dez. 2026):
+
+| Strategie | TF | WF-Trades | WF Ø R | Folds + | Σ € (alle Trades) | Halten Ø | qualifiziert |
+|---|---|---|---|---|---|---|---|
+| RSI(2)-Connors | 1h | 946 | +0,054 | 5/5 | +555 € (Hälften +277 / +279) | 3,1 h | **ja** |
+| Fibonacci OTE | 1h | 102 | +0,105 | 4/5 | +242 € (−37 / +278) | 6,2 h | **ja** |
+| Turtle/Donchian | 1h | 511 | +0,046 | 2/5 | −145 € | 5,8 h | nein |
+| RSI(2)-Connors | 30m | 301 | +0,005 | 2/5 | −141 € | 1,7 h | nein |
+| Turtle Soup | 30m | 173 | +0,010 | 2/5 | −185 € | 1,0 h | nein |
+| VWAP-Reversion | 15m | 371 | −0,052 | 2/5 | −70 € | 0,9 h | nein |
+| RSI(2)-Connors | 15m | 571 | −0,009 | 2/5 | −55 € | 0,8 h | nein |
+| TOI-Core | 30m | 277 | −0,047 | 2/5 | −278 € | 5,1 h | nein |
+| übrige (Momentum, TOI-Core 15m/1h …) | | | negativ | | | | nein |
+
+Das Research auf dem Server bestätigt das mit dem neuen Aufbau: Nur RSI(2) 1h (WF +0,047 R) und Fibonacci 1h (WF +0,35 R, 30 Trades) bestehen.
+
+**Bots ab 12.12.:**
+
+| Bot | Strategie | TF | Status |
+|---|---|---|---|
+| Gold RSI Daytrader 1h (`gold-sweep`) | RSI(2)-Connors | 1h | handelt |
+| Fibonacci (`gold-rsi`) | Fibonacci OTE | 1h | handelt (Strategie fest) |
+| Kian Golden Ratio (`gold-vwap`) | Kian | 15m | handelt nur bewiesene Hypothesen (Strategie fest) |
+| Golden Martin Ratio (`gold-martin`) | Martin 2.0 + POC | 1m | handelt (Strategie fest) |
+| Gold Breakout Daytrader 1h (`gold-trend`) | Turtle/Donchian | 1h | wartet auf Beleg |
+| Gold RSI Daytrader 30m (`gold-momentum`) | RSI(2)-Connors | 30m | wartet auf Beleg |
+| Gold VWAP Daytrader 15m (`gold-donchian`) | VWAP-Reversion | 15m | wartet auf Beleg |
+| Gold Turtle Soup Daytrader 30m (`gold-breakout`) | Turtle Soup | 30m | wartet auf Beleg |
+| Gold TOI Daytrader 30m (`btc-trend`) | TOI-Core | 30m | wartet auf Beleg |
+| Gold RSI Daytrader 15m (`btc-breakout`) | RSI(2)-Connors | 15m | wartet auf Beleg |
+
+**Golden Martin Ratio – POC/Volumenprofil** (`Lab.volumeProfile`): Der POC ist nur Messung und Begründung, die Regeln bleiben unverändert.
+- **Fenster:** die letzten 240 Kerzen (4 h auf 1m).
+- **Volumen je Preisstufe:** Stufe = 0,02 % des Kurses. POC = Stufe mit dem meisten Volumen.
+- **Käufer/Verkäufer:** aus dem Taker-Kaufvolumen, also aggressive Käufer gegen aggressive Verkäufer, je Stufe und im ganzen Fenster.
+- **Volumen-Richtung:** Käuferanteil ≥ 55 % = bullish, ≤ 45 % = bearish.
+- **Anzeige:** Jeder Martin-Trade bekommt den POC als Linie im Chart und den Text in der Begründung.
+- **Ohne Taker-Daten** (eToro) wird nichts geschätzt.
+
+Messung auf PAXG 1m (26.10.–06.12., 391 Trades), Ø R:
+- **alle Trades:** −0,12
+- **Volumen-Richtung = Ausbruchsrichtung:** −0,04 (n 139), dagegen −0,19 (n 129), neutral −0,14 (n 123)
+- **Kurs auf der Ausbruchsseite des POC:** −0,05 (n 214), andere Seite −0,20 (n 177)
+
+Der POC trennt die Trades also. Auch die bessere Gruppe bleibt aber negativ. Als Filter ist er nicht eingeschaltet, weil die Strategie unverändert bleiben soll.
+
 ## Stand 4.17 (2026-12-10) – Bot „Fibonacci“ (OTE), ersetzt den Gold RSI Scalper
 
 **Quellenlage.** Eine öffentlich dokumentierte Methode von „Pew Trades“ war nicht auffindbar: keine Videos, Transkripte, Regeln oder GEX-Angaben. Umgesetzt ist deshalb die allgemein beschriebene ICT-OTE-Methode. Das ist Lehrbuchwissen und wird **nicht** Pew Trades zugeschrieben. Mit Material von Pew Trades (Videos, Transkripte, Screenshots) lassen sich die Regeln gezielt anpassen.

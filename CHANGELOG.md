@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.18.0 – 2026-12-12 (Neustart: 100 € × 20, nur Daytrading, alle Zahlen auf 0)
+* Alle 10 Bots handeln Gold mit 100 € Einsatz und festem Hebel 20×. Die R-Stufen-Regel (3:1, ab 1 R wird die letzte volle R-Stufe gesichert) gilt für alle.
+* Nur Daytrading:
+  * Positionen schließen um 21:30 UTC, bis 23:00 UTC gibt es keine Einstiege.
+  * Backtest, Research und live verwenden dieselbe Regel.
+* Neustart aller Bots mit Zahlen auf 0. Frühere Läufe liegen im Archiv der Bot-Dateien und werden nicht mehr gezählt.
+* Neue Daytrading-Strategien:
+  * RSI(2) 1h und Fibonacci 1h handeln (beide qualifiziert).
+  * Kian und Martin handeln mit fester Strategie.
+  * 6 Bots warten, bis das Research ihre Strategie bestätigt („Wartet auf Beleg“).
+* Die beiden BTC-Bots handeln jetzt Gold.
+* Golden Martin Ratio: neuer POC mit Volumenprofil, Käufer/Verkäufer je Preis und Volumen-Richtung. Er dient als Begründung und Chart-Linie, die Regeln bleiben unverändert.
+* Details und Messwerte: docs/BOTS.md 4.18.
 ## 4.17.0 – 2026-12-10 (Bot „Fibonacci“)
 * Der Gold RSI Scalper ist jetzt **Fibonacci** mit der neuen Strategie `fib-ote-3r` (1h).
   * Ablauf: Strukturbruch nach Liquiditäts-Sweep, dann Rücklauf in die OTE-Zone 0,62–0,79 mit Bestätigungskerze.

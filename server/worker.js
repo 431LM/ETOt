@@ -92,6 +92,9 @@ function applyReset(b, now) {
   if (s.acct.positions.length) { if (s.esc.resetWait !== rev) { s.esc.resetWait = rev; MM.note(s, now, "CONTROL", `Reset ${rev} angefordert – wird nach Schließen der offenen Position ausgeführt`, "warn"); } return false; }
   const start = CFG.startBalance || 1000, why = b.cfg.resetReason || "manueller Reset";
   if (s.acct.closed.length) archiveRun(s, `Reset ${rev}: ${why}`, now);
+  if (b.cfg.resetClearTotals) { // „alle Zahlen auf 0“: frühere Läufe ins Archiv der Bot-Datei (nicht gelöscht), zählen nicht mehr ins Gesamt-G/V
+    s.esc.archive = (s.esc.archive || []).concat(s.esc.runs.map((r) => Object.assign({ archivedAt: now, archivedBy: rev }, r))); s.esc.runs = []; s.esc.tried = [];
+  }
   freshAccount(s, start); s.esc.level = 0; s.esc.resetRev = rev; delete s.esc.resetWait;
   if (s.only[0] !== b.cfg.strategy) MM.note(s, now, "CONTROL", `Reset: Strategie ${s.only[0]} → ${b.cfg.strategy} (Konfiguration)`, "warn");
   delete s.esc.strategy; s.only = [b.cfg.strategy]; if (!s.esc.tried.includes(b.cfg.strategy)) s.esc.tried.push(b.cfg.strategy); // Reset = Neustart mit der konfigurierten Strategie
@@ -226,6 +229,7 @@ async function cycle() {
           cfg.cooldownMin !== undefined ? { cooldownMin: cfg.cooldownMin } : {}, cfg.maxConsecLosses ? { maxConsecLosses: cfg.maxConsecLosses } : {}) };
       const lastClosed = closed.length ? closed[closed.length - 1].time : null, before = s.acct.closed.length, hadN = s.acct.positions.length;
       ctx.flat = dayEnd(cfg.market, now, etoro, fresh);
+      const wait = waitReason(b); if (wait) ctx.noEntry = wait;
       if (ctx.flat && s.acct.positions.length && Number.isFinite(price)) { MM.onTick(s, ctx); b.dirty = true; }
       if (closed.length >= 250 && lastClosed !== s.lastBar) { MM.onBar(s, ctx); b.dirty = true; }
       else if (s.acct.positions.length && Number.isFinite(price)) { MM.onTick(s, ctx); b.dirty = true; }
@@ -249,10 +253,19 @@ async function cycle() {
 // eToro-Quelle (GOLD Non Expiry, 24/7): gehandelt wird, solange eToro frische Kerzen liefert – keine festen Gold-Pausen.
 // Bleiben die Kerzen aus (Pause/Störung), werden offene Positionen geschlossen und keine neuen eröffnet.
 const weekendWindow = (t) => { const d = new Date(t * 1000), wd = d.getUTCDay(), h = d.getUTCHours(); return wd === 6 || (wd === 5 && h >= 21) || (wd === 0 && h < 23); };
+/** Tagesende. Mit CFG.dayTrade (nur Daytrading): Gold-Pause wie im Backtest (Lab.dayFlat, 21:30–23:00 UTC) – Positionen schließen, keine Einstiege. */
 function dayEnd(market, now, etoro, fresh) {
-  if (etoro) return !fresh;
+  if (etoro) return !fresh || (CFG.dayTrade === true && Lab.dayFlat(now));
   if (D.MARKETS[market].goldHours) return !TOI.goldOpen(now) || !TOI.goldOpen(now + 900);
   const d = new Date(now * 1000); return d.getUTCHours() === 23 && d.getUTCMinutes() >= 45;
+}
+
+/** requireQualified: Bot handelt erst, wenn das Research (wie live: Daytrading, R-Stufen, Kosten) seine aktuelle Strategie qualifiziert. */
+function waitReason(b) {
+  if (!b.cfg.requireQualified) return null;
+  const rr = research && research.bots && research.bots[b.cfg.id], row = rr && rr.ranking.find((r) => r.strategy === b.s.only[0]);
+  if (row && row.qualified) return null;
+  return `Wartet auf Beleg: ${b.s.only[0]} ${row ? "besteht den Research-Test nicht (" + (row.failed || []).join(", ") + ")" : "noch nicht vom Research geprüft"} – keine neuen Einstiege`;
 }
 
 // ───────────── Research: Strategie-Suche je Bot (eigener Prozess, alle 6 h) ─────────────
@@ -393,4 +406,4 @@ if (require.main === module) {
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
   if (RUN_SECONDS > 0) setTimeout(() => { const wait = () => (busy ? setTimeout(wait, 500) : stop()); wait(); }, RUN_SECONDS * 1000);
 }
-module.exports = { weekendWindow, feed, feeds, cycle, botSummary, bots, server, worker, evidenceFor, escalate, applyReset, failureOf, dayEnd, applyResearch, setResearch: (r) => { research = r; } };
+module.exports = { waitReason, weekendWindow, feed, feeds, cycle, botSummary, bots, server, worker, evidenceFor, escalate, applyReset, failureOf, dayEnd, applyResearch, setResearch: (r) => { research = r; } };

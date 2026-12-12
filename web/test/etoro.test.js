@@ -32,10 +32,13 @@ test("Ohne Schlüssel bleibt eToro aus; keine eToro-Schlüssel im Repository", (
   for (const f of ["server/bots.json", "deploy/install.sh", "server/etoro.js", "server/worker.js"]) assert.ok(!/ETORO_(API|USER)_KEY=\S{8,}/.test(fs.readFileSync(path.join(__dirname, "../..", f), "utf8")), f);
 });
 
-test("Tagesende mit eToro-Quelle (24/7): gehandelt wird, solange frische Kerzen kommen – keine festen Gold-Pausen", () => {
+test("Tagesende mit eToro-Quelle (24/7): Daytrading – flat 21:30–23:00 UTC (wie im Backtest), sonst handeln, solange frische Kerzen kommen", () => {
   const W = require("../../server/worker.js"), at = (s) => Date.parse(s) / 1000;
   assert.equal(W.dayEnd("GOLD", at("2026-12-05T14:00:00Z"), true, true), false, "Samstag, eToro liefert → handeln");
-  assert.equal(W.dayEnd("GOLD", at("2026-12-03T21:30:00Z"), true, true), false, "werktags 21:30 (frühere Gold-Pause) → handeln, solange Kerzen kommen");
+  assert.equal(W.dayEnd("GOLD", at("2026-12-03T21:30:00Z"), true, true), true, "21:30 UTC → Tagesende (Daytrading)");
+  assert.equal(W.dayEnd("GOLD", at("2026-12-03T22:59:00Z"), true, true), true, "bis 23:00 UTC keine Einstiege");
+  assert.equal(W.dayEnd("GOLD", at("2026-12-03T23:00:00Z"), true, true), false, "ab 23:00 UTC neuer Handelstag");
+  assert.equal(W.dayEnd("GOLD", at("2026-12-03T20:00:00Z"), true, true), false, "werktags 20:00 → handeln");
   assert.equal(W.dayEnd("GOLD", at("2026-12-05T14:00:00Z"), true, false), true, "keine frischen Kerzen → flat");
   assert.equal(W.dayEnd("GOLD", at("2026-12-05T14:00:00Z"), false, true), true, "Binance-Quelle (nur auf Wunsch): Wochenende geschlossen wie bisher");
 });

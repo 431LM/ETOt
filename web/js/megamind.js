@@ -15,6 +15,7 @@
  *  · PAUSE: keine neuen Einstiege, offene Positionen werden weiter verwaltet. STOP: Schleife aus, offene Positionen werden zum aktuellen Kurs geschlossen.
  *  · Mehrere Positionen gleichzeitig nur bis limits.maxPositions und bis zum Gesamtrisiko limits.maxOpenRiskPct (Summe der Verluste am SL).
  *  · Daytrading: ctx.flat = true schließt alle Positionen (Tagesende) und sperrt neue Einstiege.
+ *  · ctx.noEntry = Begründung: keine neuen Einstiege (offene Positionen werden normal geführt).
  *  · Lernen ist nur einschränkend (Filter/WATCH/PAUSED); nichts davon erhöht Risiko oder ändert die Strategy Registry.
  */
 (function (root, factory) {
@@ -333,6 +334,7 @@
     if (s.mode !== "RUNNING") { decision.reasons.push(s.mode === "PAUSED" ? "Agent pausiert – keine neuen Einstiege" : "Agent gestoppt"); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
     const L0 = ctx.limits || {}, maxPos = L0.maxPositions || 1, openRiskPct = s.acct.positions.reduce((x, p) => x + p.riskEur, 0) / s.acct.balance * 100;
     if (ctx.flat) { decision.reasons.push("Tagesende – Daytrading: keine neuen Einstiege"); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
+    if (ctx.noEntry) { decision.reasons.push(ctx.noEntry); log(s, now, "NEXT SCAN", ctx.noEntry); s.updated = now; return s; } // z. B. „wartet auf Beleg“ (requireQualified)
     if (s.acct.positions.length >= maxPos) { decision.reasons.push(`${s.acct.positions.length} Positionen offen – Maximum ${maxPos}`); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
     const newRiskPct = L0.stakeEur ? L0.stakeEur / s.acct.balance * 100 : (L0.riskPct || 1);
     if (L0.maxOpenRiskPct && openRiskPct + newRiskPct > L0.maxOpenRiskPct + 1e-9) { decision.reasons.push(`Offenes Risiko ${openRiskPct.toFixed(1)} % + neuer Trade > ${L0.maxOpenRiskPct} %`); log(s, now, "NEXT SCAN", decision.reasons[0]); s.updated = now; return s; }
