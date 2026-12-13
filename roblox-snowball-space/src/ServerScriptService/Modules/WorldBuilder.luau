@@ -35,6 +35,7 @@ export type World = {
 	hubSafe: Vector3,
 	hubPage: Vector3,
 	map: Folder,
+	mine: any,
 }
 
 local rad = math.rad
@@ -127,7 +128,7 @@ local function setupLighting()
 	Lighting.GlobalShadows = true
 	Lighting.EnvironmentDiffuseScale = 0.25
 	Lighting.EnvironmentSpecularScale = 0.6
-	Lighting.ExposureCompensation = -0.2
+	Lighting.ExposureCompensation = 0
 	local sky = Instance.new("Sky")
 	sky.StarCount = 5000
 	sky.CelestialBodiesShown = true
@@ -142,7 +143,7 @@ local function setupLighting()
 	local cc = Instance.new("ColorCorrectionEffect")
 	cc.Saturation = -0.25
 	cc.Contrast = 0.18
-	cc.Brightness = -0.02
+	cc.Brightness = 0.03
 	cc.TintColor = look.tint
 	cc.Parent = Lighting
 	local atmosphere = Instance.new("Atmosphere")
@@ -355,7 +356,7 @@ local function lightCircle(parent: Instance, center: Vector3, radius: number, co
 end
 
 -- Ring aus unsichtbaren Wänden: die Welt ist eine abgeschlossene Fläche
-local function walls(parent: Instance, center: Vector3, half: number, height: number)
+local function walls(parent: Instance, center: Vector3, half: number, height: number, floorY: number?)
 	for _, d in { Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis } do
 		part(parent, {
 			Name = "Boundary",
@@ -370,7 +371,7 @@ local function walls(parent: Instance, center: Vector3, half: number, height: nu
 	part(parent, {
 		Name = "SafetyFloor",
 		Size = Vector3.new(math.min(half * 2 + 300, 2000), 2, math.min(half * 2 + 300, 2000)),
-		Position = center + Vector3.new(0, -12, 0),
+		Position = center + Vector3.new(0, floorY or -12, 0),
 		Transparency = 1,
 		CanQuery = false,
 		CanTouch = false,
@@ -495,11 +496,25 @@ local function buildHub(map: Folder): (CFrame, ProximityPrompt, Vector3, Vector3
 	hub.Parent = map
 	local rng = Random.new(42)
 
-	part(hub, { Name = "Ground", Size = Vector3.new(HUB_HALF * 2 + 160, 4, HUB_HALF * 2 + 160), Position = Vector3.new(0, -2, 0), Color = SNOW, Material = Enum.Material.Snow })
-	walls(hub, Vector3.zero, HUB_HALF, 80)
+	-- Boden mit einem Loch, in dem die Mine liegt (die oberste Blockschicht ist das Schneefeld)
+	do
+		local g = HUB_HALF + 80
+		local mmin, mmax = Config.Mine.min, Config.Mine.max
+		local function ground(x0: number, x1: number, z0: number, z1: number)
+			part(hub, { Name = "Ground", Size = Vector3.new(x1 - x0, 4, z1 - z0), Position = Vector3.new((x0 + x1) / 2, -2, (z0 + z1) / 2), Color = SNOW, Material = Enum.Material.Snow })
+		end
+		ground(-g, mmin.X, -g, g)
+		ground(mmax.X, g, -g, g)
+		ground(mmin.X, mmax.X, -g, mmin.Z)
+		ground(mmin.X, mmax.X, mmax.Z, g)
+	end
+	walls(hub, Vector3.zero, HUB_HALF, 80, Config.Mine.bedrock - 30)
 
 	-- Wege aus festgetretenem Schnee
-	part(hub, { Size = Vector3.new(10, 0.2, 240), Position = Vector3.new(0, 0.05, -40), Color = rgb(96, 96, 104), Material = Enum.Material.Slate, CanCollide = false })
+	part(hub, { Size = Vector3.new(10, 0.2, 150), Position = Vector3.new(0, 0.05, 5), Color = rgb(96, 96, 104), Material = Enum.Material.Slate, CanCollide = false })
+	-- Umweg zum Tor am Westrand der Mine (das Schneefeld selbst kann löchrig sein)
+	part(hub, { Size = Vector3.new(8, 0.2, 120), Position = Vector3.new(-86, 0.05, -112), Color = rgb(96, 96, 104), Material = Enum.Material.Slate, CanCollide = false })
+	part(hub, { Size = Vector3.new(90, 0.2, 8), Position = Vector3.new(-45, 0.05, -168), Color = rgb(96, 96, 104), Material = Enum.Material.Slate, CanCollide = false })
 	part(hub, { Size = Vector3.new(240, 0.2, 10), Position = Vector3.new(0, 0.05, 0), Color = rgb(96, 96, 104), Material = Enum.Material.Slate, CanCollide = false })
 	part(hub, { Size = Vector3.new(8, 0.2, 280), Position = Vector3.new(-90, 0.05, 0), Color = rgb(96, 96, 104), Material = Enum.Material.Slate, CanCollide = false })
 	part(hub, { Size = Vector3.new(8, 0.2, 280), Position = Vector3.new(90, 0.05, 0), Color = rgb(96, 96, 104), Material = Enum.Material.Slate, CanCollide = false })
@@ -529,7 +544,6 @@ local function buildHub(map: Folder): (CFrame, ProximityPrompt, Vector3, Vector3
 	-- Schneefeld: klar begrenzt durch einen alten Zaun, etwas heller als der Rest
 	local fmin, fmax = Config.SnowfieldMin, Config.SnowfieldMax
 	local fc = (fmin + fmax) / 2
-	part(hub, { Name = "Snowfield", Size = Vector3.new(fmax.X - fmin.X, 0.3, fmax.Z - fmin.Z), Position = fc + Vector3.new(0, 0.1, 0), Color = rgb(186, 192, 206), Material = Enum.Material.Snow, CanCollide = false })
 	local function fenceLine(a: Vector3, b: Vector3)
 		local n = math.floor((b - a).Magnitude / 6)
 		for i = 0, n do
@@ -551,8 +565,8 @@ local function buildHub(map: Folder): (CFrame, ProximityPrompt, Vector3, Vector3
 	fenceLine(Vector3.new(8, 0, fmax.Z), Vector3.new(fmax.X, 0, fmax.Z))
 	fenceLine(Vector3.new(fmin.X, 0, fmin.Z), Vector3.new(-12, 0, fmin.Z))
 	fenceLine(Vector3.new(12, 0, fmin.Z), Vector3.new(fmax.X, 0, fmin.Z))
-	scarecrow(hub, fc + Vector3.new(-30, 0, 10), rad(20))
-	scarecrow(hub, fc + Vector3.new(34, 0, -18), rad(-30))
+	scarecrow(hub, Vector3.new(fmin.X - 6, 0, fc.Z + 10), rad(20))
+	scarecrow(hub, Vector3.new(fmax.X + 6, 0, fc.Z - 18), rad(-30))
 	for _, pt in { Vector3.new(-8, 0, fmax.Z + 4), Vector3.new(8, 0, fmax.Z + 4), Vector3.new(-12, 0, fmin.Z - 4), Vector3.new(12, 0, fmin.Z - 4) } do
 		lantern(hub, pt, CANDLE, 8, true)
 	end
@@ -601,6 +615,262 @@ local function buildHub(map: Folder): (CFrame, ProximityPrompt, Vector3, Vector3
 	deco(hub, { Name = "BlackHoleAnchor", Size = Vector3.new(1, 1, 1), Position = Config.BlackHole.position, Transparency = 1, CanCollide = false })
 
 	return CFrame.new(0, 4, 26) * CFrame.Angles(0, 0, 0), rampPrompt, rampTop, Vector3.new(0, 0, 0), hubPage
+end
+
+----------------------------------------------------------------------
+-- Opas Mine: Blockschichten unter dem Schneefeld, darunter jeweils eine Höhle
+----------------------------------------------------------------------
+export type MineInfo = {
+	blocks: Folder,
+	levels: { any },
+	surfaceLift: CFrame,
+	surfacePrompt: ProximityPrompt,
+	forgePrompt: ProximityPrompt,
+	forgePos: Vector3,
+}
+
+local function oreNuggets(block: Part, ore: Config.OreDef, rng: Random)
+	local half = Config.Mine.block / 2
+	for i = 1, 5 do
+		local face = if i <= 2 then 0 else rng:NextInteger(1, 4)
+		local s = rng:NextNumber(1.3, 2.3)
+		local off
+		if face == 0 then
+			off = Vector3.new(rng:NextNumber(-2.4, 2.4), half - s * 0.3, rng:NextNumber(-2.4, 2.4))
+		else
+			local dir = ({ Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis })[face]
+			local side = Vector3.new(dir.Z, 0, dir.X)
+			off = dir * (half - s * 0.3) + side * rng:NextNumber(-2.4, 2.4) + Vector3.new(0, rng:NextNumber(-2.4, 2.4), 0)
+		end
+		local n = Instance.new("Part")
+		n.Name = "Nugget"
+		n.Anchored = true
+		n.CanCollide = false
+		n.CanQuery = false
+		n.CanTouch = false
+		n.CastShadow = false
+		n.Size = Vector3.new(s, s, s)
+		n.CFrame = block.CFrame * CFrame.new(off) * CFrame.Angles(rng:NextNumber(0, 1), rng:NextNumber(0, 1), rng:NextNumber(0, 1))
+		n.Color = ore.color
+		n.Material = ore.material
+		n.Parent = block
+	end
+	if ore.glow then
+		local l = Instance.new("PointLight")
+		l.Color = ore.color
+		l.Range = 10
+		l.Brightness = 0.7
+		l.Shadows = false
+		l.Parent = block
+	end
+end
+
+local function rollOre(layer: Config.MineLayer, rng: Random): string?
+	local r = rng:NextNumber()
+	for _, o in layer.ores do
+		if r < o.chance then
+			return o.id
+		end
+		r -= o.chance
+	end
+	return nil
+end
+WorldBuilder.RollOre = rollOre
+WorldBuilder.OreNuggets = oreNuggets
+
+local function liftCage(parent: Instance, pos: Vector3, color: Color3, label: string, action: string): ProximityPrompt
+	part(parent, { Size = Vector3.new(9, 0.6, 9), Position = pos + Vector3.new(0, 0.3, 0), Color = rgb(60, 44, 30), Material = Enum.Material.WoodPlanks })
+	for _, o in { Vector3.new(-4, 0, -4), Vector3.new(4, 0, -4), Vector3.new(-4, 0, 4), Vector3.new(4, 0, 4) } do
+		deco(parent, { Size = Vector3.new(0.8, 12, 0.8), Position = pos + o + Vector3.new(0, 6, 0), Color = WOOD_DARK, Material = Enum.Material.Wood })
+	end
+	deco(parent, { Size = Vector3.new(9.6, 0.8, 9.6), Position = pos + Vector3.new(0, 12.2, 0), Color = rgb(40, 40, 46), Material = Enum.Material.Metal })
+	for _, z in { -4, 4 } do
+		deco(parent, { Size = Vector3.new(8, 0.3, 0.3), Position = pos + Vector3.new(0, 3.2, z), Color = rgb(90, 90, 96), Material = Enum.Material.Metal })
+	end
+	local lamp = deco(parent, { Name = "LanternGlass", Size = Vector3.new(1, 1.2, 1), Position = pos + Vector3.new(0, 11.2, 0), Color = color, Material = Enum.Material.Neon, CanCollide = false })
+	light(lamp, color, 26, 1.1)
+	lamp:SetAttribute("Flicker", true)
+	local post = deco(parent, { Size = Vector3.new(1.2, 4, 1.2), Position = pos + Vector3.new(3.4, 2, 3.4), Color = rgb(30, 30, 34), Material = Enum.Material.Metal })
+	billboard(post, label, color, UDim2.fromScale(12, 2), 6, 120)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = action
+	prompt.ObjectText = "Förderkorb"
+	prompt.HoldDuration = 0.3
+	prompt.MaxActivationDistance = 12
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = post
+	return prompt
+end
+
+local function buildForge(parent: Instance): ProximityPrompt
+	local c = Config.ForgePosition
+	local f = Instance.new("Folder")
+	f.Name = "Schmiede"
+	f.Parent = parent
+	part(f, { Size = Vector3.new(18, 1, 14), Position = c + Vector3.new(0, 0.5, 0), Color = rgb(50, 50, 56), Material = Enum.Material.Cobblestone })
+	-- Rückwand und Esse
+	part(f, { Size = Vector3.new(18, 12, 1.5), Position = c + Vector3.new(0, 7, 6.2), Color = rgb(58, 54, 56), Material = Enum.Material.Brick })
+	part(f, { Size = Vector3.new(6, 4, 4), Position = c + Vector3.new(-4, 3, 3.6), Color = rgb(44, 42, 44), Material = Enum.Material.Slate })
+	local coals = deco(f, { Name = "Coals", Size = Vector3.new(4.6, 0.6, 2.6), Position = c + Vector3.new(-4, 5.2, 3.6), Color = rgb(255, 110, 30), Material = Enum.Material.Neon, CanCollide = false })
+	coals:SetAttribute("Flicker", true)
+	local fire = light(coals, rgb(255, 130, 50), 30, 2)
+	fire.Shadows = true
+	local sparks = Instance.new("ParticleEmitter")
+	sparks.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparks.Color = ColorSequence.new(rgb(255, 180, 80), rgb(255, 80, 20))
+	sparks.LightEmission = 1
+	sparks.Size = NumberSequence.new(0.3, 0)
+	sparks.Rate = 12
+	sparks.Lifetime = NumberRange.new(0.8, 1.6)
+	sparks.Speed = NumberRange.new(3, 6)
+	sparks.SpreadAngle = Vector2.new(20, 20)
+	sparks.EmissionDirection = Enum.NormalId.Top
+	sparks.Parent = coals
+	part(f, { Size = Vector3.new(4, 14, 3), Position = c + Vector3.new(-4, 14, 5.4), Color = rgb(52, 48, 50), Material = Enum.Material.Brick })
+	-- Dach auf vier Pfosten
+	for _, o in { Vector3.new(-8.4, 0, -6.2), Vector3.new(8.4, 0, -6.2) } do
+		part(f, { Size = Vector3.new(1, 11, 1), Position = c + o + Vector3.new(0, 6, 0), Color = WOOD_DARK, Material = Enum.Material.Wood })
+	end
+	wedge(f, { Size = Vector3.new(19, 3, 14), CFrame = CFrame.new(c + Vector3.new(0, 13.5, 0)) * CFrame.Angles(0, math.pi, 0), Color = rgb(40, 34, 32), Material = Enum.Material.Slate })
+	-- Amboss
+	part(f, { Size = Vector3.new(2, 2.4, 2), Position = c + Vector3.new(3, 2.2, 0), Color = rgb(60, 44, 30), Material = Enum.Material.Wood })
+	local anvil = part(f, { Name = "Anvil", Size = Vector3.new(4, 1.2, 1.8), Position = c + Vector3.new(3, 4, 0), Color = rgb(36, 36, 40), Material = Enum.Material.Metal })
+	wedge(f, { Size = Vector3.new(1.8, 1.2, 1.6), CFrame = CFrame.new(c + Vector3.new(5.8, 4, 0)) * CFrame.Angles(0, math.rad(-90), 0), Color = rgb(36, 36, 40), Material = Enum.Material.Metal })
+	-- Waffen an der Wand (ohne Klingen)
+	for i, col in { rgb(214, 120, 64), rgb(176, 176, 188), rgb(255, 204, 64) } do
+		deco(f, { Size = Vector3.new(0.4, 6, 0.4), CFrame = CFrame.new(c + Vector3.new(2 + i * 1.6, 6, 5.2)) * CFrame.Angles(0, 0, math.rad(8)), Color = WOOD, Material = Enum.Material.Wood })
+		deco(f, { Size = Vector3.new(1.2, 1.2, 1.2), Position = c + Vector3.new(2.4 + i * 1.6, 9.2, 5.2), Color = col, Material = Enum.Material.Metal })
+	end
+	billboard(anvil, "SCHMIEDE", rgb(255, 170, 90), UDim2.fromScale(14, 2.2), 8, 220)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.ActionText = "Schmieden"
+	prompt.ObjectText = "Amboss"
+	prompt.HoldDuration = 0.2
+	prompt.MaxActivationDistance = 14
+	prompt.RequiresLineOfSight = false
+	prompt.Parent = anvil
+	return prompt
+end
+
+local function buildMine(map: Folder, hub: Instance): MineInfo
+	local M = Config.Mine
+	local folder = Instance.new("Folder")
+	folder.Name = "Mine"
+	folder.Parent = map
+	local blocks = Instance.new("Folder")
+	blocks.Name = "MineBlocks"
+	blocks.Parent = folder
+	local rng = Random.new(1905)
+	local nx = math.floor((M.max.X - M.min.X) / M.block)
+	local nz = math.floor((M.max.Z - M.min.Z) / M.block)
+	local cx, cz = (M.min.X + M.max.X) / 2, (M.min.Z + M.max.Z) / 2
+	local halfX, halfZ = (M.max.X - M.min.X) / 2, (M.max.Z - M.min.Z) / 2
+
+	for k, layer in M.layers do
+		for sheet = 1, M.sheets do
+			local y = (layer.top :: number) - M.block / 2 - (sheet - 1) * M.block
+			for ix = 0, nx - 1 do
+				for iz = 0, nz - 1 do
+					local b = Instance.new("Part")
+					b.Name = "MineBlock"
+					b.Anchored = true
+					b.Size = Vector3.new(M.block, M.block, M.block)
+					b.CFrame = CFrame.new(M.min.X + M.block / 2 + ix * M.block, y, M.min.Z + M.block / 2 + iz * M.block)
+					b.TopSurface = Enum.SurfaceType.Smooth
+					b.BottomSurface = Enum.SurfaceType.Smooth
+					-- leicht unterschiedliche Töne, damit die Fläche nicht wie ein Gitter wirkt
+					b.Color = layer.color:Lerp(Color3.new(0, 0, 0), rng:NextNumber(0, 0.12))
+					b.Material = layer.material
+					b:SetAttribute("Layer", k)
+					local ore = rollOre(layer, rng)
+					if ore then
+						b:SetAttribute("Ore", ore)
+						oreNuggets(b, Config.Ores[ore], rng)
+					end
+					b.Parent = blocks
+				end
+			end
+		end
+	end
+
+	-- Felswände rundherum und Grundgestein
+	local bed = M.bedrock :: number
+	local depth = -4 - bed + 8
+	local wallY = -4 - depth / 2
+	local rock = rgb(40, 38, 42)
+	for _, d in { Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis } do
+		part(folder, {
+			Name = "MineWall",
+			Size = if d.X ~= 0 then Vector3.new(8, depth, halfZ * 2 + 16) else Vector3.new(halfX * 2 + 16, depth, 8),
+			Position = Vector3.new(cx, wallY, cz) + Vector3.new(d.X * (halfX + 4), 0, d.Z * (halfZ + 4)),
+			Color = rock,
+			Material = Enum.Material.Rock,
+		})
+	end
+	part(folder, { Name = "Bedrock", Size = Vector3.new(halfX * 2 + 16, 8, halfZ * 2 + 16), Position = Vector3.new(cx, bed - 4, cz), Color = rgb(22, 20, 26), Material = Enum.Material.Basalt })
+
+	-- Höhlen: Stützbalken, Grubenlampen, Kristalle, Förderkorb mit Lichtkreis
+	local levels = {}
+	local liftXZ = Vector3.new(M.min.X + 9, 0, M.max.Z - 9)
+	for k, layer in M.layers do
+		local floor = layer.floor :: number
+		local ceil = layer.bottom :: number
+		local h = ceil - floor
+		local cave = Instance.new("Folder")
+		cave.Name = "Cavern" .. k
+		cave.Parent = folder
+		for i = 0, 6 do
+			local x = M.min.X + 6 + i * ((halfX * 2 - 12) / 6)
+			for _, z in { M.min.Z + 1, M.max.Z - 1 } do
+				deco(cave, { Size = Vector3.new(1.2, h, 1.2), Position = Vector3.new(x, floor + h / 2, z), Color = WOOD_DARK, Material = Enum.Material.Wood })
+				deco(cave, { Size = Vector3.new(1, 1, 6), Position = Vector3.new(x, ceil - 0.6, z + (if z < cz then 3 else -3)), Color = WOOD_DARK, Material = Enum.Material.Wood })
+			end
+			if i % 2 == 1 then
+				for _, z in { M.min.Z + 2.2, M.max.Z - 2.2 } do
+					local glass = deco(cave, { Name = "LanternGlass", Size = Vector3.new(0.9, 1.2, 0.9), Position = Vector3.new(x, floor + h * 0.6, z), Color = layer.light, Material = Enum.Material.Neon, Transparency = 0.2, CanCollide = false })
+					local l = light(glass, layer.light, 30, 1.1)
+					l.Shadows = false
+					if i == 3 then
+						glass:SetAttribute("Flicker", true)
+					end
+				end
+			end
+		end
+		for _ = 1, 5 do
+			local p = Vector3.new(rng:NextNumber(M.min.X + 8, M.max.X - 8), floor, if rng:NextNumber() < 0.5 then M.min.Z + 4 else M.max.Z - 4)
+			crystalCluster(cave, p, rng:NextNumber(3, 6), rng, layer.light, true)
+		end
+		local liftPos = Vector3.new(liftXZ.X, floor, liftXZ.Z)
+		lightCircle(cave, liftPos, 9, CANDLE)
+		local prompt = liftCage(cave, liftPos, layer.light, "FÖRDERKORB · " .. string.upper(layer.cavern), "Nach oben")
+		levels[k] = {
+			index = 100 + k,
+			depth = k,
+			def = { name = layer.cavern, enemies = layer.enemies, boss = layer.boss, maxEnemies = layer.maxEnemies, accentColor = layer.light },
+			center = Vector3.new(cx, floor, cz),
+			radius = math.min(halfX, halfZ),
+			halfX = halfX - 3,
+			halfZ = halfZ - 3,
+			safe = liftPos,
+			safeR = 9,
+			liftLanding = CFrame.new(liftPos + Vector3.new(0, 4, -6)),
+			arena = Vector3.new(cx + halfX * 0.4, floor, cz - halfZ * 0.3),
+			prompt = prompt,
+			mine = true,
+		}
+	end
+
+	local surfacePos = Vector3.new(M.min.X - 10, 0, M.max.Z + 6)
+	local surfacePrompt = liftCage(hub, surfacePos, CANDLE, "FÖRDERKORB · IN DIE TIEFE", "Hinunterfahren")
+	local forgePrompt = buildForge(hub)
+	return {
+		blocks = blocks,
+		levels = levels,
+		surfaceLift = CFrame.new(surfacePos + Vector3.new(0, 4, 7)),
+		surfacePrompt = surfacePrompt,
+		forgePrompt = forgePrompt,
+		forgePos = Config.ForgePosition,
+	}
 end
 
 -- Scheunen-Grundstücke: vier links, vier rechts vom Dorf. -Z des CFrames zeigt zum Weg.
@@ -880,6 +1150,7 @@ function WorldBuilder.Build(): World
 	map.Parent = workspace
 
 	local hubSpawn, rampPrompt, rampTop, hubSafe, hubPage = buildHub(map)
+	local mine = buildMine(map, map:FindFirstChild("Earth") :: Instance)
 	local plotOrigins = buildPlots(map)
 	local planets = {}
 	for i, def in Config.Planets do
@@ -895,6 +1166,7 @@ function WorldBuilder.Build(): World
 		hubSafe = hubSafe,
 		hubPage = hubPage,
 		map = map,
+		mine = mine,
 	}
 end
 

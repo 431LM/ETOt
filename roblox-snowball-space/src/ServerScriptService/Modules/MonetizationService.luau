@@ -69,7 +69,6 @@ function MonetizationService.EquipSkin(player: Player, kind: any, skinId: any): 
 			return false, "Diesen Skin besitzt du noch nicht."
 		end
 		data.equippedBall = skinId
-		ctx.Snow.RefreshSkin(player)
 	else
 		return false, "Ungültig"
 	end
@@ -112,8 +111,11 @@ local function grantProduct(player: Player, product: Shop.ProductDef)
 	local g = product.grant
 	if g.ballSkin then
 		data.ballSkins[g.ballSkin] = true
-		data.equippedBall = g.ballSkin
-		ctx.Snow.RefreshSkin(player)
+	end
+	if g.weapon and Config.WeaponById[g.weapon] then
+		data.weapons[g.weapon] = true
+		data.equippedWeapon = g.weapon
+		ctx.Mine.GiveTools(player)
 	end
 	if g.camera then
 		data.cameras[g.camera] = true

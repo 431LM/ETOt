@@ -14,7 +14,7 @@ export type Reward = {
 }
 
 export type Quest = {
-	kind: string, -- photo | boss | golden | flakes | chest | launch | vault | hatch | upgrade | reach | baselevel | collection | camera | page
+	kind: string, -- photo | boss | kill | elite | dig | ore | craft | chest | launch | vault | hatch | upgrade | reach | baselevel | collection | camera | page
 	target: string, -- Monster-ID, Seltenheit, Kamera-ID oder "any"
 	amount: number,
 	progress: number,
@@ -35,7 +35,7 @@ end
 Quests.Story = {
 	[0] = {
 		title = "Prolog · Heiligabend in Frosthain",
-		text = "Der Schnee fällt nicht mehr. Opa ist verschwunden – nur seine alte Blitzkamera lag in der Scheune. Auf dem Zettel daneben: „Was der Blitz festhält, kann nicht mehr fliehen.“",
+		text = "Der Schnee fällt nicht mehr. Opa ist verschwunden – nur seine Blitzkamera und eine Spitzhacke lagen in der Scheune. Auf dem Zettel: „Unter dem Schneefeld liegt meine Mine. Grab tief, schmiede gut. Und was der Blitz festhält, kann nicht mehr fliehen.“",
 	},
 	{
 		title = "Kapitel I · Der erste Riss",
@@ -72,44 +72,55 @@ Quests.Pages = {
 -- Tutorial (die ersten Minuten)
 ----------------------------------------------------------------------
 Quests.Tutorial = {
-	{ id = "flakes", text = "Rolle durch 8 Schneehaufen", hint = "Lauf ins Schneefeld. Die leuchtenden Haufen machen deinen Schneeball größer. Goldene zählen 5-fach." },
-	{ id = "grow", text = "Sammle 150 Torkraft", hint = "Je größer dein Schneeball, desto weiter öffnet er das Tor." },
-	{ id = "ramp", text = "Geh zum Tor", hint = "Folge dem Licht zum steinernen Tor am Ende des Feldes." },
-	{ id = "launch", text = "Öffne den ersten Riss", hint = "Tippe auf RISS ÖFFNEN. Dein Schneeball sprengt das Tor auf." },
-	{ id = "photo", text = "Fotografiere ein Monster", hint = "Halte FOTO gedrückt, bis der Sucher scharf ist. Bleib in Reichweite!" },
-	{ id = "bank", text = "Flieh mit dem Foto in den Lichtkreis", hint = "Das Monster jagt dich jetzt! Lauf zurück in den leuchtenden Kreis am Tor." },
+	{ id = "dig", text = "Grabe 6 Blöcke im Schneefeld", hint = "Geh ins Schneefeld und tippe GRABEN (oder direkt auf einen Block). Unter dem Schnee liegt Opas Mine." },
+	{ id = "ore", text = "Finde 5 Erze", hint = "Blöcke mit farbigen Brocken sind Erz: Kupfer, Eisen, Gold, Frostkristall – und lila Rissscherben." },
+	{ id = "forge", text = "Schmiede den Kupfer-Speer", hint = "Geh zur Schmiede am Weg zum Schneefeld. 12 Kupfer reichen für den Kupfer-Speer." },
+	{ id = "kill", text = "Besiege ein Monster im Eiskeller", hint = "Grab dich durch die Frostkruste nach unten. Tippe ANGRIFF, wenn ein Monster nah ist. Der Förderkorb bringt dich wieder hoch." },
+	{ id = "shard", text = "Sammle 3 Rissscherben", hint = "Rissscherben leuchten lila im Gestein und fallen manchmal von besiegten Monstern. Mit ihnen öffnest du das Tor." },
 	{ id = "home", text = "Kehre zu deiner Scheune zurück", hint = "Tippe unten auf SCHEUNE." },
-	{ id = "pedestal", text = "Sieh dir dein Monster auf dem Podest an", hint = "Jedes Foto erweckt das Monster auf einem Podest. Es verdient Münzen pro Sekunde." },
 	{ id = "vault", text = "Leere deine Kasse", hint = "Geh zur Kasse am Gartentor oder tippe auf KASSE LEEREN." },
-	{ id = "upgrade", text = "Kaufe dein erstes Upgrade", hint = "Öffne die Spukscheune und kaufe z. B. Fokus-Linse oder Laufschuhe." },
+	{ id = "upgrade", text = "Kaufe dein erstes Upgrade", hint = "Öffne die Spukscheune und kaufe z. B. die Spitzhacke oder Laufschuhe." },
 }
 Quests.TutorialReward = { coins = 400, eggs = { frost = 1 }, boost = { kind = "coins", minutes = 10 }, xp = 60 } :: Reward
 
 ----------------------------------------------------------------------
 -- Story-Missionen: feste Reihenfolge, jede gehört zu einem Kapitel
 ----------------------------------------------------------------------
+local regularCount = 0
+for _, def in Config.Enemies do
+	if not def.eventOnly and def.rarity ~= "Secret" then
+		regularCount += 1
+	end
+end
+Quests.RegularCount = regularCount
+
 Quests.Missions = {
 	q("page", "hub", 1, "Finde Opas erste Tagebuchseite in Frosthain", { coins = 100, xp = 20 }, 0),
-	q("reach", "1", 1, "Öffne den Riss zum Frostmond", { coins = 150, xp = 20 }, 1),
-	q("photo", "evil_elf", 5, "Rette 5 Fotos von Bösen Elfen", { coins = 300, xp = 30 }, 1),
-	q("page", "p1", 1, "Finde die Tagebuchseite auf dem Frostmond", { coins = 400, xp = 30 }, 1),
-	q("photo", "haunted_snowman", 3, "Rette 3 Fotos vom Spuk-Schneemann", { coins = 500, xp = 40 }, 1),
-	q("boss", "frost_wraith", 1, "Fotografiere den Frostgeist und entkomme", { coins = 1200, eggs = { frost = 1 }, xp = 80 }, 1),
-	q("reach", "2", 1, "Öffne den Riss ins Lebkuchenland", { coins = 2000, xp = 60 }, 2),
-	q("page", "p2", 1, "Finde die Tagebuchseite im Lebkuchenland", { coins = 3000, xp = 60 }, 2),
-	q("photo", "nutcracker_zombie", 4, "Rette 4 Fotos vom Nussknacker-Zombie", { coins = 5000, xp = 60 }, 2),
-	q("camera", "polaroid", 1, "Kaufe die Sofortbild-Kamera", { coins = 3000, xp = 50 }, 2),
-	q("boss", "candy_witch", 1, "Fotografiere die Zuckerhexe und entkomme", { coins = 15000, eggs = { ginger = 1 }, xp = 150 }, 2),
+	q("dig", "any", 30, "Grabe 30 Blöcke in Opas Mine", { coins = 150, xp = 30 }, 0),
+	q("craft", "copper_spear", 1, "Schmiede den Kupfer-Speer", { coins = 200, xp = 30 }, 0),
+	q("kill", "any", 5, "Besiege 5 Monster in der Mine", { coins = 300, xp = 40 }, 0),
+	q("craft", "fur_coat", 1, "Schmiede den Pelzmantel", { coins = 400, xp = 40 }, 0),
+	q("reach", "1", 1, "Öffne mit Rissscherben den Riss zum Frostmond", { coins = 500, xp = 40 }, 1),
+	q("photo", "evil_elf", 3, "Fange 3 Böse Elfen mit der Kamera ein", { coins = 600, xp = 40 }, 1),
+	q("page", "p1", 1, "Finde die Tagebuchseite auf dem Frostmond", { coins = 700, xp = 40 }, 1),
+	q("boss", "frost_wraith", 1, "Bezwinge oder fotografiere den Frostgeist", { coins = 1500, eggs = { frost = 1 }, xp = 100 }, 1),
+	q("reach", "2", 1, "Öffne den Riss ins Lebkuchenland", { coins = 2500, xp = 80 }, 2),
+	q("page", "p2", 1, "Finde die Tagebuchseite im Lebkuchenland", { coins = 3000, xp = 80 }, 2),
+	q("craft", "ice_armor", 1, "Schmiede die Eisrüstung", { coins = 5000, xp = 100 }, 2),
+	q("photo", "nutcracker_zombie", 2, "Fange 2 Nussknacker-Zombies mit der Kamera ein", { coins = 6000, xp = 100 }, 2),
+	q("camera", "polaroid", 1, "Kaufe die Sofortbild-Kamera", { coins = 3000, xp = 60 }, 2),
+	q("boss", "candy_witch", 1, "Bezwinge oder fotografiere die Zuckerhexe", { coins = 15000, eggs = { ginger = 1 }, xp = 180 }, 2),
 	q("baselevel", "any", 3, "Baue deine Scheune auf Stufe 3 aus", { coins = 12000, xp = 80 }, 2),
-	q("reach", "3", 1, "Öffne den Riss ins Krampusland", { coins = 30000, xp = 120 }, 3),
-	q("page", "p3", 1, "Finde die Tagebuchseite im Krampusland", { coins = 40000, xp = 120 }, 3),
-	q("photo", "Epic", 3, "Rette 3 Fotos von Epic-Monstern (oder besser)", { coins = 80000, eggs = { krampus = 1 }, xp = 150 }, 3),
-	q("boss", "krampus_king", 1, "Fotografiere den Krampus-König und entkomme", { coins = 200000, eggs = { krampus = 2 }, xp = 250 }, 3),
-	q("reach", "4", 1, "Öffne den Riss zum Schwarzen Nordpol", { coins = 300000, xp = 250 }, 4),
-	q("page", "p4", 1, "Finde Opas letzte Tagebuchseite", { coins = 400000, xp = 250 }, 4),
-	q("photo", "shadow_reindeer", 3, "Rette 3 Fotos vom Schatten-Rentier", { coins = 700000, xp = 250 }, 4),
-	q("boss", "dark_santa", 1, "Fotografiere den Dunklen Weihnachtsmann und entkomme", { coins = 3000000, eggs = { premium = 1 }, xp = 600 }, 4),
-	q("collection", "any", 13, "Vervollständige das Fotoalbum: alle 13 Monster", { coins = 6000000, eggs = { premium = 2 }, xp = 900 }, 5),
+	q("reach", "3", 1, "Öffne den Riss ins Krampusland", { coins = 30000, xp = 150 }, 3),
+	q("page", "p3", 1, "Finde die Tagebuchseite im Krampusland", { coins = 40000, xp = 150 }, 3),
+	q("elite", "any", 5, "Besiege 5 Elite-Monster mit Aura", { coins = 60000, eggs = { krampus = 1 }, xp = 200 }, 3),
+	q("boss", "deep_worm", 1, "Besiege den Tiefenwurm im Herz der Tiefe", { coins = 120000, eggs = { premium = 1 }, xp = 300 }, 3),
+	q("boss", "krampus_king", 1, "Bezwinge oder fotografiere den Krampus-König", { coins = 200000, eggs = { krampus = 2 }, xp = 300 }, 3),
+	q("reach", "4", 1, "Öffne den Riss zum Schwarzen Nordpol", { coins = 300000, xp = 300 }, 4),
+	q("page", "p4", 1, "Finde Opas letzte Tagebuchseite", { coins = 400000, xp = 300 }, 4),
+	q("photo", "shadow_reindeer", 2, "Fange 2 Schatten-Rentiere mit der Kamera ein", { coins = 700000, xp = 300 }, 4),
+	q("boss", "dark_santa", 1, "Bezwinge oder fotografiere den Dunklen Weihnachtsmann", { coins = 3000000, eggs = { premium = 1 }, xp = 700 }, 4),
+	q("collection", "any", regularCount, "Vervollständige das Fotoalbum: alle " .. regularCount .. " Monster eingefangen", { coins = 6000000, eggs = { premium = 2 }, xp = 1000 }, 5),
 } :: { Quest }
 
 ----------------------------------------------------------------------
@@ -133,15 +144,16 @@ local DailyTemplates: { Template } = {
 		local list = planetMonsters(planet)
 		local id = list[rng:NextInteger(1, #list)]
 		local n = rng:NextInteger(3, 6)
-		return q("photo", id, n, string.format("Rette %d Fotos: %s", n, Config.Enemies[id].name), { coins = Config.TierCoins(maxPlanet, 250), xp = 25 })
+		return q("kill", id, n, string.format("Besiege %d× %s", n, Config.Enemies[id].name), { coins = Config.TierCoins(maxPlanet, 250), xp = 25 })
 	end,
 	function(maxPlanet, rng)
 		local n = rng:NextInteger(8, 14)
-		return q("golden", "any", n, string.format("Rolle durch %d goldene Schneehaufen", n), { coins = Config.TierCoins(maxPlanet, 200), xp = 20 })
+		return q("kill", "any", n, string.format("Besiege %d Monster", n), { coins = Config.TierCoins(maxPlanet, 200), xp = 25 })
 	end,
 	function(maxPlanet, rng)
 		local n = rng:NextInteger(6, 10)
-		return q("photo", "any", n, string.format("Rette %d Fotos", n), { coins = Config.TierCoins(maxPlanet, 300), planetEgg = 1, xp = 30 })
+		n = math.max(2, n // 2)
+		return q("photo", "any", n, string.format("Fange %d Monster mit der Kamera ein", n), { coins = Config.TierCoins(maxPlanet, 300), planetEgg = 1, xp = 30 })
 	end,
 	function(maxPlanet, rng)
 		local n = rng:NextInteger(5, 8)
@@ -152,10 +164,13 @@ local DailyTemplates: { Template } = {
 			return nil
 		end
 		local id = bossOf(rng:NextInteger(1, maxPlanet))
-		return q("boss", id, 1, "Fotografiere den Wächter " .. Config.Enemies[id].name, { coins = Config.TierCoins(maxPlanet, 450), planetEgg = 1, xp = 40 })
+		return q("boss", id, 1, "Bezwinge oder fotografiere den Wächter " .. Config.Enemies[id].name, { coins = Config.TierCoins(maxPlanet, 450), planetEgg = 1, xp = 40 })
 	end,
-	function(maxPlanet, _rng)
-		return q("launch", "any", 3, "Öffne 3× einen Riss", { coins = Config.TierCoins(maxPlanet, 200), xp = 20 })
+	function(maxPlanet, rng)
+		local ores = { "copper", "iron", "gold" }
+		local id = ores[rng:NextInteger(1, math.clamp(maxPlanet + 1, 1, 3))]
+		local n = rng:NextInteger(10, 18)
+		return q("ore", id, n, string.format("Baue %d× %s ab", n, Config.Ores[id].name), { coins = Config.TierCoins(maxPlanet, 220), xp = 25 })
 	end,
 	function(maxPlanet, _rng)
 		local amount = Config.TierCoins(maxPlanet, 600)
@@ -163,25 +178,25 @@ local DailyTemplates: { Template } = {
 	end,
 	function(maxPlanet, rng)
 		local n = rng:NextInteger(40, 70)
-		return q("flakes", "any", n, string.format("Rolle durch %d Schneehaufen", n), { coins = Config.TierCoins(maxPlanet, 200), boost = { kind = "snow", minutes = 5 }, xp = 20 })
+		return q("dig", "any", n, string.format("Grabe %d Blöcke", n), { coins = Config.TierCoins(maxPlanet, 200), boost = { kind = "snow", minutes = 5 }, xp = 20 })
 	end,
 }
 
 local WeeklyTemplates: { Template } = {
 	function(maxPlanet, _rng)
-		return q("photo", "any", 60, "Rette 60 Fotos", { coins = Config.TierCoins(maxPlanet, 3000), planetEgg = 2, xp = 150 })
+		return q("kill", "any", 80, "Besiege 80 Monster", { coins = Config.TierCoins(maxPlanet, 3000), planetEgg = 2, xp = 150 })
 	end,
 	function(maxPlanet, _rng)
-		return q("golden", "any", 40, "Rolle durch 40 goldene Schneehaufen", { coins = Config.TierCoins(maxPlanet, 2500), boost = { kind = "luck", minutes = 15 }, xp = 120 })
+		return q("elite", "any", 8, "Besiege 8 Elite-Monster mit Aura", { coins = Config.TierCoins(maxPlanet, 2500), boost = { kind = "luck", minutes = 15 }, xp = 120 })
 	end,
 	function(maxPlanet, _rng)
-		return q("photo", "Rare", 5, "Rette 5 Fotos von Rare-Monstern (oder besser)", { coins = Config.TierCoins(maxPlanet, 3500), planetEgg = 2, xp = 150 })
+		return q("photo", "Rare", 3, "Fange 3 Rare-Monster (oder besser) mit der Kamera ein", { coins = Config.TierCoins(maxPlanet, 3500), planetEgg = 2, xp = 150 })
 	end,
 	function(maxPlanet, _rng)
 		if maxPlanet < 1 then
 			return nil
 		end
-		return q("boss", "any", 6, "Fotografiere 6 Wächter", { coins = Config.TierCoins(maxPlanet, 4000), eggs = { premium = 1 }, xp = 200 })
+		return q("boss", "any", 6, "Bezwinge oder fotografiere 6 Wächter", { coins = Config.TierCoins(maxPlanet, 4000), eggs = { premium = 1 }, xp = 200 })
 	end,
 	function(maxPlanet, _rng)
 		return q("chest", "any", 40, "Öffne 40 Truhen", { coins = Config.TierCoins(maxPlanet, 3000), xp = 120 })
@@ -231,8 +246,8 @@ function Quests.GenerateWeekly(userId: number, week: number, maxPlanet: number):
 	return pick(WeeklyTemplates, 3, maxPlanet, week * 104729 + userId % 100003)
 end
 
--- Fotojagd: wiederholbar ohne Ende (zählt gerettete Fotos)
-Quests.BountyAmount = 10
+-- Fotojagd: wiederholbar ohne Ende (zählt eingefangene Monster)
+Quests.BountyAmount = 5
 function Quests.BountyReward(maxPlanet: number): Reward
 	return { coins = Config.TierCoins(maxPlanet, 350), xp = 30 }
 end
@@ -242,7 +257,7 @@ end
 ----------------------------------------------------------------------
 Quests.LoginRewards = {
 	{ text = "Münzen", reward = { coins = 300 } },
-	{ text = "2× Schnee · 10 Min", reward = { boost = { kind = "snow", minutes = 10 } } },
+	{ text = "2× Erz · 10 Min", reward = { boost = { kind = "snow", minutes = 10 } } },
 	{ text = "Dimensions-Ei", reward = { planetEgg = 1 } },
 	{ text = "Viele Münzen", reward = { coins = 800 } },
 	{ text = "Glück · 10 Min", reward = { boost = { kind = "luck", minutes = 10 } } },

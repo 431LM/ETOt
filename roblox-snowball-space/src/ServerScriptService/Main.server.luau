@@ -15,7 +15,7 @@ local DataService = require(Modules.DataService)
 local WorldBuilder = require(Modules.WorldBuilder)
 local BaseService = require(Modules.BaseService)
 local EnemyService = require(Modules.EnemyService)
-local SnowService = require(Modules.SnowService)
+local MineService = require(Modules.MineService)
 local LootService = require(Modules.LootService)
 local BlackHoleService = require(Modules.BlackHoleService)
 local ProgressService = require(Modules.ProgressService)
@@ -38,11 +38,11 @@ end
 local EVENTS = {
 	-- Server -> Client
 	"State", "Notify", "Popup", "Sound", "LaunchFX", "FX", "Capture", "Reward", "Banner",
-	"AbilityState", "Login", "Offer", "LevelUp", "Hatch", "Discover",
+	"AbilityState", "Login", "Offer", "LevelUp", "Hatch", "Discover", "OpenForge",
 	-- Client -> Server
-	"Teleport", "Aim", "Focus", "Photo", "Emergency", "Launch", "CollectVault", "TutorialSkip",
+	"Teleport", "Aim", "Focus", "Photo", "Emergency", "Launch", "CollectVault", "TutorialSkip", "Dig", "Attack",
 }
-local FUNCTIONS = { "BuyUpgrade", "BuyCamera", "EquipCamera", "EquipSkin", "HatchEgg" }
+local FUNCTIONS = { "BuyUpgrade", "BuyCamera", "EquipCamera", "EquipSkin", "HatchEgg", "Craft", "Equip" }
 
 local Remotes: { [string]: any } = {}
 for _, name in EVENTS do
@@ -64,7 +64,7 @@ local ctx: any = {
 	Remotes = Remotes,
 	Bases = BaseService,
 	Enemies = EnemyService,
-	Snow = SnowService,
+	Mine = MineService,
 	Photo = EnemyService,
 	BlackHole = BlackHoleService,
 	Progress = ProgressService,
@@ -117,8 +117,8 @@ function ctx.CoinMult(player: Player, includeTemporary: boolean?): number
 	return MonetizationService.CoinMult(player, includeTemporary ~= false)
 end
 
-function ctx.SnowMult(player: Player): number
-	return MonetizationService.SnowMult(player)
+function ctx.OreMult(player: Player): number
+	return MineService.OreMult(player)
 end
 
 function ctx.HasBoost(player: Player, kind: string): boolean
@@ -211,7 +211,7 @@ ProgressService.Init(ctx)
 BaseService.Init(ctx)
 EnemyService.Init(ctx)
 BlackHoleService.Init(ctx)
-SnowService.Init(ctx)
+MineService.Init(ctx)
 LootService.Init(ctx)
 EggService.Init(ctx)
 
@@ -253,14 +253,16 @@ local function onCharacter(player: Player, character: Model)
 		return
 	end
 	ctx.Flying[player] = false
-	humanoid.MaxHealth = 100
-	humanoid.Health = 100
+	humanoid.MaxHealth = Config.Combat.playerHp
+	humanoid.Health = Config.Combat.playerHp
 	humanoid.BreakJointsOnDeath = false
 	applyStats(player)
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Subject
-	SnowService.SyncAttributes(player)
+	MineService.GiveTools(player)
 	EnemyService.GiveCamera(player)
 	character:WaitForChild("Head", 5)
+	character:WaitForChild("UpperTorso", 3)
+	MineService.ApplyArmor(player)
 	ctx.UpdateTitle(player)
 	task.defer(function()
 		if character.Parent then
@@ -291,18 +293,19 @@ local function buildState(player: Player): any
 			boosts[kind] = untilTime - now
 		end
 	end
-	local ballSkins = {}
-	for _, skin in Shop.BallSkins do
-		if MonetizationService.OwnsBallSkin(player, skin.id) then
-			ballSkins[skin.id] = true
-		end
-	end
 	local mission = Quests.Missions[data.mission]
 	local event = ctx.Events.Current()
 	return {
 		coins = data.coins,
-		snow = data.snow,
-		power = Config.LaunchPower(data.snow, data.upgrades.booster or 0),
+		ores = data.ores,
+		trophies = data.trophies,
+		weapons = data.weapons,
+		equippedWeapon = data.equippedWeapon,
+		armors = data.armors,
+		equippedArmor = data.equippedArmor,
+		mineDepth = data.mineDepth,
+		mineLevel = player:GetAttribute("MineLevel") or 0,
+		gateMissing = MineService.GateMissing(data),
 		vault = data.vault,
 		income = BaseService.GetIncome(player),
 		upgrades = data.upgrades,
@@ -323,8 +326,6 @@ local function buildState(player: Player): any
 		xpNeed = Config.XpForLevel(data.level),
 		cameras = data.cameras,
 		equippedCamera = data.equippedCamera,
-		ballSkins = ballSkins,
-		equippedBall = data.equippedBall,
 		eggs = data.eggs,
 		boosts = boosts,
 		slots = MonetizationService.Slots(player),
@@ -402,7 +403,7 @@ end
 
 local function onPlayerRemoving(player: Player)
 	BaseService.Release(player)
-	SnowService.CleanupPlayer(player)
+	MineService.CleanupPlayer(player)
 	EnemyService.CleanupPlayer(player)
 	ProgressService.Cleanup(player)
 	EggService.Cleanup(player)
@@ -534,11 +535,11 @@ Remotes.Launch.OnServerEvent:Connect(function(player: Player)
 	if not allow(player, "launch", 1) then
 		return
 	end
-	if not SnowService.IsNearRamp(player) then
-		ctx.Notify(player, "Geh zuerst zum Tor am Ende des Schneefelds.", Color3.fromRGB(220, 160, 140))
+	if not MineService.IsNearRamp(player) then
+		ctx.Notify(player, "Geh zuerst zum Tor hinter dem Schneefeld.", Color3.fromRGB(220, 160, 140))
 		return
 	end
-	SnowService.Launch(player)
+	MineService.Launch(player)
 end)
 
 Remotes.CollectVault.OnServerEvent:Connect(function(player: Player)
@@ -552,6 +553,30 @@ end)
 Remotes.TutorialSkip.OnServerEvent:Connect(function(player: Player)
 	ProgressService.Tutorial.Skip(player)
 end)
+
+Remotes.Dig.OnServerEvent:Connect(function(player: Player, block: any)
+	MineService.Dig(player, block)
+end)
+
+Remotes.Attack.OnServerEvent:Connect(function(player: Player, dir: any)
+	if validDir(dir) then
+		MineService.Attack(player, dir)
+	end
+end)
+
+Remotes.Craft.OnServerInvoke = function(player: Player, kind: any, id: any): (boolean, string)
+	if not allow(player, "craft", 0.4) then
+		return false, "Moment..."
+	end
+	return MineService.Craft(player, kind, id)
+end
+
+Remotes.Equip.OnServerInvoke = function(player: Player, kind: any, id: any): (boolean, string)
+	if not allow(player, "equip", 0.3) then
+		return false, "Moment..."
+	end
+	return MineService.Equip(player, kind, id)
+end
 
 local teleportCooldown: { [Player]: number } = {}
 Players.PlayerRemoving:Connect(function(player)
@@ -572,7 +597,14 @@ Remotes.Teleport.OnServerEvent:Connect(function(player: Player, target: any)
 		ctx.Notify(player, "Erst die Fotos retten! Lauf in den Lichtkreis.", Color3.fromRGB(230, 150, 120))
 		return
 	end
-	if target == "base" or target == "snowfield" or target == "ramp" then
+	if target == "surface" or target == "deep" then
+		teleportCooldown[player] = now + 2
+		if target == "surface" then
+			MineService.GoUp(player)
+		else
+			MineService.GoDown(player)
+		end
+	elseif target == "base" or target == "snowfield" or target == "ramp" or target == "forge" then
 		teleportCooldown[player] = now + 2
 		if ctx.LastPlanet[player] then
 			EnemyService.LeftDimension(player)
@@ -581,7 +613,13 @@ Remotes.Teleport.OnServerEvent:Connect(function(player: Player, target: any)
 		if target == "base" then
 			character:PivotTo(BaseService.GetSpawn(player))
 		else
-			local pos = if target == "ramp" then Config.PortalPosition + Vector3.new(0, 4, 22) else Vector3.new(0, 4, Config.SnowfieldMax.Z + 8)
+			local pos = if target == "ramp" then Config.PortalPosition + Vector3.new(0, 4, 22)
+				elseif target == "forge" then Config.ForgePosition + Vector3.new(0, 4, -12)
+				else Vector3.new(0, 4, Config.SnowfieldMax.Z + 8)
+			if target == "ramp" then
+				-- um die Mine herum, damit niemand in ein Loch teleportiert wird
+				pos = Config.PortalPosition + Vector3.new(-30, 4, 10)
+			end
 			character:PivotTo(CFrame.lookAt(pos, pos + Vector3.new(0, 0, -1)))
 		end
 	elseif type(target) == "number" then
@@ -590,11 +628,11 @@ Remotes.Teleport.OnServerEvent:Connect(function(player: Player, target: any)
 			return
 		end
 		if target > data.maxPlanet then
-			ctx.Notify(player, "Dieser Riss ist noch verschlossen. Öffne ihn mit genug Torkraft am Tor.", Color3.fromRGB(220, 140, 140))
+			ctx.Notify(player, "Dieser Riss ist noch verschlossen. Öffne ihn am Tor mit Rissscherben.", Color3.fromRGB(220, 140, 140))
 			return
 		end
 		teleportCooldown[player] = now + 5
-		task.spawn(SnowService.Travel, player, planet, false)
+		task.spawn(MineService.Travel, player, planet, false)
 	end
 	ctx.MarkDirty(player)
 end)
@@ -647,7 +685,11 @@ task.spawn(function()
 			if before ~= found then
 				ctx.MarkDirty(player)
 			end
-			if root.Position.Y < -6 then
+			local inMine = not found and Config.InMineArea(root.Position)
+			if inMine and root.Position.Y < Config.Mine.bedrock - 10 then
+				character:PivotTo(world.mine.surfaceLift)
+				root.AssemblyLinearVelocity = Vector3.zero
+			elseif root.Position.Y < -6 and not inMine then
 				character:PivotTo(if found then found.landing else BaseService.GetSpawn(player))
 				root.AssemblyLinearVelocity = Vector3.zero
 			end

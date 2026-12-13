@@ -96,8 +96,15 @@ function ProgressService.AddXp(player: Player, amount: number)
 		local coins = Config.TierCoins(data.maxPlanet, 80 + data.level * 15)
 		data.coins += coins
 		ctx.Remotes.LevelUp:FireClient(player, data.level, coins)
-		if data.level == 10 then
-			ctx.Notify(player, "Neuer Schneeball-Skin freigeschaltet: Zuckerguss.", Color3.fromRGB(255, 150, 200))
+		for _, w in Config.Weapons do
+			if w.level == data.level and w.level > 1 then
+				ctx.Notify(player, "Level " .. data.level .. ": In der Schmiede kannst du jetzt " .. w.name .. " bauen.", w.color)
+			end
+		end
+		for _, a in Config.Armors do
+			if a.level == data.level then
+				ctx.Notify(player, "Level " .. data.level .. ": In der Schmiede kannst du jetzt " .. a.name .. " bauen.", a.color)
+			end
 		end
 	end
 	if leveled then
@@ -117,7 +124,7 @@ local function matches(quest: any, kind: string, key: string): boolean
 	if quest.target == "any" or quest.target == key then
 		return true
 	end
-	if (kind == "photo" or kind == "boss") and Config.RarityOrder[quest.target] then
+	if (kind == "photo" or kind == "boss" or kind == "kill") and Config.RarityOrder[quest.target] then
 		local def = Config.Enemies[key]
 		return def ~= nil and (Config.RarityOrder[def.rarity] or 0) >= Config.RarityOrder[quest.target]
 	end
@@ -192,12 +199,11 @@ function ProgressService.CheckState(player: Player)
 			end)
 		end
 	end
-	-- Tutorial-Schritt "Torkraft"
-	if Tutorial.IsAt(player, "grow") then
-		local power = Config.LaunchPower(data.snow, data.upgrades.booster or 0)
-		if power >= Config.Planets[1].required or data.maxPlanet >= 1 then
-			Tutorial.Advance(player)
-		end
+	-- Tutorial-Schritte, die man prüft statt zählt
+	if Tutorial.IsAt(player, "forge") and data.weapons.copper_spear then
+		Tutorial.Advance(player)
+	elseif Tutorial.IsAt(player, "shard") and ((data.ores.shard or 0) >= 3 or data.maxPlanet >= 1) then
+		Tutorial.Advance(player)
 	end
 	ctx.MarkDirty(player)
 end
@@ -232,7 +238,7 @@ function ProgressService.Track(player: Player, kind: string, key: string, amount
 		end
 	end
 	Tutorial.OnEvent(player, kind, amount)
-	if kind == "photo" or kind == "upgrade" or kind == "camera" or kind == "page" then
+	if kind == "photo" or kind == "upgrade" or kind == "camera" or kind == "page" or kind == "craft" or kind == "ore" then
 		ProgressService.CheckState(player)
 	end
 	ctx.MarkDirty(player)
@@ -326,25 +332,22 @@ function Tutorial.Skip(player: Player)
 	end
 end
 
+local TUTORIAL_COUNT = { dig = { kind = "dig", n = 6 }, ore = { kind = "ore", n = 5 } }
+
 function Tutorial.OnEvent(player: Player, kind: string, amount: number)
 	local data = ctx.Data.Get(player)
 	if not data or data.tutorial <= 0 then
 		return
 	end
 	local id = stepId(data)
-	if id == "flakes" and kind == "flake" then
+	local goal = TUTORIAL_COUNT[id or ""]
+	if goal and goal.kind == kind then
 		tutorialCount[player] = (tutorialCount[player] or 0) + amount
-		if tutorialCount[player] >= 8 then
+		if tutorialCount[player] >= goal.n then
 			Tutorial.Advance(player)
 		end
-	elseif (id == "grow" and kind == "flake") then
-		ProgressService.CheckState(player)
-	elseif (id == "launch" and kind == "launch") or (id == "photo" and kind == "snap") or (id == "bank" and kind == "photo")
+	elseif (id == "kill" and kind == "kill") or (id == "forge" and kind == "craft")
 		or (id == "vault" and kind == "vault") or (id == "upgrade" and kind == "upgrade") then
-		Tutorial.Advance(player)
-	elseif id == "ramp" and kind == "launch" then
-		-- direkt gestartet: Rampe + Start zählen beide
-		Tutorial.Advance(player)
 		Tutorial.Advance(player)
 	end
 end
@@ -360,16 +363,13 @@ function Tutorial.Target(player: Player): Vector3?
 		return nil
 	end
 	local id = stepId(data)
-	if id == "flakes" or id == "grow" then
-		return (Config.SnowfieldMin + Config.SnowfieldMax) / 2 + Vector3.new(0, 3, 70)
-	elseif id == "ramp" or id == "launch" then
-		return Config.RampPosition + Vector3.new(0, 3, 0)
-	elseif id == "photo" then
-		local planet = ctx.World.planets[1]
-		return planet.center + Vector3.new(0, 3, 0)
-	elseif id == "bank" then
-		local planet = ctx.World.planets[1]
-		return planet.safe + Vector3.new(0, 3, 0)
+	if id == "dig" or id == "ore" or id == "shard" then
+		return Vector3.new(0, 3, Config.Mine.max.Z - 6)
+	elseif id == "forge" then
+		return Config.ForgePosition + Vector3.new(0, 3, 0)
+	elseif id == "kill" then
+		local level = ctx.World.mine.levels[1]
+		return level.center + Vector3.new(0, 3, 0)
 	elseif id == "home" then
 		return ctx.Bases.GetSpawn(player).Position
 	elseif id == "pedestal" then
@@ -392,9 +392,7 @@ local function proximityLoop()
 				local id = stepId(data)
 				local target: Vector3? = nil
 				local radius = 0
-				if id == "ramp" then
-					target, radius = Config.RampPosition, 30
-				elseif id == "home" then
+				if id == "home" then
 					target, radius = ctx.Bases.GetSpawn(player).Position, 45
 				elseif id == "pedestal" then
 					target, radius = ctx.Bases.GetFirstPedestal(player), 14
@@ -414,8 +412,11 @@ function Tutorial.State(player: Player): any
 	end
 	local step = Quests.Tutorial[data.tutorial]
 	local text = step.text
-	if step.id == "flakes" then
-		text ..= string.format(" (%d/8)", math.min(8, tutorialCount[player] or 0))
+	local goal = TUTORIAL_COUNT[step.id]
+	if goal then
+		text ..= string.format(" (%d/%d)", math.min(goal.n, tutorialCount[player] or 0), goal.n)
+	elseif step.id == "shard" then
+		text ..= string.format(" (%d/3)", math.min(3, data.ores.shard or 0))
 	end
 	return { step = data.tutorial, total = #Quests.Tutorial, text = text, hint = step.hint, target = Tutorial.Target(player) }
 end

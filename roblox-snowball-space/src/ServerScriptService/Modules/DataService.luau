@@ -43,6 +43,14 @@ export type PlayerData = {
 	stats: { [string]: number },
 	treasureDay: number,
 	treasures: { [string]: boolean },
+	-- Mine, Schmiede, Kampf
+	ores: { [string]: number },
+	trophies: { [string]: number },
+	weapons: { [string]: boolean },
+	equippedWeapon: string,
+	armors: { [string]: boolean },
+	equippedArmor: string,
+	mineDepth: number, -- tiefste erreichte Höhle
 }
 
 local store: DataStore? = nil
@@ -98,9 +106,16 @@ local function defaultData(): PlayerData
 		purchases = {},
 		receipts = {},
 		title = "",
-		stats = { goldenFlakes = 0, chests = 0, launches = 0, bossKills = 0, hatched = 0, caught = 0, escapes = 0 },
+		stats = { goldenFlakes = 0, chests = 0, launches = 0, bossKills = 0, hatched = 0, caught = 0, escapes = 0, kills = 0, elites = 0, dug = 0, crafted = 0 },
 		treasureDay = -1,
 		treasures = {},
+		ores = { copper = 0, iron = 0, gold = 0, frost = 0, shard = 0 },
+		trophies = {},
+		weapons = { stick = true },
+		equippedWeapon = "stick",
+		armors = {},
+		equippedArmor = "",
+		mineDepth = 0,
 	}
 end
 
@@ -131,10 +146,14 @@ function DataService.Load(player: Player): PlayerData
 			if ok then
 				if type(result) == "table" then
 					local isOld = result.tutorial == nil
+					local beforeMine = result.ores == nil
 					reconcile(result, defaultData())
 					data = result
+					if beforeMine and (result.maxPlanet or 0) < 1 and data.tutorial > 0 then
+						data.tutorial = 1 -- neues Tutorial (Mine statt Schneeball)
+					end
 					-- Bestehende Spieler (vor dem Update) überspringen das Tutorial
-					if isOld and (result.maxPlanet or 0) >= 1 then
+					if (isOld or beforeMine) and (result.maxPlanet or 0) >= 1 then
 						data.tutorial = 0
 					end
 					-- alte Seltenheits-Namen sind nur Anzeige; Monster-IDs bleiben gleich

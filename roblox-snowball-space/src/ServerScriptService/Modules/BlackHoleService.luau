@@ -29,7 +29,7 @@ local function runEvent()
 		ctx.Remotes.Banner:FireClient(player, "DER SCHLUND IST OFFEN", Color3.fromRGB(190, 120, 255))
 		ctx.Sound(player, "boss")
 	end
-	broadcast(string.format("Schwarzes Loch: %d× Schnee, mehr Secret-Monster – und der Schlundwandler ist im Dorf. Fotografiere ihn!", bh.snowMult), Color3.fromRGB(190, 150, 255))
+	broadcast(string.format("Schwarzes Loch: %d× Erz in der Mine, mehr Secret-Monster – und der Schlundwandler ist im Dorf!", bh.oreMult), Color3.fromRGB(190, 150, 255))
 	ctx.Enemies.SpawnVoid()
 	task.wait(bh.duration)
 	workspace:SetAttribute("BlackHoleActive", nil)

@@ -1,4 +1,5 @@
--- Shop: Monetarisierung (Game Passes, Developer Products) und Schneeball-Skins.
+-- Shop: Monetarisierung (Game Passes, Developer Products). Der Boost-Schlüssel "snow" heißt aus
+-- Kompatibilitätsgründen weiter so, wirkt aber auf Erz.
 --
 -- WICHTIG: IDs werden im Creator Hub erstellt (Monetarisierung > Pässe / Entwicklerprodukte)
 -- und hier eingetragen. 0 = noch nicht eingerichtet: das Angebot wird dann im Spiel als
@@ -10,11 +11,11 @@ export type PassDef = { key: string, id: number, name: string, icon: string, des
 
 -- Permanente Vorteile (einmal kaufen, für immer)
 Shop.GamePasses = {
-	{ key = "DoubleCoins", id = 0, name = "2× Münzen", icon = "💰", desc = "Doppelte Münzen aus Fotos, Truhen und deiner Scheune. Für immer." },
-	{ key = "DoubleSnow", id = 0, name = "2× Schnee", icon = "❄️", desc = "Jeder Schneehaufen zählt doppelt. Schneller durch neue Risse." },
-	{ key = "VIP", id = 0, name = "VIP", icon = "👑", desc = "+25 % Münzen & Schnee, goldener VIP-Schneeball und VIP-Titel über dem Kopf." },
+	{ key = "DoubleCoins", id = 0, name = "2× Münzen", icon = "💰", desc = "Doppelte Münzen aus Fotos, Siegen, Truhen und deiner Scheune. Für immer." },
+	{ key = "DoubleSnow", id = 0, name = "2× Erz", icon = "⛏️", desc = "Jeder Erzblock in der Mine gibt doppelt so viel. Schneller zu neuen Waffen." },
+	{ key = "VIP", id = 0, name = "VIP", icon = "👑", desc = "+25 % Münzen & Erz und VIP-Titel über dem Kopf." },
 	{ key = "ExtraStorage", id = 0, name = "Extra Monster Storage", icon = "🏛️", desc = "+4 zusätzliche Podeste in deiner Scheune für noch mehr Einkommen." },
-	{ key = "AutoCollect", id = 0, name = "Auto Collect", icon = "🧲", desc = "Die Kasse leert sich automatisch und Schneehaufen in der Nähe fliegen zu dir." },
+	{ key = "AutoCollect", id = 0, name = "Auto Collect", icon = "🧲", desc = "Die Kasse leert sich automatisch und du gräbst Blöcke aus größerer Entfernung." },
 	{ key = "LuckyHatch", id = 0, name = "Lucky Hatch", icon = "🍀", desc = "Doppelte Chance auf Rare, Epic, Legendary, Mythic und Secret aus Eiern." },
 } :: { PassDef }
 
@@ -38,7 +39,7 @@ Shop.Products = {
 		desc = "Nur einmal pro Spieler.",
 		once = true,
 		grant = {
-			ballSkin = "aurora",
+			weapon = "copper_spear",
 			camera = "aurora",
 			eggs = { premium = 1 },
 			coins = 5000,
@@ -49,10 +50,8 @@ Shop.Products = {
 	{ key = "PremiumEgg", id = 0, name = "Premium-Ei", icon = "💎", desc = "Ein Ei mit Chance auf Legendary, Mythic und Secret (aus freigeschalteten Dimensionen).", grant = { eggs = { premium = 1 } } },
 	{ key = "PremiumEgg3", id = 0, name = "3 Premium-Eier", icon = "💎", desc = "Drei Premium-Eier auf einmal.", grant = { eggs = { premium = 3 } } },
 	{ key = "BoostCoins", id = 0, name = "2× Münzen · 15 Min", icon = "⏱️", desc = "Doppelte Münzen für 15 Minuten (stapelt die Zeit).", grant = { boost = { kind = "coins", minutes = 15 } } },
-	{ key = "BoostSnow", id = 0, name = "2× Schnee · 15 Min", icon = "⏱️", desc = "Doppelter Schnee für 15 Minuten (stapelt die Zeit).", grant = { boost = { kind = "snow", minutes = 15 } } },
+	{ key = "BoostSnow", id = 0, name = "2× Erz · 15 Min", icon = "⏱️", desc = "Doppeltes Erz für 15 Minuten (stapelt die Zeit).", grant = { boost = { kind = "snow", minutes = 15 } } },
 	{ key = "BoostLuck", id = 0, name = "Glück · 15 Min", icon = "🍀", desc = "Mehr Secret-Monster in den Rissen und bessere Eier für 15 Minuten.", grant = { boost = { kind = "luck", minutes = 15 } } },
-	{ key = "SkinGalaxy", id = 0, name = "Galaxie-Schneeball", icon = "🌌", desc = "Exklusiver Schneeball-Skin.", once = true, grant = { ballSkin = "galaxy" } },
-	{ key = "SkinLava", id = 0, name = "Lava-Schneeball", icon = "🌋", desc = "Exklusiver Schneeball-Skin.", once = true, grant = { ballSkin = "lava" } },
 } :: { ProductDef }
 
 Shop.PassByKey = {} :: { [string]: PassDef }
@@ -103,7 +102,7 @@ end
 -- Zeitlich begrenzte Boosts
 Shop.Boosts = {
 	coins = { name = "2× Münzen", icon = "💰" },
-	snow = { name = "2× Schnee", icon = "❄️" },
+	snow = { name = "2× Erz", icon = "⛏️" },
 	luck = { name = "Glück", icon = "🍀" },
 }
 
