@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.20.1 – 2026-12-13 (15m-Kerzen mitspeichern, Research testet 1h und 15m)
+* Der Server speichert alle 5 Minuten die 15m- und 1h-Kerzen aller eToro-Märkte (EUR/USD, Öl, NASDAQ100, NVIDIA, Tesla, Apple) in `TOI_DATA/bars-<Markt>-<tf>.json`. Das passiert auch dann, wenn kein Bot auf diesem Zeitrahmen handelt. So wächst die Historie über die 1000-Kerzen-Grenze von eToro hinaus.
+* Das Research testet bei diesen Bots beide Zeitrahmen (`researchTfs: [900]` in `bots.json`). Besteht eine Strategie nur auf dem anderen Zeitrahmen den Test, wechselt der Bot dorthin, und zwar nur ohne offene Position und nicht bei fester Strategie. Der Wechsel bleibt über Neustarts erhalten (`TOI_DATA/tf-override.json`) und wird im Bot-Protokoll vermerkt.
+* Test am 13.12. (15m, 1000 Kerzen): auf keinem Markt ein Beleg. Die Kerzen reichen nur 10 bis 18 Tage zurück, das ergibt 1 bis 31 Trades. Der Beleg kommt erst mit wachsender Historie.
 ## 4.20.0 – 2026-12-13 (4 Gold-Bots, 6 Bots auf Forex, Rohstoff, Index, Aktien)
 * Gold handeln nur noch Golden Martin Ratio, Kian, RSI(2) 1h und Fibonacci 1h.
 * Sechs Bots wurden zurückgesetzt (Reset `2026-12-13-maerkte`, alte Läufe archiviert) und handeln jetzt eToro-Märkte: EUR/USD 30×, Öl 10×, NASDAQ100 20×, NVIDIA, Tesla und Apple je 5×. Für alle gilt: 100 € Einsatz, nur Long, Einstieg nur mit bestandenem Research-Test nach Kosten. Das Research wählt aus 6 Kandidaten-Strategien.

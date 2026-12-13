@@ -381,5 +381,6 @@
   "oneAccount": true,
   "etoroDemo": true,
   "etoroDemoMaxSpread": 1.5,
-  "etoroDemoKillBelow": 50000
+  "etoroDemoKillBelow": 50000,
+  "researchTfs": [900]
 }

@@ -336,3 +336,17 @@ test("Multi-Markt-Bots: US-Aktien nur zu Börsenzeiten (New York), Long-only im 
   assert.equal(b.cfg.market, "NVDA"); assert.equal(b.s.market, "NVDA", "ohne offene Position sofort auf dem neuen Markt");
   assert.ok(require("fs").readFileSync(require("path").join(__dirname, "../../server/research.js"), "utf8").includes("b.longOnly ? longOnly(S0) : S0"));
 });
+
+test("Multi-Markt-Bots: Research testet 1h und 15m – qualifiziert nur 15m, wechselt der Bot dorthin (ohne offene Position)", () => {
+  const W = require("../../server/worker.js"), cfg = require("../../server/bots.json"), b = W.bots.get("gold-donchian"), now = Math.floor(Date.now() / 1000);
+  assert.deepEqual(cfg.researchTfs, [900]);
+  const tf0 = b.cfg.tf, saved = { pos: b.s.acct.positions, only: b.s.only.slice(), tf: b.s.tf };
+  b.s.acct.positions = []; b.s.esc.killed = false; b.s.only = ["rsi2-connors-3r"];
+  const rank = [{ strategy: "turtle-soup-3r", tf: 900, qualified: true, wfTrades: 40, wfExpR: 0.2, params: {} }, { strategy: "rsi2-connors-3r", tf: 3600, qualified: false, failed: ["WF-Trades ≥ 30"], params: {} }];
+  W.setResearch({ at: new Date().toISOString(), bots: { "gold-donchian": { best: rank[0], ranking: rank } } });
+  assert.match(W.waitReason(b), /Wartet auf Beleg/, "1h-Zeile zählt für den 1h-Bot");
+  W.applyResearch(now);
+  assert.equal(b.cfg.tf, 900); assert.equal(b.s.tf, 900); assert.equal(b.s.only[0], "turtle-soup-3r", "danach beste qualifizierte Strategie im neuen Zeitrahmen");
+  assert.equal(W.waitReason(b), null, "15m-Zeile qualifiziert → handelt");
+  b.cfg.tf = tf0; b.s.tf = saved.tf; b.s.acct.positions = saved.pos; b.s.only = saved.only; W.setResearch(null);
+});

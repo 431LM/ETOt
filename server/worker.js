@@ -68,6 +68,8 @@ async function demoSync() {
 const worker = readJson(path.join(DATA, "worker.json"), { killSwitch: false, startedAt: null, created: nowS() });
 worker.startedAt = nowS(); worker.version = VERSION; worker.errors = [];
 const bots = new Map();
+const TF_OVERRIDE_FILE = path.join(DATA, "tf-override.json"), tfOverride = readJson(TF_OVERRIDE_FILE, {});
+for (const b of CFG.bots) if (tfOverride[b.id] && (CFG.researchTfs || []).concat(b.tf).includes(tfOverride[b.id].tf) && tfOverride[b.id].from === b.tf) b.tf = tfOverride[b.id].tf;
 for (const b of CFG.bots.filter((x) => x.role !== "research")) {
   const file = path.join(DATA, `bot-${b.id}.json`);
   let s = null; try { s = MM.restore(fs.readFileSync(file, "utf8"), nowS()); } catch (e) { s = null; }
@@ -133,16 +135,18 @@ function applyReset(b, now) {
   return true;
 }
 /** Kandidaten-Reihenfolge: Research-Rangliste (qualifizierte zuerst), sonst Konfiguration. */
+/** Research-Rangliste des Bots im aktuellen Zeitrahmen (das Research testet bei eToro-Märkten mehrere Zeitrahmen, Zeile.tf). */
+const rankFor = (b, rr) => (rr && rr.ranking ? rr.ranking.filter((r) => !r.tf || r.tf === b.cfg.tf) : []);
 function candidateOrder(b) {
   const cfgList = [b.cfg.strategy].concat(b.cfg.candidates || []), rr = research && research.bots && research.bots[b.cfg.id];
   if (!rr) return cfgList;
-  const ranked = rr.ranking.map((r) => r.strategy).filter((id) => cfgList.includes(id));
+  const ranked = rankFor(b, rr).map((r) => r.strategy).filter((id) => cfgList.includes(id));
   return ranked.concat(cfgList.filter((id) => !ranked.includes(id)));
 }
 function escalate(b, now) {
   const s = b.s, why = failureOf(b); if (!why) return null;
   const start = CFG.startBalance || 1000, strat = s.only[0];
-  const tune = (id) => { const rr = research && research.bots && research.bots[b.cfg.id]; const row = rr && rr.ranking.find((r) => r.strategy === id); if (row && row.params) { s.params[id] = row.params; return row.params; } return null; };
+  const tune = (id) => { const rr = research && research.bots && research.bots[b.cfg.id]; const row = rankFor(b, rr).find((r) => r.strategy === id); if (row && row.params) { s.params[id] = row.params; return row.params; } return null; };
   if (s.esc.level === 0) {
     archiveRun(s, "Stufe 1: " + why, now); freshAccount(s, start); s.esc.level = 1;
     const st = s.learn.states[strat]; if (st) Object.assign(st, { state: "ACTIVE", since: now, reason: "Neustart nach Scheitern – Lernfilter bleiben aktiv" });
@@ -216,6 +220,16 @@ async function feed(market, tf) {
 }
 function merge(f, fr) { for (const b of fr) { const i = f.bars.length - 1; if (f.bars[i].time === b.time) f.bars[i] = b; else if (b.time > f.bars[i].time) f.bars.push(b); } if (f.bars.length > 3600) f.bars = f.bars.slice(-3000); }
 // (die gespeicherte Historie der eToro-Märkte bleibt vollständig – nur der Arbeitsspeicher hält die jüngsten 3000 Kerzen)
+let collectAt = 0;
+async function collect() {
+  if (!ET.enabled() || Date.now() - collectAt < 300000) return; collectAt = Date.now();
+  const tfs = [...new Set(CFG.researchTfs || [])].filter((tf) => ET.INTERVAL[tf]);
+  for (const m of Object.values(D.MARKETS).filter((x) => x.etoro)) for (const tf of tfs.concat(3600)) {
+    if (feeds.has(`${m.id}|${tf}`)) continue; // ein Bot lädt diesen Zeitrahmen schon (und speichert ihn)
+    try { const have = readJson(barsFile(m.id, tf), []), fr = await ET.candles(tf, have.length ? 60 : 1000, undefined, m.etoro); saveBars(m.id, tf, fr); }
+    catch (e) { log(`Kerzen sammeln ${m.id} ${tf / 60} min: ${String(e.message || e)}`); }
+  }
+}
 async function eurusd() {
   if (Date.now() - eurAt < 600000) return EURUSD;
   try { const d = await D.fetchJSON("https://data-api.binance.vision/api/v3/ticker/price?symbol=EURUSDT", { retries: 1 }); if (+d.price > 0.5 && +d.price < 2) { EURUSD = +d.price; eurAt = Date.now(); } } catch (e) { /* alter Wert */ }
@@ -289,6 +303,7 @@ async function cycle() {
       if (b.dirty) { writeAtomic(b.file, MM.serialize(b.s)); b.dirty = false; }
     }
     try { await demoSync(); } catch (e) { log("eToro-Demo Fehler", e); }
+    try { await collect(); } catch (e) { log("Sammler Fehler", e); }
     worker.lastCycle = nowS(); worker.cycleMs = Date.now() - t0; cycles++;
     if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview());
     if (cycles % 20 === 1) writeAtomic(path.join(DATA, "worker.json"), worker);
@@ -325,7 +340,7 @@ function opposing(b) {
 /** requireQualified: Bot handelt erst, wenn das Research (wie live: Daytrading, R-Stufen, Kosten) seine aktuelle Strategie qualifiziert. */
 function waitReason(b) {
   if (!b.cfg.requireQualified) return null;
-  const rr = research && research.bots && research.bots[b.cfg.id], row = rr && rr.ranking.find((r) => r.strategy === b.s.only[0]);
+  const rr = research && research.bots && research.bots[b.cfg.id], row = rankFor(b, rr).find((r) => r.strategy === b.s.only[0]);
   if (row && row.qualified) return null;
   return `Wartet auf Beleg: ${b.s.only[0]} ${row ? "besteht den Research-Test nicht (" + (row.failed || []).join(", ") + ")" : "noch nicht vom Research geprüft"} – keine neuen Einstiege`;
 }
@@ -345,10 +360,20 @@ function applyResearch(now) {
   if (!research || !research.bots) return;
   for (const b of bots.values()) {
     const rr = research.bots[b.cfg.id], s = b.s; if (!rr) continue;
-    const cur = s.only[0], curRow = rr.ranking.find((r) => r.strategy === cur);
+    // Zeitrahmen-Wechsel (nur eToro-Märkte mit researchTfs, ohne offene Position, nicht bei fester Strategie): qualifiziert nur ein anderer TF → dorthin
+    if (!b.cfg.lockStrategy && b.cfg.mode === "always" && !s.acct.positions.length && !s.esc.killed && !rankFor(b, rr).some((r) => r.qualified)) {
+      const from = (tfOverride[b.cfg.id] && tfOverride[b.cfg.id].from) || b.cfg.tf; // konfigurierter Zeitrahmen (bots.json)
+      const alt = rr.ranking.find((r) => r.qualified && r.tf && r.tf !== b.cfg.tf && (CFG.researchTfs || []).concat(from).includes(r.tf));
+      if (alt) {
+        MM.note(s, now, "STRATEGY SELECTION", `Research: Zeitrahmen ${b.cfg.tf / 60} min → ${alt.tf / 60} min (${alt.strategy} besteht dort den Test: WF ${alt.wfTrades} Trades, ${fx3(alt.wfExpR)} R nach Kosten)`, "ok");
+        b.cfg.tf = alt.tf; s.tf = alt.tf; s.lastBar = null; s.learn.histCache = {};
+        tfOverride[b.cfg.id] = { tf: alt.tf, from, at: now }; writeAtomic(TF_OVERRIDE_FILE, tfOverride);
+      }
+    }
+    const cur = s.only[0], curRow = rankFor(b, rr).find((r) => r.strategy === cur);
     // keine Doppelbelegung: dieselbe Strategie auf demselben Markt/TF nur in EINEM Bot (sonst doppeltes Risiko auf dasselbe Signal)
     const taken = new Set([...bots.values()].filter((x) => x !== b && x.cfg.market === b.cfg.market && x.cfg.tf === b.cfg.tf).map((x) => x.s.only[0]));
-    const best = rr.ranking.find((r) => r.qualified && (r.strategy === cur || !taken.has(r.strategy))) || null;
+    const best = rankFor(b, rr).find((r) => r.qualified && (r.strategy === cur || !taken.has(r.strategy))) || null;
     if (b.cfg.lockStrategy) { if (curRow && curRow.params && JSON.stringify(curRow.params) !== JSON.stringify(s.params[cur] || {})) { s.params[cur] = curRow.params; MM.note(s, now, "ADAPTIVE LEARNING", `Research: Feinjustierung ${cur} (Strategie fest) → Parameter ${JSON.stringify(curRow.params)} · WF ${curRow.wfTrades ?? "—"} Trades, ${fx3(curRow.wfExpR)} R nach Kosten`, "info"); } continue; }
     if (best && best.strategy !== cur && b.cfg.mode === "always" && !s.acct.positions.length && !s.esc.killed) {
       if (s.acct.closed.length) archiveRun(s, `Research: Wechsel zu qualifizierter Strategie ${best.strategy}`, now);
@@ -359,7 +384,7 @@ function applyResearch(now) {
       s.params[cur] = curRow.params;
       MM.note(s, now, "ADAPTIVE LEARNING", `Feinnachstellung ${cur}: ${JSON.stringify(curRow.params)} (jüngstes Walk-Forward-Fenster${curRow.qualified ? "" : "; Strategie derzeit nicht qualifiziert: " + curRow.failed.join(", ")})`, "info");
     } else if (!best) {
-      const q = rr.ranking.filter((r) => r.qualified), owner = q.length ? [...bots.values()].find((x) => x !== b && x.cfg.market === b.cfg.market && x.cfg.tf === b.cfg.tf && x.s.only[0] === q[0].strategy) : null;
+      const q = rankFor(b, rr).filter((r) => r.qualified), owner = q.length ? [...bots.values()].find((x) => x !== b && x.cfg.market === b.cfg.market && x.cfg.tf === b.cfg.tf && x.s.only[0] === q[0].strategy) : null;
       MM.note(s, now, "STRATEGY SELECTION", owner ? `Research: qualifizierte Strategie ${q[0].strategy} wird bereits von „${owner.cfg.name}“ gehandelt (keine Doppelbelegung) – Dauerbetrieb mit aktueller Strategie ${cur}` : "Research: keine Strategie qualifiziert sich auf diesem Markt/TF nach Kosten – Dauerbetrieb mit aktueller Strategie", "warn");
     }
     b.dirty = true;

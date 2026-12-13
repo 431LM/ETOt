@@ -30,6 +30,7 @@
   - Aktien: Einstiege nur bei Kerzen zwischen 10:00 und 15:00 New Yorker Zeit, ab 15:00 New York flat (`Lab.usFlat`, Sommer- und Winterzeit über die Zeitzone).
   - Forex, Öl, Index: wie Gold, flat 21:30–23:00 UTC.
 - **Erster Research-Lauf (13.12., 1000 Kerzen 1h):** auf keinem der 6 Märkte eine Strategie qualifiziert. Fast überall fehlen Trades (< 30). Am nächsten dran: NASDAQ100 Turtle Soup (+0,36 R bei 14 Trades) und RSI(2) (+0,24 R bei 20 Trades). Die 6 Bots warten deshalb vorerst.
+- **15m zusätzlich (Vorgabe):** Der Server sammelt 15m- und 1h-Kerzen aller 6 Märkte, das Research testet beide Zeitrahmen. Qualifiziert nur 15m, wechselt der Bot ohne offene Position auf 15m (`tf-override.json`). Test am 13.12.: Auf 15m reicht die eToro-Historie nur 10 bis 18 Tage zurück. Das ergab weniger Trades als 1h und keinen Beleg.
 - **eToro-Demo-Spiegel:** gilt für alle 10 Bots, mit Instrument je Markt und Spread-Grenze in % (`markets.*.maxSpreadPct`). Die Kill-Grenze von 50.000 $ gilt für das ganze Demokonto.
 - **Website:** Der Bereich „BITCOIN“ zeigt auf der Bots-Seite und der Startseite die 6 Multi-Markt-Bots.
 

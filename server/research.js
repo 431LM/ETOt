@@ -53,15 +53,21 @@ async function main() {
   const dataDir = process.argv[4] || process.env.TOI_DATA || path.join(ROOT, "server-data");
   const cfg = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), out = { at: new Date().toISOString(), bots: {}, datasets: {} };
   const cache = new Map(), allDayOf = {}, now = Math.floor(Date.now() / 1000);
+  const jobs = [];
   for (const b of cfg.bots.filter((x) => x.role !== "research")) {
-    const m = D.MARKETS[b.market], tf = b.tf, key = `${b.market}|${tf}`, allDay = b.market === "GOLD" && !!cfg.goldSource;
+    const m = D.MARKETS[b.market];
+    const tfs = m && m.etoro && !b.lockStrategy ? [...new Set([b.tf].concat(cfg.researchTfs || []))] : [b.tf];
+    for (const tf of tfs) jobs.push({ b, tf, multi: tfs.length > 1 });
+  }
+  for (const { b, tf, multi } of jobs) {
+    const m = D.MARKETS[b.market], key = `${b.market}|${tf}`, allDay = b.market === "GOLD" && !!cfg.goldSource;
     if (!cache.has(key)) try {
       const raw = m.etoro ? await etoroBars(m, tf, dataDir) : await D.binance(m).history(tf, tf <= 300 ? 12000 : 9000);
       // Gold mit goldSource (eToro bzw. PAXG-Übergang) handelt live rund um die Uhr → auch hier ohne Sitzungsfilter testen
       const bars = raw.filter((x) => x.time + tf <= now && (allDay || !m.goldHours || TOI.sessionBar(x.time, tf)));
       cache.set(key, bars); out.datasets[key] = { bars: bars.length, from: bars[0].time, to: bars[bars.length - 1].time, source: m.etoro ? `eToro ${m.name}` : `Binance ${m.symbol}` };
     } catch (e) { cache.set(key, null); out.datasets[key] = { error: String(e.message || e) }; }
-    if (!cache.get(key)) { out.bots[b.id] = { market: b.market, tf, best: null, ranking: [], error: "keine Kursdaten" }; continue; }
+    if (!cache.get(key)) { if (!out.bots[b.id]) out.bots[b.id] = { market: b.market, tf, best: null, ranking: [], error: "keine Kursdaten" }; continue; }
     const bars = cache.get(key), cost = (cfg.markets[b.market] || {}).cost;
     const ids = [...new Set([b.strategy].concat(b.candidates || []))].filter((id) => Lab.STRATEGIES[id]);
     const rows = [];
@@ -70,13 +76,14 @@ async function main() {
         const S0 = live(Lab.STRATEGIES[id], cfg.stepR && b.stepR !== false), S = b.longOnly ? longOnly(S0) : S0;
         const v = Lab.validate(S, bars, { tf, market: b.market, goldHours: !!m.goldHours && !allDay, dayFlat: cfg.dayTrade === true ? Lab.dayFlatFor(m) : undefined }, cost);
         const q = qualified(v), folds = v.walkForward.folds, last = folds[folds.length - 1];
-        rows.push({ strategy: id, version: v.version, score: score(v), qualified: q.ok, failed: q.failed, params: last && last.params ? last.params : {},
+        rows.push({ strategy: id, tf: multi ? tf : undefined, version: v.version, score: score(v), qualified: q.ok, failed: q.failed, params: last && last.params ? last.params : {},
           wfTrades: v.walkForward.metrics.trades, wfExpR: v.walkForward.metrics.expR, wfFolds: v.walkForward.positiveFolds, oosTrades: v.oos.trades, oosExpR: v.oos.expR,
           x2: v.costSensitivity[2].expR, pMeanLE0: v.monteCarlo ? v.monteCarlo.pMeanLE0 : null, pbo: v.pbo, dsr: v.dsr, winRate: v.walkForward.metrics.winRate, pf: v.walkForward.metrics.profitFactor, trials: v.trials });
-      } catch (e) { rows.push({ strategy: id, error: String(e.message || e), score: -Infinity, qualified: false }); }
+      } catch (e) { rows.push({ strategy: id, tf: multi ? tf : undefined, error: String(e.message || e), score: -Infinity, qualified: false }); }
     }
-    rows.sort((x, y) => (y.qualified - x.qualified) || y.score - x.score);
-    out.bots[b.id] = { market: b.market, tf, best: rows.find((r) => r.qualified) || null, ranking: rows };
+    const prev = out.bots[b.id] && multi ? out.bots[b.id].ranking : [], all = prev.concat(rows);
+    all.sort((x, y) => (y.qualified - x.qualified) || y.score - x.score);
+    out.bots[b.id] = { market: b.market, tf: b.tf, tfs: multi ? [...new Set(all.map((r) => r.tf))] : undefined, best: all.find((r) => r.qualified) || null, ranking: all };
   }
   fs.writeFileSync(process.argv[3] + ".tmp", JSON.stringify(out)); fs.renameSync(process.argv[3] + ".tmp", process.argv[3]);
 }
