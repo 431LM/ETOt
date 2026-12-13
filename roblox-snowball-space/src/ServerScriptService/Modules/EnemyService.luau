@@ -567,6 +567,13 @@ local function animate(enemy: Enemy, moving: boolean, now: number)
 	elseif style == "santa" then
 		-- bedrohliches, langsames Schwanken des Endbosses
 		tilt = CFrame.Angles(0, math.sin(t * 0.6) * 0.08, math.sin(t * 0.9) * 0.04)
+	elseif style == "bauble" then
+		-- krabbelt hektisch, klappert mit dem Maul
+		bob += if moving then math.abs(math.sin(t * 14)) * 0.35 else 0
+		tilt = CFrame.Angles(math.sin(t * 7) * 0.08, math.sin(t * 3) * 0.2, 0)
+	elseif style == "rotten" then
+		-- schlurfender, schiefer Gang
+		tilt = CFrame.Angles(if moving then -0.1 else 0, math.sin(t * 0.8) * 0.1, math.sin(t * (if moving then 3 else 0.9)) * 0.12)
 	elseif style == "gingerbread" then
 		-- hüpfender, krümeliger Gang
 		bob += if moving then math.abs(math.sin(t * 10)) * 0.5 else 0

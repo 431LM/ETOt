@@ -109,7 +109,7 @@ Quests.Missions = {
 	q("page", "p4", 1, "Finde Opas letzte Tagebuchseite", { coins = 400000, xp = 250 }, 4),
 	q("photo", "shadow_reindeer", 3, "Rette 3 Fotos vom Schatten-Rentier", { coins = 700000, xp = 250 }, 4),
 	q("boss", "dark_santa", 1, "Fotografiere den Dunklen Weihnachtsmann und entkomme", { coins = 3000000, eggs = { premium = 1 }, xp = 600 }, 4),
-	q("collection", "any", 11, "Vervollständige das Fotoalbum: alle 11 Monster", { coins = 6000000, eggs = { premium = 2 }, xp = 900 }, 5),
+	q("collection", "any", 13, "Vervollständige das Fotoalbum: alle 13 Monster", { coins = 6000000, eggs = { premium = 2 }, xp = 900 }, 5),
 } :: { Quest }
 
 ----------------------------------------------------------------------

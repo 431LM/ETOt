@@ -181,7 +181,8 @@ export type EnemyDef = {
 Config.Enemies = {
 	evil_elf = { name = "Böser Elf", style = "elf", speed = 9, coins = 25, income = 2, scale = 1.3, rarity = "Common", location = "Frostmond", lore = "Kichert hinter Bäumen. Wer zurückkichert, hört nie wieder auf." },
 	haunted_snowman = { name = "Spuk-Schneemann", style = "snowman", speed = 6, coins = 40, income = 4, scale = 1.5, rarity = "Common", location = "Frostmond", lore = "Steht immer ein Stück näher, wenn du dich umdrehst." },
-	frost_wraith = { name = "Frostgeist", style = "wraith", speed = 10, coins = 400, income = 25, scale = 2.2, boss = true, rarity = "Rare", location = "Frostmond (Wächter)", lore = "Der Hüter des ersten Risses. Sein Atem lässt Herzen gefrieren." },
+	bauble_mimic = { name = "Biss-Kugel", style = "bauble", speed = 10, coins = 90, income = 8, scale = 1.3, rarity = "Uncommon", location = "Frostmond", lore = "Hing jahrelang am Baum und hat nur gewartet. Glänzt am schönsten, kurz bevor sie zuschnappt." },
+	frost_wraith = { name = "Frostgeist", style = "wraith", speed = 10, coins = 400, income = 25, scale = 2.2, boss = true, rarity = "Rare", location = "Frostmond (Wächter)", lore = "Der Hüter des ersten Risses: ein Knochen-Nikolaus mit Zuckerstangen-Sense. Sein Atem lässt Herzen gefrieren." },
 
 	gingerbread_ghoul = { name = "Lebkuchen-Ghoul", style = "gingerbread", speed = 9, coins = 220, income = 15, scale = 1.5, rarity = "Uncommon", location = "Lebkuchenland", lore = "Riecht nach Zimt. Und nach etwas anderem." },
 	nutcracker_zombie = { name = "Nussknacker-Zombie", style = "nutcracker", speed = 7, coins = 330, income = 25, scale = 1.7, rarity = "Rare", location = "Lebkuchenland", lore = "Seine Kiefer knacken keine Nüsse mehr." },
@@ -192,7 +193,8 @@ Config.Enemies = {
 	krampus_king = { name = "Krampus-König", style = "krampus", speed = 9, coins = 25000, income = 1300, scale = 3.2, boss = true, rarity = "Legendary", location = "Krampusland (Wächter)", lore = "Krone aus Kettengliedern. Er hat Opas Laterne." },
 
 	shadow_reindeer = { name = "Schatten-Rentier", style = "reindeer", speed = 12, coins = 6000, income = 420, scale = 1.9, rarity = "Legendary", location = "Schwarzer Nordpol", lore = "Zog einst den Schlitten. Jetzt zieht es Schatten." },
-	dark_santa = { name = "Der Dunkle Weihnachtsmann", style = "santa", speed = 8, coins = 120000, income = 5200, scale = 3.6, boss = true, rarity = "Mythic", location = "Schwarzer Nordpol (Endgegner)", lore = "Er hat Weihnachten in das Schwarze Loch geworfen." },
+	rotten_nikolaus = { name = "Moder-Nikolaus", style = "rotten", speed = 9, coins = 2600, income = 210, scale = 2.1, rarity = "Epic", location = "Schwarzer Nordpol", lore = "Kam jedes Jahr. Dann kam er nicht mehr zurück. Jetzt streckt er die Hände nach Geschenken aus, die es nicht gibt." },
+	dark_santa = { name = "Der Dunkle Weihnachtsmann", style = "santa", speed = 8, coins = 120000, income = 5200, scale = 3.6, boss = true, rarity = "Mythic", location = "Schwarzer Nordpol (Endgegner)", lore = "Unter der Porzellanmaske grinst er immer. Er hat Weihnachten in das Schwarze Loch geworfen." },
 
 	-- Secret: extrem seltene Varianten (Spawn-Chance pro Dimension siehe Config.Planets[...].secrets)
 	golden_elf = { name = "Goldener Elf", style = "elf", speed = 12, coins = 2500, income = 80, scale = 1.4, rarity = "Secret", tint = Color3.fromRGB(255, 205, 60), tintMaterial = Enum.Material.Foil, location = "Frostmond (sehr selten)", lore = "Glänzt nur, wenn niemand hinsieht." },
@@ -263,7 +265,7 @@ Config.Planets = {
 		groundMaterial = Enum.Material.Snow,
 		planetColor = Color3.fromRGB(120, 140, 170),
 		accentColor = Color3.fromRGB(120, 200, 235),
-		enemies = { "evil_elf", "haunted_snowman" },
+		enemies = { "evil_elf", "haunted_snowman", "bauble_mimic" },
 		boss = "frost_wraith",
 		maxEnemies = 8,
 		chestCoins = 40,
@@ -325,7 +327,7 @@ Config.Planets = {
 		groundMaterial = Enum.Material.Glacier,
 		planetColor = Color3.fromRGB(36, 20, 60),
 		accentColor = Color3.fromRGB(160, 70, 255),
-		enemies = { "shadow_reindeer", "krampus" },
+		enemies = { "shadow_reindeer", "krampus", "rotten_nikolaus" },
 		boss = "dark_santa",
 		maxEnemies = 9,
 		chestCoins = 25000,
@@ -400,7 +402,7 @@ end
 export type EggDef = { id: string, name: string, icon: string, color: Color3, pool: { { id: string, weight: number } } }
 Config.Eggs = {
 	frost = { id = "frost", name = "Frost-Ei", icon = "🥚", color = Color3.fromRGB(150, 210, 255), pool = {
-		{ id = "evil_elf", weight = 55 }, { id = "haunted_snowman", weight = 38 }, { id = "frost_wraith", weight = 6 }, { id = "golden_elf", weight = 1 },
+		{ id = "evil_elf", weight = 45 }, { id = "haunted_snowman", weight = 30 }, { id = "bauble_mimic", weight = 18 }, { id = "frost_wraith", weight = 6 }, { id = "golden_elf", weight = 1 },
 	} },
 	ginger = { id = "ginger", name = "Lebkuchen-Ei", icon = "🥚", color = Color3.fromRGB(200, 130, 70), pool = {
 		{ id = "gingerbread_ghoul", weight = 55 }, { id = "nutcracker_zombie", weight = 38 }, { id = "candy_witch", weight = 7 },
@@ -409,7 +411,7 @@ Config.Eggs = {
 		{ id = "perchta", weight = 55 }, { id = "krampus", weight = 37 }, { id = "krampus_king", weight = 7 }, { id = "crystal_krampus", weight = 1 },
 	} },
 	shadow = { id = "shadow", name = "Schatten-Ei", icon = "🥚", color = Color3.fromRGB(160, 70, 255), pool = {
-		{ id = "krampus", weight = 50 }, { id = "shadow_reindeer", weight = 44 }, { id = "dark_santa", weight = 6 },
+		{ id = "krampus", weight = 40 }, { id = "rotten_nikolaus", weight = 30 }, { id = "shadow_reindeer", weight = 24 }, { id = "dark_santa", weight = 6 },
 	} },
 	premium = { id = "premium", name = "Premium-Ei", icon = "💎", color = Color3.fromRGB(80, 255, 230), pool = {
 		-- wird beim Öffnen auf die freigeschalteten Planeten begrenzt (siehe EggService)
