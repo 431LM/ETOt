@@ -23,8 +23,9 @@
   const $ = (id) => document.getElementById(id);
   const na = TOI.na;
   const MARKETS = D.MARKETS, TF_LABEL = D.TF_LABEL;
-  // Kerzenfarben (alle Charts): steigend Türkis/Mint, fallend dunkles Indigo/Violett
-  const CANDLE = { up: "#22B58C", wickUp: "#1E878C", down: "#3B2E7E", wickDown: "#343055" };
+  // Kerzenfarben (alle Charts) wie in der eToro-App (Vorgabe 13.12.: Chart 1:1 wie eToro): steigend Hellgrün, fallend Lachsrot
+  const CANDLE = { up: "#96FC97", wickUp: "#96FC97", down: "#ED7064", wickDown: "#ED7064" };
+  const CHART_BG = "#0B0D10", CHART_GRID = "#1C1E22"; // eToro-Hintergrund/Gitter (aus Screenshot gemessen)
   const CHART_TFS = [60, 300, 900, 1800, 3600, 14400, 86400, 604800];
 
   // ═══════════════ Einstellungen ═══════════════
@@ -226,8 +227,8 @@
   // ═══════════════ Chart ═══════════════
   const chartOpts = (extra) => Object.assign({
     autoSize: true,
-    layout: { background: { type: "solid", color: "#000000" }, textColor: "rgba(226,232,240,.78)", fontSize: 11 },
-    grid: { vertLines: { color: "#12141A" }, horzLines: { color: "#12141A" } },
+    layout: { background: { type: "solid", color: CHART_BG }, textColor: "rgba(226,232,240,.78)", fontSize: 11 },
+    grid: { vertLines: { color: CHART_GRID }, horzLines: { color: CHART_GRID } },
     rightPriceScale: { borderColor: "#1A1D24", minimumWidth: 72 },
     timeScale: { borderColor: "#1A1D24", timeVisible: true, secondsVisible: false, rightOffset: 36 },
     crosshair: { mode: LWC.CrosshairMode.Normal },
@@ -454,7 +455,7 @@
       if (performance.now() - lastPaint < 120) { livePending = livePending || x; liveRaf = requestAnimationFrame(run); return; }
       lastPaint = performance.now();
       safeUpd(candles, cbar(x));
-      if (S.ind.vol) safeUpd(vol, { time: chartTime(x.time), value: x.volume, color: x.close >= x.open ? "rgba(0,255,102,.35)" : "rgba(255,30,86,.35)" });
+      if (S.ind.vol) safeUpd(vol, { time: chartTime(x.time), value: x.volume, color: x.close >= x.open ? "rgba(150,252,151,.35)" : "rgba(237,112,100,.35)" });
       if (projCache && formingBar() && projCache.t0 === formingBar().time) { projCache.delta = x.close - projCache.p0; overlay.proj = projCache; overlay.update(); }
       flash($("sPx"), x.close);
     };
@@ -464,7 +465,7 @@
   const lastFlash = new WeakMap();
   function flash(el, v) {
     if (!el) return; const prev = lastFlash.get(el); el.textContent = px(v); lastFlash.set(el, v);
-    if (prev !== undefined && v !== prev && el.animate) el.animate([{ backgroundColor: v > prev ? "rgba(0,255,102,.35)" : "rgba(255,30,86,.35)" }, { backgroundColor: "rgba(0,0,0,0)" }], { duration: 800, easing: "ease-out" });
+    if (prev !== undefined && v !== prev && el.animate) el.animate([{ backgroundColor: v > prev ? "rgba(150,252,151,.35)" : "rgba(237,112,100,.35)" }, { backgroundColor: "rgba(0,0,0,0)" }], { duration: 800, easing: "ease-out" });
   }
 
   let fullBusy = false, fullAgain = false, provBusy = false, provAgain = false;
@@ -628,7 +629,7 @@
   function render(closed, forming, p) {
     const rows = lastRun.rows, all = forming ? closed.concat([forming]) : closed;
     candles.setData(all.map(cbar));
-    vol.setData(S.ind.vol ? all.map((b) => ({ time: chartTime(b.time), value: Number.isFinite(b.volume) ? b.volume : 0, color: b.close >= b.open ? "rgba(0,255,102,.35)" : "rgba(255,30,86,.35)" })) : []);
+    vol.setData(S.ind.vol ? all.map((b) => ({ time: chartTime(b.time), value: Number.isFinite(b.volume) ? b.volume : 0, color: b.close >= b.open ? "rgba(150,252,151,.35)" : "rgba(237,112,100,.35)" })) : []);
     const line = (k) => rows.map((r) => (na(r[k]) ? { time: chartTime(r.time) } : { time: chartTime(r.time), value: r[k] }));
     for (const [k, key] of [["ema9", "emaFast"], ["ema20", "emaMid"], ["ema50", "emaSlow"], ["ema200", "emaTrend"]]) { sE[k].setData(S.ind[k] ? line(key) : []); }
     sVwap.setData(S.ind.vwap ? rows.map((r) => (r.vwapValid ? { time: chartTime(r.time), value: r.vwap } : { time: chartTime(r.time) })) : []);
@@ -1374,10 +1375,14 @@
   function renderTfSeg() { $("tfSeg").innerHTML = CHART_TFS.map((tf) => `<button type="button" data-tf="${tf}" aria-pressed="${tf === S.tf}">${TF_LABEL[tf]}</button>`).join(""); }
   $("tfSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-tf]"); if (!b || +b.dataset.tf === S.tf) return; S.tf = +b.dataset.tf; save(); renderTfSeg(); setupStream(); loadChart(); });
   const IND = [["ema9", "EMA 9"], ["ema20", "EMA 20"], ["ema50", "EMA 50"], ["ema200", "EMA 200"], ["vwap", "VWAP"], ["vol", "Volumen"], ["struct", "Struktur/BOS"], ["zones", "S/R-Zonen"], ["trend", "Trendband"], ["patterns", "Muster"], ["signals", "Signale"], ["levels", "Trade-Level"], ["proj", "Projektion"]];
-  function renderInd() { $("indChips").innerHTML = IND.map(([k, l]) => `<span class="chip" role="button" tabindex="0" data-ind="${k}" aria-pressed="${!!S.ind[k]}">${l}</span>`).join(""); }
+  const plainView = () => IND.every(([k]) => !S.ind[k]);
+  function renderInd() { $("indChips").innerHTML = `<span class="chip" role="button" tabindex="0" data-ind="__plain" aria-pressed="${plainView()}">eToro-Ansicht (nur Kerzen)</span>` + IND.map(([k, l]) => `<span class="chip" role="button" tabindex="0" data-ind="${k}" aria-pressed="${!!S.ind[k]}">${l}</span>`).join(""); }
   $("indChips").addEventListener("click", (e) => {
     const c = e.target.closest("[data-ind]"); if (!c) return;
-    S.ind[c.dataset.ind] = !S.ind[c.dataset.ind]; save(); renderInd();
+    if (c.dataset.ind === "__plain") { // alle Ebenen aus (wie eToro) – erneut tippen stellt die vorherige Auswahl wieder her
+      if (plainView()) S.ind = Object.assign({}, S.indPrev || DEF.ind); else { S.indPrev = Object.assign({}, S.ind); for (const [k] of IND) S.ind[k] = false; }
+    } else S.ind[c.dataset.ind] = !S.ind[c.dataset.ind];
+    save(); renderInd();
     if (lastRun) { const vb = viewBars(), closed = lastClosedArr || vb.filter((b) => isClosed(b)), f = formingBar(); render(closed, f, params()); renderLive(); }
   });
   $("subSel").value = S.sub;

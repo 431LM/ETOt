@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.18.4 – 2026-12-13 (Chart wie eToro)
+* Kerzen, Hintergrund und Gitter in den eToro-Farben (gemessen aus der eToro-App): steigend #96FC97, fallend #ED7064, Hintergrund #0B0D10.
+* Neu unter „Ebenen“: „eToro-Ansicht (nur Kerzen)“ blendet alle eigenen Ebenen aus. Nochmal tippen stellt die vorherige Auswahl wieder her.
 ## 4.18.3 – 2026-12-13 (eToro-Schlüssel versiegelt, Server vorverbunden)
 * Neu: `server/keybox.js`. Der Server erzeugt ein eigenes Schlüsselpaar in `TOI_DATA/keybox.pem` und zeigt den öffentlichen Teil unter `/api/etoro` (`keybox.pub`). Die eToro-Schlüssel liegen nur versiegelt im Repository (`server/etoro-keys.sealed.json`, RSA-OAEP + AES-GCM). Nur der Server kann sie öffnen. Werte aus `/etc/toi/env` haben Vorrang.
 * Website (GitHub Pages): Der TOI-Server ist vorverbunden. Gold (Non Expiry) und die Bots erscheinen ohne Einstellungen. Steuern geht weiter nur mit Token.
