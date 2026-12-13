@@ -21,7 +21,8 @@ export type UpgradeDef = {
 }
 
 Config.Upgrades = {
-	{ id = "pick", name = "Spitzhacke", desc = "Schneller graben", baseCost = 60, costMult = 1.45, max = 20 },
+	{ id = "pick", name = "Schleifstein", desc = "Spitzhacke schärfen: schneller graben", baseCost = 60, costMult = 1.45, max = 20 },
+	{ id = "bag", name = "Erzbeutel", desc = "Mehr Erz tragen, bevor du hoch musst", baseCost = 120, costMult = 1.75, max = 12 },
 	{ id = "orelamp", name = "Grubenlampe", desc = "Chance auf doppeltes Erz", baseCost = 150, costMult = 1.55, max = 15 },
 	{ id = "lens", name = "Fokus-Linse", desc = "Schneller scharfstellen", baseCost = 120, costMult = 1.45, max = 25 },
 	{ id = "flash", name = "Blitzbirne", desc = "Längeres Blenden und mehr Reichweite", baseCost = 140, costMult = 1.45, max = 25 },
@@ -44,9 +45,14 @@ function Config.UpgradeCost(def: UpgradeDef, level: number): number
 end
 
 -- Formeln
--- Grabkraft: Treffer-Schaden auf einen Block (Blöcke haben 2–6 Härte)
+-- Schleifstein: Faktor auf die Grabkraft der Spitzhacke
 function Config.DigPower(pickLevel: number): number
-	return 1 + pickLevel * 0.3
+	return 1 + pickLevel * 0.06
+end
+
+-- Erzbeutel: so viel Erz trägst du, bevor du zum Förderkorb musst
+function Config.BagCapacity(bagLevel: number): number
+	return 30 + bagLevel * 15
 end
 
 function Config.DoubleOreChance(lampLevel: number): number
@@ -128,7 +134,9 @@ end
 
 function Config.UpgradeEffectText(id: string, level: number): string
 	if id == "pick" then
-		return string.format("Grabkraft %.1f", Config.DigPower(level))
+		return string.format("+%d %% Grabtempo", math.floor((Config.DigPower(level) - 1) * 100 + 0.5))
+	elseif id == "bag" then
+		return string.format("%d Erz im Beutel", Config.BagCapacity(level))
 	elseif id == "orelamp" then
 		return string.format("%d %% doppeltes Erz", math.floor(Config.DoubleOreChance(level) * 100 + 0.5))
 	elseif id == "lens" then
@@ -227,6 +235,7 @@ export type PlanetDef = {
 	name: string,
 	required: number, -- benötigte Rissscherben (werden beim Öffnen verbraucht)
 	minLevel: number, -- Mindest-Spielerlevel
+	needBoss: string?, -- dieser Boss muss einmal besiegt worden sein
 	position: Vector3, -- Mitte der Fläche
 	radius: number, -- halbe Kantenlänge der Fläche
 	groundColor: Color3,
@@ -311,7 +320,7 @@ Config.Planets = {
 	},
 	{
 		name = "Schwarzer Nordpol",
-		required = 70, minLevel = 19,
+		required = 70, minLevel = 19, needBoss = "deep_worm",
 		position = Vector3.new(24000, 0, 0),
 		radius = 160,
 		groundColor = Color3.fromRGB(26, 22, 36),
@@ -350,7 +359,10 @@ Config.HubSafeRadius = 20 -- Lichtkreis am Weihnachtsbaum (Schwarzes-Loch-Event)
 Config.PlotSize = 54
 Config.MaxPedestals = 20 -- 12 in der Scheune + 8 im Vorgarten
 Config.ExtraStorageSlots = 4
-Config.EarthLook = { clock = 0, brightness = 1.82, ambient = Color3.fromRGB(28, 33, 52), outdoor = Color3.fromRGB(57, 67, 101), atmos = Color3.fromRGB(26, 30, 46), decay = Color3.fromRGB(8, 10, 20), density = 0.26, haze = 1.2, glare = 0, tint = Color3.fromRGB(210, 218, 235) }
+-- klare Winternacht: Sterne sichtbar (wenig Dunst), Mondlicht und warme Laternen machen alles erkennbar
+Config.EarthLook = { clock = 0.2, brightness = 2.3, ambient = Color3.fromRGB(46, 52, 74), outdoor = Color3.fromRGB(86, 96, 132), atmos = Color3.fromRGB(30, 36, 58), decay = Color3.fromRGB(10, 14, 28), density = 0.16, haze = 0.15, glare = 0, tint = Color3.fromRGB(222, 228, 242) }
+-- in der Mine: kein Himmel, die Grubenlampen und deine Stirnlampe sind das Licht
+Config.MineLook = { clock = 0, brightness = 0.6, ambient = Color3.fromRGB(44, 42, 50), outdoor = Color3.fromRGB(40, 40, 48), atmos = Color3.fromRGB(16, 14, 20), decay = Color3.fromRGB(6, 5, 8), density = 0.42, haze = 1.2, glare = 0, tint = Color3.fromRGB(235, 225, 215) }
 Config.EarthMusic = 0 -- Audio-Asset-ID für das Dorf (0 = aus)
 
 ----------------------------------------------------------------------
@@ -429,11 +441,14 @@ Config.OreOrder = { "copper", "iron", "gold", "frost", "shard" }
 export type MineLayer = {
 	name: string, -- Name der Gesteinsschicht
 	cavern: string, -- Name der Höhle darunter
-	color: Color3,
-	material: Enum.Material,
-	hardness: number, -- Treffer bei Grabkraft 1
+	color: Color3, -- Farbe des Gesteins (Terrain-Materialfarbe)
+	material: Enum.Material, -- Terrain-Material der Schicht
+	topMaterial: Enum.Material?, -- oberste Voxelreihe (Schnee an der Oberfläche)
+	hardness: number, -- Widerstand gegen die Spitzhacke
+	tier: number, -- benötigte Spitzhacken-Stufe
+	thickness: number, -- Dicke der Gesteinsschicht (Vielfaches von 4)
 	cavernHeight: number,
-	ores: { { id: string, chance: number } },
+	veins: { [string]: number }, -- Anzahl Erzadern je Erz
 	enemies: { string },
 	maxEnemies: number,
 	boss: string?,
@@ -444,39 +459,95 @@ export type MineLayer = {
 	floor: number?,
 }
 
+-- Erz steckt als eigenes Terrain-Material im Gestein (sichtbare Adern, die man freigräbt)
+Config.OreTerrain = {
+	copper = Enum.Material.Sandstone,
+	iron = Enum.Material.Limestone,
+	gold = Enum.Material.Salt,
+	frost = Enum.Material.Ice,
+	shard = Enum.Material.CrackedLava,
+} :: { [string]: Enum.Material }
+Config.OreOfMaterial = {} :: { [Enum.Material]: string }
+for id, mat in Config.OreTerrain do
+	Config.OreOfMaterial[mat] = id
+end
+
 Config.Mine = {
-	min = Vector3.new(-64, 0, -152), -- X/Z-Grenzen (Vielfaches der Blockgröße)
+	min = Vector3.new(-64, 0, -152), -- X/Z-Grenzen (Vielfaches von 4 = Terrain-Raster)
 	max = Vector3.new(64, 0, -72),
-	block = 8,
-	sheets = 2, -- Blockreihen pro Schicht
-	reach = 15,
-	digCooldown = 0.2,
+	voxel = 4,
+	reach = 14,
+	digCooldown = 0.26,
+	oreHardness = 1.6, -- Erzadern sind zäher als Gestein
+	spill = 0.35, -- Anteil, der an Nachbarvoxeln mit abgetragen wird (weiche Kanten)
 	bedrock = 0, -- berechnet
-	regenSeconds = 100, -- abgebaute Blöcke wachsen nach, wenn niemand in der Nähe ist
+	regenSeconds = 150, -- Abgebautes wächst nach, wenn niemand in der Nähe ist
+	bossHeight = 0.5, -- Bosse sind höchstens halb so hoch wie ihre Höhle
+	enemyHeight = 0.38,
+	knockoutLoss = 0.5, -- Anteil des Beutels, der beim Umhauen verloren geht (Rettung verhindert das)
 	layers = {
-		{ name = "Frostkruste", cavern = "Eiskeller", color = Color3.fromRGB(196, 206, 222), material = Enum.Material.Snow, hardness = 2, cavernHeight = 16,
-			ores = { { id = "copper", chance = 0.17 }, { id = "iron", chance = 0.03 }, { id = "shard", chance = 0.025 } },
-			enemies = { "evil_elf", "haunted_snowman" }, maxEnemies = 4, light = Color3.fromRGB(150, 210, 255) },
-		{ name = "Schieferschicht", cavern = "Spinnweben-Stollen", color = Color3.fromRGB(74, 78, 90), material = Enum.Material.Slate, hardness = 3, cavernHeight = 16,
-			ores = { { id = "copper", chance = 0.08 }, { id = "iron", chance = 0.15 }, { id = "gold", chance = 0.03 }, { id = "shard", chance = 0.03 } },
-			enemies = { "bauble_mimic", "gingerbread_ghoul", "nutcracker_zombie" }, maxEnemies = 5, light = Color3.fromRGB(255, 180, 110) },
-		{ name = "Glutbasalt", cavern = "Glockengruft", color = Color3.fromRGB(52, 36, 34), material = Enum.Material.Basalt, hardness = 4, cavernHeight = 16,
-			ores = { { id = "iron", chance = 0.08 }, { id = "gold", chance = 0.13 }, { id = "frost", chance = 0.04 }, { id = "shard", chance = 0.04 } },
-			enemies = { "perchta", "krampus", "rotten_nikolaus" }, maxEnemies = 5, light = Color3.fromRGB(255, 110, 60) },
-		{ name = "Frostkern", cavern = "Herz der Tiefe", color = Color3.fromRGB(30, 40, 66), material = Enum.Material.Glacier, hardness = 5, cavernHeight = 26,
-			ores = { { id = "gold", chance = 0.08 }, { id = "frost", chance = 0.13 }, { id = "shard", chance = 0.06 } },
-			enemies = { "shadow_reindeer", "krampus" }, maxEnemies = 3, boss = "deep_worm", light = Color3.fromRGB(150, 110, 255) },
+		{ name = "Frostkruste", cavern = "Eiskeller", color = Color3.fromRGB(92, 74, 62), material = Enum.Material.Ground, topMaterial = Enum.Material.Snow,
+			hardness = 1, tier = 0, thickness = 24, cavernHeight = 20,
+			veins = { copper = 30, iron = 6, shard = 5 },
+			enemies = { "evil_elf", "haunted_snowman" }, maxEnemies = 5, light = Color3.fromRGB(150, 210, 255) },
+		{ name = "Schieferschicht", cavern = "Spinnweben-Stollen", color = Color3.fromRGB(70, 74, 86), material = Enum.Material.Slate,
+			hardness = 1.5, tier = 1, thickness = 24, cavernHeight = 20,
+			veins = { copper = 12, iron = 26, gold = 5, shard = 6 },
+			enemies = { "bauble_mimic", "gingerbread_ghoul", "nutcracker_zombie" }, maxEnemies = 6, light = Color3.fromRGB(255, 180, 110) },
+		{ name = "Glutbasalt", cavern = "Glockengruft", color = Color3.fromRGB(56, 40, 38), material = Enum.Material.Basalt,
+			hardness = 2.1, tier = 2, thickness = 24, cavernHeight = 20,
+			veins = { iron = 12, gold = 24, frost = 6, shard = 7 },
+			enemies = { "perchta", "krampus", "rotten_nikolaus" }, maxEnemies = 6, light = Color3.fromRGB(255, 120, 70) },
+		{ name = "Frostkern", cavern = "Herz der Tiefe", color = Color3.fromRGB(70, 96, 140), material = Enum.Material.Glacier,
+			hardness = 2.8, tier = 3, thickness = 24, cavernHeight = 32,
+			veins = { gold = 12, frost = 24, shard = 9 },
+			enemies = { "shadow_reindeer", "krampus" }, maxEnemies = 4, boss = "deep_worm", light = Color3.fromRGB(160, 120, 255) },
 	} :: { MineLayer },
 }
 do
 	local y = 0
 	for _, layer in Config.Mine.layers do
 		layer.top = y
-		layer.bottom = y - Config.Mine.sheets * Config.Mine.block
+		layer.bottom = y - layer.thickness
 		layer.floor = (layer.bottom :: number) - layer.cavernHeight
 		y = layer.floor :: number
 	end
 	Config.Mine.bedrock = y
+end
+
+-- In welcher Gesteinsschicht liegt diese Höhe? (nil = Höhle, Luft oder außerhalb)
+function Config.CrustAt(y: number): number?
+	for i, layer in Config.Mine.layers do
+		if y <= (layer.top :: number) and y > (layer.bottom :: number) then
+			return i
+		end
+	end
+	return nil
+end
+
+----------------------------------------------------------------------
+-- Spitzhacken: die Stufe entscheidet, wie tief du graben kannst
+----------------------------------------------------------------------
+export type Recipe = { ores: { [string]: number }?, trophies: { [string]: number }?, coins: number? }
+export type PickDef = { id: string, name: string, desc: string, tier: number, power: number, level: number, recipe: Recipe, color: Color3, head: Color3 }
+Config.Picks = {
+	{ id = "old_pick", name = "Opas Spitzhacke", desc = "Rostig, aber sie gräbt sich durch die Frostkruste.", tier = 0, power = 0.3, level = 1, recipe = {}, color = Color3.fromRGB(110, 78, 52), head = Color3.fromRGB(96, 92, 96) },
+	{ id = "copper_pick", name = "Kupfer-Spitzhacke", desc = "Schafft den Schiefer unter dem Eiskeller.", tier = 1, power = 0.42, level = 3, recipe = { ores = { copper = 15 }, trophies = { coal_eye = 2 } }, color = Color3.fromRGB(96, 64, 42), head = Color3.fromRGB(214, 120, 64) },
+	{ id = "iron_pick", name = "Eisen-Spitzhacke", desc = "Bricht den Glutbasalt der Glockengruft.", tier = 2, power = 0.56, level = 7, recipe = { ores = { iron = 16, copper = 8 }, trophies = { glass_tooth = 2 } }, color = Color3.fromRGB(70, 50, 36), head = Color3.fromRGB(176, 178, 190) },
+	{ id = "gold_pick", name = "Gold-Spitzhacke", desc = "Die einzige, die den Frostkern knackt.", tier = 3, power = 0.72, level = 12, recipe = { ores = { gold = 16, iron = 10 }, trophies = { perchta_bell = 2 } }, color = Color3.fromRGB(60, 40, 30), head = Color3.fromRGB(255, 204, 64) },
+	{ id = "frost_pick", name = "Frost-Spitzhacke", desc = "Gräbt durch alles wie durch Pulverschnee.", tier = 4, power = 0.95, level = 17, recipe = { ores = { frost = 18, gold = 10 }, trophies = { shadow_antler = 2 } }, color = Color3.fromRGB(40, 50, 70), head = Color3.fromRGB(130, 230, 255) },
+} :: { PickDef }
+Config.PickById = {} :: { [string]: PickDef }
+for _, p in Config.Picks do
+	Config.PickById[p.id] = p
+end
+
+-- Wie stark trägt ein Schlag einen Voxel ab? (1 = ganz weg)
+function Config.DigAmount(pickId: string, sharpenLevel: number, layerIndex: number, isOre: boolean, fast: boolean): number
+	local pick = Config.PickById[pickId] or Config.Picks[1]
+	local layer = Config.Mine.layers[layerIndex]
+	local h = (if layer then layer.hardness else 1) * (if isOre then Config.Mine.oreHardness else 1)
+	return pick.power * Config.DigPower(sharpenLevel) * (if fast then 1.5 else 1) / h
 end
 
 -- Tiefe (1..n), in der ein Punkt liegt: 0 = Oberfläche/außerhalb
@@ -526,7 +597,6 @@ Config.Trophies = {
 ----------------------------------------------------------------------
 -- Waffen (keine Schwerter) und Rüstungen aus der Schmiede
 ----------------------------------------------------------------------
-export type Recipe = { ores: { [string]: number }?, trophies: { [string]: number }?, coins: number? }
 export type WeaponDef = {
 	id: string,
 	name: string,

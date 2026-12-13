@@ -1,5 +1,5 @@
--- Shop: Monetarisierung (Game Passes, Developer Products). Der Boost-Schlüssel "snow" heißt aus
--- Kompatibilitätsgründen weiter so, wirkt aber auf Erz.
+-- Shop: Monetarisierung (Game Passes, Developer Products). Der Boost-Schlüssel "snow" und der Pass
+-- "DoubleSnow" heißen aus Kompatibilitätsgründen weiter so, wirken aber auf Erz.
 --
 -- WICHTIG: IDs werden im Creator Hub erstellt (Monetarisierung > Pässe / Entwicklerprodukte)
 -- und hier eingetragen. 0 = noch nicht eingerichtet: das Angebot wird dann im Spiel als
@@ -7,16 +7,21 @@
 -- festgelegt, sondern live von Roblox geladen (MarketplaceService:GetProductInfo).
 local Shop = {}
 
-export type PassDef = { key: string, id: number, name: string, icon: string, desc: string }
+-- price = empfohlener Preis in Robux (nur zur Orientierung beim Anlegen im Creator Hub;
+-- im Spiel wird immer der echte Preis von Roblox angezeigt)
+export type PassDef = { key: string, id: number, name: string, icon: string, desc: string, price: number }
 
 -- Permanente Vorteile (einmal kaufen, für immer)
 Shop.GamePasses = {
-	{ key = "DoubleCoins", id = 0, name = "2× Münzen", icon = "💰", desc = "Doppelte Münzen aus Fotos, Siegen, Truhen und deiner Scheune. Für immer." },
-	{ key = "DoubleSnow", id = 0, name = "2× Erz", icon = "⛏️", desc = "Jeder Erzblock in der Mine gibt doppelt so viel. Schneller zu neuen Waffen." },
-	{ key = "VIP", id = 0, name = "VIP", icon = "👑", desc = "+25 % Münzen & Erz und VIP-Titel über dem Kopf." },
-	{ key = "ExtraStorage", id = 0, name = "Extra Monster Storage", icon = "🏛️", desc = "+4 zusätzliche Podeste in deiner Scheune für noch mehr Einkommen." },
-	{ key = "AutoCollect", id = 0, name = "Auto Collect", icon = "🧲", desc = "Die Kasse leert sich automatisch und du gräbst Blöcke aus größerer Entfernung." },
-	{ key = "LuckyHatch", id = 0, name = "Lucky Hatch", icon = "🍀", desc = "Doppelte Chance auf Rare, Epic, Legendary, Mythic und Secret aus Eiern." },
+	{ key = "FastDig", id = 0, price = 249, name = "Turbo-Spitzhacke", icon = "⛏️", desc = "+50 % Grabtempo mit jeder Spitzhacke. Für immer." },
+	{ key = "BigBag", id = 0, price = 199, name = "Riesenbeutel", icon = "🎒", desc = "Doppelt so viel Erz im Beutel – seltener hochfahren." },
+	{ key = "DoubleSnow", id = 0, price = 299, name = "2× Erz", icon = "💎", desc = "Jede Erzader gibt doppelt so viel. Schneller zu neuen Waffen und Spitzhacken." },
+	{ key = "DoubleCoins", id = 0, price = 199, name = "2× Münzen", icon = "💰", desc = "Doppelte Münzen aus Fotos, Siegen, Truhen und deiner Scheune. Für immer." },
+	{ key = "ExtraFilm", id = 0, price = 149, name = "Profi-Filmrolle", icon = "📸", desc = "Trage 1 Foto mehr – zwei Monster auf einer Fluchttour einfangen." },
+	{ key = "VIP", id = 0, price = 399, name = "VIP", icon = "👑", desc = "+25 % Münzen & Erz, goldener VIP-Titel und ein Rettungs-Freischuss pro Tag." },
+	{ key = "ExtraStorage", id = 0, price = 149, name = "Extra Monster Storage", icon = "🏛️", desc = "+4 zusätzliche Podeste in deiner Scheune für noch mehr Einkommen." },
+	{ key = "AutoCollect", id = 0, price = 99, name = "Auto Collect", icon = "🧲", desc = "Die Kasse leert sich automatisch und du gräbst aus größerer Entfernung." },
+	{ key = "LuckyHatch", id = 0, price = 249, name = "Lucky Hatch", icon = "🍀", desc = "Doppelte Chance auf Rare, Epic, Legendary, Mythic und Secret aus Eiern." },
 } :: { PassDef }
 
 export type ProductDef = {
@@ -25,7 +30,9 @@ export type ProductDef = {
 	name: string,
 	icon: string,
 	desc: string,
-	once: boolean?, -- nur einmal kaufbar (Starterpaket, Skins)
+	price: number, -- empfohlener Robux-Preis (nur Orientierung)
+	once: boolean?, -- nur einmal kaufbar (Starterpaket)
+	hidden: boolean?, -- nicht im Shop-Fenster (z. B. Rettung erscheint nur beim Umhauen)
 	grant: { [string]: any },
 }
 
@@ -34,11 +41,13 @@ Shop.Products = {
 	{
 		key = "StarterPack",
 		id = 0,
+		price = 99,
 		name = "Starterpaket",
 		icon = "🎁",
-		desc = "Nur einmal pro Spieler.",
+		desc = "Nur einmal pro Spieler: Kupfer-Spitzhacke, Kupfer-Speer, Polarlicht-Kamera, Premium-Ei, 5.000 Münzen und 30 Min 2× Münzen.",
 		once = true,
 		grant = {
+			pick = "copper_pick",
 			weapon = "copper_spear",
 			camera = "aurora",
 			eggs = { premium = 1 },
@@ -47,11 +56,15 @@ Shop.Products = {
 			title = "Pionier",
 		},
 	},
-	{ key = "PremiumEgg", id = 0, name = "Premium-Ei", icon = "💎", desc = "Ein Ei mit Chance auf Legendary, Mythic und Secret (aus freigeschalteten Dimensionen).", grant = { eggs = { premium = 1 } } },
-	{ key = "PremiumEgg3", id = 0, name = "3 Premium-Eier", icon = "💎", desc = "Drei Premium-Eier auf einmal.", grant = { eggs = { premium = 3 } } },
-	{ key = "BoostCoins", id = 0, name = "2× Münzen · 15 Min", icon = "⏱️", desc = "Doppelte Münzen für 15 Minuten (stapelt die Zeit).", grant = { boost = { kind = "coins", minutes = 15 } } },
-	{ key = "BoostSnow", id = 0, name = "2× Erz · 15 Min", icon = "⏱️", desc = "Doppeltes Erz für 15 Minuten (stapelt die Zeit).", grant = { boost = { kind = "snow", minutes = 15 } } },
-	{ key = "BoostLuck", id = 0, name = "Glück · 15 Min", icon = "🍀", desc = "Mehr Secret-Monster in den Rissen und bessere Eier für 15 Minuten.", grant = { boost = { kind = "luck", minutes = 15 } } },
+	{ key = "Revive", id = 0, price = 25, hidden = true, name = "Rettung", icon = "💗", desc = "Sofort an Ort und Stelle aufstehen – mit vollem Leben und deinem ganzen Erzbeutel.", grant = { revive = true } },
+	{ key = "ShardPack", id = 0, price = 79, name = "5 Rissscherben", icon = "🔮", desc = "Fünf Rissscherben für das Tor – sofort.", grant = { ores = { shard = 5 } } },
+	{ key = "OreCrate", id = 0, price = 49, name = "Erzkiste", icon = "📦", desc = "Eine Kiste voller Erz aus deiner tiefsten Schicht (direkt ins Lager).", grant = { oreCrate = true } },
+	{ key = "CoinSack", id = 0, price = 49, name = "Münzsack", icon = "💰", desc = "Ein großer Sack Münzen – wächst mit deinem Fortschritt.", grant = { coinSack = 2500 } },
+	{ key = "PremiumEgg", id = 0, price = 99, name = "Premium-Ei", icon = "💎", desc = "Ein Ei mit Chance auf Legendary, Mythic und Secret (aus freigeschalteten Dimensionen).", grant = { eggs = { premium = 1 } } },
+	{ key = "PremiumEgg3", id = 0, price = 249, name = "3 Premium-Eier", icon = "💎", desc = "Drei Premium-Eier auf einmal.", grant = { eggs = { premium = 3 } } },
+	{ key = "BoostSnow", id = 0, price = 39, name = "2× Erz · 15 Min", icon = "⏱️", desc = "Doppeltes Erz für 15 Minuten (stapelt die Zeit).", grant = { boost = { kind = "snow", minutes = 15 } } },
+	{ key = "BoostCoins", id = 0, price = 39, name = "2× Münzen · 15 Min", icon = "⏱️", desc = "Doppelte Münzen für 15 Minuten (stapelt die Zeit).", grant = { boost = { kind = "coins", minutes = 15 } } },
+	{ key = "BoostLuck", id = 0, price = 49, name = "Glück · 15 Min", icon = "🍀", desc = "Mehr Secret-Monster, mehr Elite-Beute und bessere Eier für 15 Minuten.", grant = { boost = { kind = "luck", minutes = 15 } } },
 } :: { ProductDef }
 
 Shop.PassByKey = {} :: { [string]: PassDef }
@@ -69,35 +82,6 @@ end
 
 -- Multiplikatoren der Pässe
 Shop.VipMult = 1.25
-
-----------------------------------------------------------------------
--- Schneeball-Skins
-----------------------------------------------------------------------
-export type BallSkin = {
-	id: string,
-	name: string,
-	color: Color3,
-	material: Enum.Material,
-	sparkle: Color3?, -- leuchtende Partikel
-	fire: boolean?,
-	source: string, -- "default" | "level" | "planet" | "starter" | "vip" | "product"
-	level: number?,
-	planet: number?,
-}
-
-Shop.BallSkins = {
-	{ id = "snow", name = "Schnee", color = Color3.fromRGB(240, 246, 255), material = Enum.Material.Snow, source = "default" },
-	{ id = "candy", name = "Zuckerguss", color = Color3.fromRGB(255, 150, 200), material = Enum.Material.SmoothPlastic, source = "level", level = 10 },
-	{ id = "ice", name = "Gletscher", color = Color3.fromRGB(150, 220, 255), material = Enum.Material.Ice, source = "planet", planet = 2 },
-	{ id = "aurora", name = "Polarlicht", color = Color3.fromRGB(110, 255, 210), material = Enum.Material.Glass, sparkle = Color3.fromRGB(150, 120, 255), source = "starter" },
-	{ id = "vip_gold", name = "VIP-Gold", color = Color3.fromRGB(255, 200, 50), material = Enum.Material.Foil, sparkle = Color3.fromRGB(255, 240, 150), source = "vip" },
-	{ id = "galaxy", name = "Galaxie", color = Color3.fromRGB(50, 20, 90), material = Enum.Material.Neon, sparkle = Color3.fromRGB(200, 180, 255), source = "product" },
-	{ id = "lava", name = "Lava", color = Color3.fromRGB(255, 90, 20), material = Enum.Material.CrackedLava, fire = true, source = "product" },
-} :: { BallSkin }
-Shop.BallSkinById = {} :: { [string]: BallSkin }
-for _, s in Shop.BallSkins do
-	Shop.BallSkinById[s.id] = s
-end
 
 -- Zeitlich begrenzte Boosts
 Shop.Boosts = {

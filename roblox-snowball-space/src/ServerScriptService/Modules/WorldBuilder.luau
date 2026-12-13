@@ -209,7 +209,7 @@ local function lantern(parent: Instance, pos: Vector3, color: Color3?, height: n
 	deco(parent, { Size = Vector3.new(1.6, 0.3, 1.6), Position = pos + Vector3.new(0, h + 0.1, 0), Color = rgb(18, 18, 20), Material = Enum.Material.Metal })
 	local glass = deco(parent, { Name = "LanternGlass", Size = Vector3.new(1, 1.4, 1), Position = pos + Vector3.new(0, h + 0.95, 0), Color = c, Material = Enum.Material.Neon, Transparency = 0.3, CanCollide = false })
 	deco(parent, { Size = Vector3.new(1.6, 0.3, 1.6), Position = pos + Vector3.new(0, h + 1.8, 0), Color = rgb(18, 18, 20), Material = Enum.Material.Metal })
-	local l = light(glass, c, 16, 0.9)
+	local l = light(glass, c, 26, 1.25)
 	l.Shadows = true
 	if flicker then
 		glass:SetAttribute("Flicker", true)
@@ -618,10 +618,10 @@ local function buildHub(map: Folder): (CFrame, ProximityPrompt, Vector3, Vector3
 end
 
 ----------------------------------------------------------------------
--- Opas Mine: Blockschichten unter dem Schneefeld, darunter jeweils eine Höhle
+-- Opas Mine: Terrain-Gestein unter dem Schneefeld (man trägt es Schlag für Schlag ab),
+-- darin Erzadern als eigenes Material, unter jeder Schicht eine Höhle mit Monstern
 ----------------------------------------------------------------------
 export type MineInfo = {
-	blocks: Folder,
 	levels: { any },
 	surfaceLift: CFrame,
 	surfacePrompt: ProximityPrompt,
@@ -629,54 +629,52 @@ export type MineInfo = {
 	forgePos: Vector3,
 }
 
-local function oreNuggets(block: Part, ore: Config.OreDef, rng: Random)
-	local half = Config.Mine.block / 2
-	for i = 1, 5 do
-		local face = if i <= 2 then 0 else rng:NextInteger(1, 4)
-		local s = rng:NextNumber(1.3, 2.3)
-		local off
-		if face == 0 then
-			off = Vector3.new(rng:NextNumber(-2.4, 2.4), half - s * 0.3, rng:NextNumber(-2.4, 2.4))
-		else
-			local dir = ({ Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis })[face]
-			local side = Vector3.new(dir.Z, 0, dir.X)
-			off = dir * (half - s * 0.3) + side * rng:NextNumber(-2.4, 2.4) + Vector3.new(0, rng:NextNumber(-2.4, 2.4), 0)
+-- Gestein, Erzadern und Höhlenformen ins Terrain schreiben (auch für das Nachwachsen verwendet)
+local function fillMineTerrain(rng: Random)
+	local M = Config.Mine
+	local terrain = workspace.Terrain
+	local cx, cz = (M.min.X + M.max.X) / 2, (M.min.Z + M.max.Z) / 2
+	local sx, sz = M.max.X - M.min.X, M.max.Z - M.min.Z
+	pcall(function()
+		terrain:SetMaterialColor(Enum.Material.Snow, rgb(206, 214, 230))
+		for _, layer in M.layers do
+			terrain:SetMaterialColor(layer.material, layer.color)
 		end
-		local n = Instance.new("Part")
-		n.Name = "Nugget"
-		n.Anchored = true
-		n.CanCollide = false
-		n.CanQuery = false
-		n.CanTouch = false
-		n.CastShadow = false
-		n.Size = Vector3.new(s, s, s)
-		n.CFrame = block.CFrame * CFrame.new(off) * CFrame.Angles(rng:NextNumber(0, 1), rng:NextNumber(0, 1), rng:NextNumber(0, 1))
-		n.Color = ore.color
-		n.Material = ore.material
-		n.Parent = block
-	end
-	if ore.glow then
-		local l = Instance.new("PointLight")
-		l.Color = ore.color
-		l.Range = 10
-		l.Brightness = 0.7
-		l.Shadows = false
-		l.Parent = block
+		for id, mat in Config.OreTerrain do
+			terrain:SetMaterialColor(mat, Config.Ores[id].color)
+		end
+	end)
+	for _, layer in M.layers do
+		local top, bottom, floor = layer.top :: number, layer.bottom :: number, layer.floor :: number
+		terrain:FillBlock(CFrame.new(cx, (top + bottom) / 2, cz), Vector3.new(sx, layer.thickness, sz), layer.material)
+		if layer.topMaterial then
+			terrain:FillBlock(CFrame.new(cx, top - 2, cz), Vector3.new(sx, 4, sz), layer.topMaterial)
+		end
+		-- Erzadern: kleine Kugeln aus Erz-Material, ganz im Gestein
+		for id, n in layer.veins do
+			local mat = Config.OreTerrain[id]
+			for _ = 1, n do
+				local r = if id == "shard" then rng:NextNumber(2.2, 3) else rng:NextNumber(2.6, 4.2)
+				local pos = Vector3.new(rng:NextNumber(M.min.X + r + 1, M.max.X - r - 1), rng:NextNumber(bottom + r, top - r - (if layer.topMaterial then 2 else 0)), rng:NextNumber(M.min.Z + r + 1, M.max.Z - r - 1))
+				terrain:FillBall(pos, r, mat)
+			end
+		end
+		-- Höhlendecke mit hängenden Felsnasen, Geröll an den Wänden (nur Deko, außerhalb der Grabzone)
+		for _ = 1, 26 do
+			local r = rng:NextNumber(2.5, 5)
+			terrain:FillBall(Vector3.new(rng:NextNumber(M.min.X + 6, M.max.X - 6), bottom, rng:NextNumber(M.min.Z + 6, M.max.Z - 6)), r, layer.material)
+		end
+		for _ = 1, 18 do
+			local r = rng:NextNumber(3, 6)
+			local alongX = rng:NextNumber() < 0.6
+			local pos = if alongX
+				then Vector3.new(rng:NextNumber(M.min.X + 22, M.max.X - 4), floor, if rng:NextNumber() < 0.5 then M.min.Z else M.max.Z)
+				else Vector3.new(if rng:NextNumber() < 0.5 then M.min.X else M.max.X, floor, rng:NextNumber(M.min.Z + 4, M.max.Z - 24))
+			terrain:FillBall(pos, r, Enum.Material.Rock)
+		end
 	end
 end
-
-local function rollOre(layer: Config.MineLayer, rng: Random): string?
-	local r = rng:NextNumber()
-	for _, o in layer.ores do
-		if r < o.chance then
-			return o.id
-		end
-		r -= o.chance
-	end
-	return nil
-end
-WorldBuilder.RollOre = rollOre
-WorldBuilder.OreNuggets = oreNuggets
+WorldBuilder.FillMineTerrain = fillMineTerrain
 
 local function liftCage(parent: Instance, pos: Vector3, color: Color3, label: string, action: string): ProximityPrompt
 	part(parent, { Size = Vector3.new(9, 0.6, 9), Position = pos + Vector3.new(0, 0.3, 0), Color = rgb(60, 44, 30), Material = Enum.Material.WoodPlanks })
@@ -757,41 +755,10 @@ local function buildMine(map: Folder, hub: Instance): MineInfo
 	local folder = Instance.new("Folder")
 	folder.Name = "Mine"
 	folder.Parent = map
-	local blocks = Instance.new("Folder")
-	blocks.Name = "MineBlocks"
-	blocks.Parent = folder
 	local rng = Random.new(1905)
-	local nx = math.floor((M.max.X - M.min.X) / M.block)
-	local nz = math.floor((M.max.Z - M.min.Z) / M.block)
 	local cx, cz = (M.min.X + M.max.X) / 2, (M.min.Z + M.max.Z) / 2
 	local halfX, halfZ = (M.max.X - M.min.X) / 2, (M.max.Z - M.min.Z) / 2
-
-	for k, layer in M.layers do
-		for sheet = 1, M.sheets do
-			local y = (layer.top :: number) - M.block / 2 - (sheet - 1) * M.block
-			for ix = 0, nx - 1 do
-				for iz = 0, nz - 1 do
-					local b = Instance.new("Part")
-					b.Name = "MineBlock"
-					b.Anchored = true
-					b.Size = Vector3.new(M.block, M.block, M.block)
-					b.CFrame = CFrame.new(M.min.X + M.block / 2 + ix * M.block, y, M.min.Z + M.block / 2 + iz * M.block)
-					b.TopSurface = Enum.SurfaceType.Smooth
-					b.BottomSurface = Enum.SurfaceType.Smooth
-					-- leicht unterschiedliche Töne, damit die Fläche nicht wie ein Gitter wirkt
-					b.Color = layer.color:Lerp(Color3.new(0, 0, 0), rng:NextNumber(0, 0.12))
-					b.Material = layer.material
-					b:SetAttribute("Layer", k)
-					local ore = rollOre(layer, rng)
-					if ore then
-						b:SetAttribute("Ore", ore)
-						oreNuggets(b, Config.Ores[ore], rng)
-					end
-					b.Parent = blocks
-				end
-			end
-		end
-	end
+	fillMineTerrain(rng)
 
 	-- Felswände rundherum und Grundgestein
 	local bed = M.bedrock :: number
@@ -828,7 +795,7 @@ local function buildMine(map: Folder, hub: Instance): MineInfo
 			if i % 2 == 1 then
 				for _, z in { M.min.Z + 2.2, M.max.Z - 2.2 } do
 					local glass = deco(cave, { Name = "LanternGlass", Size = Vector3.new(0.9, 1.2, 0.9), Position = Vector3.new(x, floor + h * 0.6, z), Color = layer.light, Material = Enum.Material.Neon, Transparency = 0.2, CanCollide = false })
-					local l = light(glass, layer.light, 30, 1.1)
+					local l = light(glass, layer.light, 38, 1.5)
 					l.Shadows = false
 					if i == 3 then
 						glass:SetAttribute("Flicker", true)
@@ -840,6 +807,17 @@ local function buildMine(map: Folder, hub: Instance): MineInfo
 			local p = Vector3.new(rng:NextNumber(M.min.X + 8, M.max.X - 8), floor, if rng:NextNumber() < 0.5 then M.min.Z + 4 else M.max.Z - 4)
 			crystalCluster(cave, p, rng:NextNumber(3, 6), rng, layer.light, true)
 		end
+		-- Hängelampen an Ketten über der Höhlenmitte, damit man Monster früh sieht
+		for ix = -1, 1 do
+			for iz = -1, 1, 2 do
+				local pos = Vector3.new(cx + ix * halfX * 0.55, ceil - 5, cz + iz * halfZ * 0.4)
+				deco(cave, { Size = Vector3.new(0.15, 4.4, 0.15), Position = pos + Vector3.new(0, 2.8, 0), Color = rgb(30, 30, 32), Material = Enum.Material.Metal, CanCollide = false })
+				deco(cave, { Size = Vector3.new(1.4, 0.25, 1.4), Position = pos + Vector3.new(0, 0.85, 0), Color = rgb(30, 30, 32), Material = Enum.Material.Metal, CanCollide = false })
+				local glass = deco(cave, { Name = "LanternGlass", Size = Vector3.new(0.9, 1.3, 0.9), Position = pos, Color = CANDLE, Material = Enum.Material.Neon, Transparency = 0.2, CanCollide = false })
+				local l = light(glass, CANDLE, 34, 1.2)
+				l.Shadows = false
+			end
+		end
 		local liftPos = Vector3.new(liftXZ.X, floor, liftXZ.Z)
 		lightCircle(cave, liftPos, 9, CANDLE)
 		local prompt = liftCage(cave, liftPos, layer.light, "FÖRDERKORB · " .. string.upper(layer.cavern), "Nach oben")
@@ -849,8 +827,9 @@ local function buildMine(map: Folder, hub: Instance): MineInfo
 			def = { name = layer.cavern, enemies = layer.enemies, boss = layer.boss, maxEnemies = layer.maxEnemies, accentColor = layer.light },
 			center = Vector3.new(cx, floor, cz),
 			radius = math.min(halfX, halfZ),
-			halfX = halfX - 3,
-			halfZ = halfZ - 3,
+			halfX = halfX - 9,
+			halfZ = halfZ - 9,
+			ceiling = ceil,
 			safe = liftPos,
 			safeR = 9,
 			liftLanding = CFrame.new(liftPos + Vector3.new(0, 4, -6)),
@@ -864,7 +843,6 @@ local function buildMine(map: Folder, hub: Instance): MineInfo
 	local surfacePrompt = liftCage(hub, surfacePos, CANDLE, "FÖRDERKORB · IN DIE TIEFE", "Hinunterfahren")
 	local forgePrompt = buildForge(hub)
 	return {
-		blocks = blocks,
 		levels = levels,
 		surfaceLift = CFrame.new(surfacePos + Vector3.new(0, 4, 7)),
 		surfacePrompt = surfacePrompt,

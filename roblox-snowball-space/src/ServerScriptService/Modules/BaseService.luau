@@ -205,8 +205,13 @@ local function buildBarn(folder: Folder, o: CFrame)
 		local lamp = p(folder, { Name = "BarnLamp", CanCollide = false, CanQuery = false, Size = Vector3.new(0.9, 1.2, 0.9), CFrame = o * CFrame.new(0, BARN_H - 3, z), Color = CANDLE, Material = Enum.Material.Neon, Transparency = 0.2 })
 		lamp:SetAttribute("Flicker", true)
 		p(folder, { CanCollide = false, CanQuery = false, Size = Vector3.new(0.1, 2, 0.1), CFrame = o * CFrame.new(0, BARN_H - 1.6, z), Color = rgb(20, 20, 22) })
-		make("PointLight", lamp, { Color = CANDLE, Range = 18, Brightness = 0.8, Shadows = true })
+		make("PointLight", lamp, { Color = CANDLE, Range = 24, Brightness = 1.3, Shadows = true })
 	end
+	-- Hoflampe über dem Scheunentor: warmer Lichtkegel über den Vorgarten
+	local flood = p(folder, { Name = "BarnFlood", CanCollide = false, CanQuery = false, Size = Vector3.new(1.6, 1, 1), CFrame = o * CFrame.new(0, BARN_H + 1.2, z0 - 0.9) * CFrame.Angles(rad(-28), 0, 0), Color = CANDLE, Material = Enum.Material.Neon, Transparency = 0.1 })
+	p(folder, { CanCollide = false, CanQuery = false, Size = Vector3.new(2.2, 0.3, 1.6), CFrame = o * CFrame.new(0, BARN_H + 1.85, z0 - 0.9), Color = rgb(30, 30, 34), Material = Enum.Material.Metal })
+	make("SpotLight", flood, { Color = rgb(255, 196, 130), Range = 48, Angle = 75, Brightness = 2.4, Face = Enum.NormalId.Front, Shadows = true })
+	make("PointLight", flood, { Color = CANDLE, Range = 14, Brightness = 0.8, Shadows = false })
 end
 
 local function buildPlot(index: number, origin: CFrame): Plot
@@ -251,7 +256,7 @@ local function buildPlot(index: number, origin: CFrame): Plot
 	local signLabel = WorldBuilder.Billboard(beam, "Verlassene Scheune", PAL.Frost, UDim2.fromScale(16, 2.4), 2.2, 220, true)
 	local gateLamp = p(folder, { Name = "GateLamp", CanCollide = false, CanQuery = false, Size = Vector3.new(0.8, 1.1, 0.8), CFrame = o * CFrame.new(4, 9.7, -half), Color = CANDLE, Material = Enum.Material.Neon, Transparency = 0.25 })
 	gateLamp:SetAttribute("Flicker", true)
-	make("PointLight", gateLamp, { Color = CANDLE, Range = 16, Brightness = 0.9, Shadows = false })
+	make("PointLight", gateLamp, { Color = CANDLE, Range = 26, Brightness = 1.3, Shadows = false })
 
 	buildBarn(folder, o)
 

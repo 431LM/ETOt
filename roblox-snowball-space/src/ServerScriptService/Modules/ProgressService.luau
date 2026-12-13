@@ -101,6 +101,11 @@ function ProgressService.AddXp(player: Player, amount: number)
 				ctx.Notify(player, "Level " .. data.level .. ": In der Schmiede kannst du jetzt " .. w.name .. " bauen.", w.color)
 			end
 		end
+		for _, pk in Config.Picks do
+			if pk.level == data.level and pk.level > 1 then
+				ctx.Notify(player, "Level " .. data.level .. ": In der Schmiede kannst du jetzt die " .. pk.name .. " bauen.", pk.head)
+			end
+		end
 		for _, a in Config.Armors do
 			if a.level == data.level then
 				ctx.Notify(player, "Level " .. data.level .. ": In der Schmiede kannst du jetzt " .. a.name .. " bauen.", a.color)
@@ -177,6 +182,10 @@ function ProgressService.CheckState(player: Player)
 			value = 1
 		elseif mission.kind == "page" then
 			value = if data.pages[mission.target] then 1 else 0
+		elseif mission.kind == "depth" then
+			value = if data.mineDepth >= (tonumber(mission.target) or 99) then 1 else 0
+		elseif mission.kind == "craft" and (data.weapons[mission.target] or data.armors[mission.target] or data.picks[mission.target]) then
+			value = 1
 		end
 		if value then
 			data.missionProgress = math.min(value, mission.amount)
@@ -201,6 +210,8 @@ function ProgressService.CheckState(player: Player)
 	end
 	-- Tutorial-Schritte, die man prüft statt zählt
 	if Tutorial.IsAt(player, "forge") and data.weapons.copper_spear then
+		Tutorial.Advance(player)
+	elseif Tutorial.IsAt(player, "pick") and data.picks.copper_pick then
 		Tutorial.Advance(player)
 	elseif Tutorial.IsAt(player, "shard") and ((data.ores.shard or 0) >= 3 or data.maxPlanet >= 1) then
 		Tutorial.Advance(player)
@@ -332,7 +343,7 @@ function Tutorial.Skip(player: Player)
 	end
 end
 
-local TUTORIAL_COUNT = { dig = { kind = "dig", n = 6 }, ore = { kind = "ore", n = 5 } }
+local TUTORIAL_COUNT = { dig = { kind = "dig", n = 12 }, ore = { kind = "ore", n = 6 } }
 
 function Tutorial.OnEvent(player: Player, kind: string, amount: number)
 	local data = ctx.Data.Get(player)
@@ -346,7 +357,7 @@ function Tutorial.OnEvent(player: Player, kind: string, amount: number)
 		if tutorialCount[player] >= goal.n then
 			Tutorial.Advance(player)
 		end
-	elseif (id == "kill" and kind == "kill") or (id == "forge" and kind == "craft")
+	elseif (id == "kill" and kind == "kill") or (id == "forge" and kind == "craft") or (id == "pick" and kind == "craft") or (id == "bank" and kind == "bank")
 		or (id == "vault" and kind == "vault") or (id == "upgrade" and kind == "upgrade") then
 		Tutorial.Advance(player)
 	end
@@ -365,8 +376,10 @@ function Tutorial.Target(player: Player): Vector3?
 	local id = stepId(data)
 	if id == "dig" or id == "ore" or id == "shard" then
 		return Vector3.new(0, 3, Config.Mine.max.Z - 6)
-	elseif id == "forge" then
+	elseif id == "forge" or id == "pick" then
 		return Config.ForgePosition + Vector3.new(0, 3, 0)
+	elseif id == "bank" then
+		return ctx.World.mine.surfaceLift.Position
 	elseif id == "kill" then
 		local level = ctx.World.mine.levels[1]
 		return level.center + Vector3.new(0, 3, 0)

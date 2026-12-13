@@ -4,7 +4,6 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
 local Cameras = require(ReplicatedStorage.Shared.Cameras)
-local Shop = require(ReplicatedStorage.Shared.Shop)
 
 local Models = {}
 
@@ -850,98 +849,6 @@ function Models.Build(enemyId: string, scaleOverride: number?): Model
 	return finish(model, scaleOverride or def.scale)
 end
 
--- Schneeball (wird auch beim Start verwendet), optional mit Skin.
--- Aufbau: Hauptkugel + eingedrückte Schneeklumpen (machen das Rollen sichtbar) + leichtes Eigenleuchten in der Nacht.
--- Die Klumpen hängen per Weld an der Kugel; Models.ResizeSnowball passt alles an eine neue Größe an.
-local CLUMP_DIRS = {
-	Vector3.new(1, 0.3, 0.2), Vector3.new(-0.6, 0.7, 0.5), Vector3.new(0.2, -0.4, 1), Vector3.new(-0.3, 0.2, -1),
-	Vector3.new(0.7, -0.6, -0.4), Vector3.new(-1, -0.2, -0.1), Vector3.new(0.1, 1, -0.3),
-}
-
-function Models.ResizeSnowball(ball: BasePart, diameter: number)
-	ball.Size = Vector3.new(diameter, diameter, diameter)
-	for _, clump in ball:GetChildren() do
-		if clump:IsA("BasePart") and clump.Name == "Clump" then
-			local weld = clump:FindFirstChildOfClass("Weld")
-			local dir = clump:GetAttribute("Dir") :: Vector3
-			local k = clump:GetAttribute("K") :: number
-			local s = diameter * k
-			clump.Size = Vector3.new(s, s, s)
-			if weld and dir then
-				weld.C0 = CFrame.new(dir * (diameter * 0.5 - s * 0.32))
-			end
-		end
-	end
-	local glow = ball:FindFirstChild("Glow") :: PointLight?
-	if glow then
-		glow.Range = math.clamp(diameter * 1.6, 6, 40)
-	end
-end
-
-function Models.Snowball(diameter: number, skinId: string?): Part
-	local skin = Shop.BallSkinById[skinId or "snow"] or Shop.BallSkinById.snow
-	local ball = Instance.new("Part")
-	ball.Name = "Snowball"
-	ball.Shape = Enum.PartType.Ball
-	ball.Material = skin.material
-	ball.Color = skin.color
-	ball.Anchored = true
-	ball.CanCollide = false
-	ball.CanTouch = false
-	ball.CanQuery = false
-	ball.CastShadow = true
-	-- Klumpen: etwas hellere/dunklere Schneebrocken in der Oberfläche
-	for i, dir in CLUMP_DIRS do
-		local clump = Instance.new("Part")
-		clump.Name = "Clump"
-		clump.Shape = Enum.PartType.Ball
-		clump.Material = skin.material
-		clump.Color = skin.color:Lerp(if i % 2 == 0 then Color3.new(1, 1, 1) else Color3.fromRGB(120, 150, 200), 0.12)
-		clump.CanCollide = false
-		clump.CanTouch = false
-		clump.CanQuery = false
-		clump.Massless = true
-		clump.CastShadow = false
-		clump:SetAttribute("Dir", dir.Unit)
-		clump:SetAttribute("K", 0.2 + (i % 3) * 0.05)
-		local weld = Instance.new("Weld")
-		weld.Part0 = ball
-		weld.Part1 = clump
-		weld.Parent = clump
-		clump.Parent = ball
-	end
-	-- Eigenleuchten: der Schneeball ist in der Nacht immer das hellste Objekt um den Spieler
-	local glow = Instance.new("PointLight")
-	glow.Name = "Glow"
-	glow.Color = skin.sparkle or Color3.fromRGB(150, 225, 255)
-	glow.Brightness = if skin.sparkle then 1.4 else 0.7
-	glow.Shadows = false
-	glow.Parent = ball
-	-- Funkelnder Pulverschnee, der von der Oberfläche stiebt
-	local dust = Instance.new("ParticleEmitter")
-	dust.Name = "Dust"
-	dust.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	dust.Color = ColorSequence.new(skin.sparkle or Color3.fromRGB(220, 245, 255))
-	dust.LightEmission = 0.7
-	dust.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
-	dust.Transparency = NumberSequence.new(0.2, 1)
-	dust.Rate = if skin.sparkle then 14 else 6
-	dust.Lifetime = NumberRange.new(0.6, 1.2)
-	dust.Speed = NumberRange.new(1, 3)
-	dust.SpreadAngle = Vector2.new(180, 180)
-	dust.Parent = ball
-	if skin.fire then
-		local fire = Instance.new("Fire")
-		fire.Size = 4
-		fire.Heat = 6
-		fire.Color = Color3.fromRGB(255, 120, 30)
-		fire.SecondaryColor = Color3.fromRGB(255, 220, 90)
-		fire.Parent = ball
-	end
-	Models.ResizeSnowball(ball, diameter)
-	return ball
-end
-
 ----------------------------------------------------------------------
 -- Kamera: das Werkzeug des Spiels. Objektiv zeigt nach -Z (nach vorne), Blitz oben.
 ----------------------------------------------------------------------
@@ -1017,21 +924,79 @@ end
 ----------------------------------------------------------------------
 -- Waffen, Spitzhacke und Rüstung (keine Schwerter, keine Klingen). Der Griff zeigt nach +Y.
 ----------------------------------------------------------------------
-local function toolPart(tool: Tool, handle: BasePart, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material?, shape: Enum.PartType?): Part
-	return camPart(tool, handle, size, offset, color, material, shape)
+-- Bauteile für Werkzeuge: runde Schäfte, Lederwicklungen, Metallringe, Spitzen aus zwei Keilen
+local WOODC = rgb(84, 58, 38)
+local LEATHER = rgb(54, 36, 26)
+local DARKIRON = rgb(60, 62, 70)
+
+local function tpart(tool: Tool, h: BasePart, class: string, size: Vector3, cf: CFrame, color: Color3, material: Enum.Material?, shape: Enum.PartType?): BasePart
+	local p = Instance.new(class) :: BasePart
+	p.Size = size
+	p.Color = color
+	p.Material = material or SMOOTH
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.Massless = true
+	p.CastShadow = size.Magnitude > 0.6
+	if shape and p:IsA("Part") then
+		p.Shape = shape
+	end
+	p.CFrame = h.CFrame * cf
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = h
+	weld.Part1 = p
+	weld.Parent = p
+	p.Parent = tool
+	return p
 end
 
-local function makeTool(name: string, length: number, color: Color3, material: Enum.Material): (Tool, Part)
+-- senkrechter Rundstab zwischen y0 und y1
+local function rod(tool: Tool, h: BasePart, y0: number, y1: number, d: number, color: Color3, material: Enum.Material?): BasePart
+	return tpart(tool, h, "Part", Vector3.new(y1 - y0, d, d), CFrame.new(0, (y0 + y1) / 2, 0) * CFrame.Angles(0, 0, rad(90)), color, material, CYL)
+end
+
+local function ring(tool: Tool, h: BasePart, y: number, d: number, t: number, color: Color3, material: Enum.Material?): BasePart
+	return rod(tool, h, y - t / 2, y + t / 2, d, color, material or Enum.Material.Metal)
+end
+
+-- Stab zwischen zwei beliebigen Punkten (eckig)
+local function bar(tool: Tool, h: BasePart, a: Vector3, b: Vector3, t: number, color: Color3, material: Enum.Material?): BasePart
+	return tpart(tool, h, "Part", Vector3.new(t, t, (b - a).Magnitude), CFrame.lookAt((a + b) / 2, b), color, material)
+end
+
+-- Lederwicklung mit schrägen Bändern
+local function wrap(tool: Tool, h: BasePart, y0: number, y1: number, d: number)
+	rod(tool, h, y0, y1, d, LEATHER, Enum.Material.Fabric)
+	local y = y0 + 0.16
+	while y < y1 - 0.1 do
+		tpart(tool, h, "Part", Vector3.new(0.07, d + 0.05, d + 0.05), CFrame.new(0, y, 0) * CFrame.Angles(rad(16), 0, 0) * CFrame.Angles(0, 0, rad(90)), rgb(78, 54, 38), Enum.Material.Fabric, CYL)
+		y += 0.3
+	end
+end
+
+-- flache Spitze (Dreieck in der Y/Z-Ebene) aus zwei Keilen; zeigt entlang +Y von cf0
+local function point(tool: Tool, h: BasePart, cf0: CFrame, height: number, halfW: number, thick: number, color: Color3, material: Enum.Material?)
+	local base = cf0 * CFrame.new(0, height / 2, 0)
+	tpart(tool, h, "WedgePart", Vector3.new(thick, height, halfW), base * CFrame.new(0, 0, -halfW / 2), color, material)
+	tpart(tool, h, "WedgePart", Vector3.new(thick, height, halfW), base * CFrame.new(0, 0, halfW / 2) * CFrame.Angles(0, math.pi, 0), color, material)
+end
+
+-- Richtung -> CFrame, dessen +Y entlang dir zeigt
+local function along(at: Vector3, dir: Vector3): CFrame
+	return CFrame.lookAt(at, at + dir) * CFrame.Angles(rad(-90), 0, 0)
+end
+
+local function makeTool(name: string, length: number): (Tool, Part)
 	local tool = Instance.new("Tool")
 	tool.Name = name
 	tool.CanBeDropped = false
 	tool.RequiresHandle = true
-	tool.Grip = CFrame.new(0, -(length / 2 - 0.7), 0)
+	tool.Grip = CFrame.new(0, -(length / 2 - 0.9), 0)
 	local handle = Instance.new("Part")
 	handle.Name = "Handle"
-	handle.Size = Vector3.new(0.32, length, 0.32)
-	handle.Color = color
-	handle.Material = material
+	handle.Size = Vector3.new(0.3, length, 0.3)
+	handle.Transparency = 1
 	handle.CanCollide = false
 	handle.CanQuery = false
 	handle.CanTouch = false
@@ -1040,7 +1005,14 @@ local function makeTool(name: string, length: number, color: Color3, material: E
 	return tool, handle
 end
 
-local WOODC = rgb(90, 62, 40)
+local function toolGlow(parent: BasePart, color: Color3, range: number, brightness: number)
+	local l = Instance.new("PointLight")
+	l.Color = color
+	l.Range = range
+	l.Brightness = brightness
+	l.Shadows = false
+	l.Parent = parent
+end
 
 function Models.Weapon(weaponId: string): Tool
 	local def = Config.WeaponById[weaponId] or Config.WeaponById.stick
@@ -1048,79 +1020,213 @@ function Models.Weapon(weaponId: string): Tool
 	local c = def.color
 	local tool: Tool, h: Part
 	if id == "copper_spear" then
-		tool, h = makeTool(def.name, 7, WOODC, Enum.Material.Wood)
-		toolPart(tool, h, Vector3.new(0.7, 1.7, 0.7), CFrame.new(0, 4.2, 0) * CFrame.Angles(0, rad(45), 0), c, Enum.Material.Foil)
-		toolPart(tool, h, Vector3.new(0.45, 0.9, 0.45), CFrame.new(0, 5.3, 0) * CFrame.Angles(0, rad(45), 0), c, Enum.Material.Foil)
-		toolPart(tool, h, Vector3.new(0.5, 0.25, 0.5), CFrame.new(0, 3.3, 0), rgb(60, 40, 30), Enum.Material.Fabric)
+		local L = 7.4
+		tool, h = makeTool(def.name, L)
+		local dark = c:Lerp(Color3.new(0, 0, 0), 0.35)
+		rod(tool, h, -L / 2 + 0.15, 2.6, 0.28, WOODC, Enum.Material.Wood)
+		rod(tool, h, -L / 2 - 0.05, -L / 2 + 0.3, 0.36, dark, Enum.Material.Metal)
+		tpart(tool, h, "Part", Vector3.new(0.34, 0.34, 0.34), CFrame.new(0, -L / 2 - 0.08, 0), dark, Enum.Material.Metal, BALL)
+		wrap(tool, h, -L / 2 + 0.45, -L / 2 + 2.1, 0.34)
+		wrap(tool, h, 0.1, 0.9, 0.32)
+		ring(tool, h, 2.42, 0.46, 0.14, rgb(140, 40, 36), Enum.Material.Fabric)
+		rod(tool, h, 2.5, 3.35, 0.36, c, Enum.Material.Metal)
+		ring(tool, h, 2.58, 0.44, 0.1, dark)
+		ring(tool, h, 3.25, 0.42, 0.08, dark)
+		-- blattförmige Spitze mit Mittelgrat
+		point(tool, h, CFrame.new(0, 3.85, 0), 1.9, 0.46, 0.1, c, Enum.Material.Metal)
+		point(tool, h, CFrame.new(0, 3.86, 0) * CFrame.Angles(0, 0, math.pi), 0.5, 0.46, 0.1, c, Enum.Material.Metal)
+		rod(tool, h, 3.35, 5.45, 0.13, c:Lerp(Color3.new(1, 1, 1), 0.25), Enum.Material.Metal)
 	elseif id == "iron_club" then
-		tool, h = makeTool(def.name, 4.2, WOODC, Enum.Material.Wood)
-		toolPart(tool, h, Vector3.new(2.6, 1.4, 1.4), CFrame.new(0, 2.6, 0) * CFrame.Angles(0, 0, rad(90)), c, Enum.Material.Metal, CYL)
-		for i = 0, 3 do
-			local a = i * math.pi / 2
-			toolPart(tool, h, Vector3.new(0.5, 0.5, 0.5), CFrame.new(math.cos(a) * 0.7, 2.6, math.sin(a) * 0.7), rgb(90, 90, 100), Enum.Material.Metal, BALL)
+		local L = 4.6
+		tool, h = makeTool(def.name, L)
+		rod(tool, h, -L / 2 + 0.1, 1.3, 0.3, WOODC, Enum.Material.Wood)
+		tpart(tool, h, "Part", Vector3.new(0.5, 0.5, 0.5), CFrame.new(0, -L / 2, 0), DARKIRON, Enum.Material.Metal, BALL)
+		wrap(tool, h, -L / 2 + 0.3, -0.5, 0.36)
+		for _, x in { -0.16, 0.16 } do
+			tpart(tool, h, "Part", Vector3.new(0.06, 1.3, 0.14), CFrame.new(x, 0.75, 0), DARKIRON, Enum.Material.Metal)
 		end
+		ring(tool, h, 1.25, 0.42, 0.14, DARKIRON)
+		-- Streitkolben-Kopf: Kern und sechs Flansche
+		rod(tool, h, 1.3, 2.7, 0.58, c, Enum.Material.Metal)
+		for k = 0, 5 do
+			tpart(tool, h, "Part", Vector3.new(0.12, 1.15, 0.5), CFrame.new(0, 2.0, 0) * CFrame.Angles(0, k * math.pi / 3, 0) * CFrame.new(0, 0, -0.42), c:Lerp(Color3.new(1, 1, 1), 0.12), Enum.Material.Metal)
+		end
+		ring(tool, h, 1.35, 0.66, 0.1, DARKIRON)
+		ring(tool, h, 2.65, 0.66, 0.1, DARKIRON)
+		tpart(tool, h, "Part", Vector3.new(0.44, 0.44, 0.44), CFrame.new(0, 2.85, 0), DARKIRON, Enum.Material.Metal, BALL)
 	elseif id == "ice_crossbow" then
-		tool, h = makeTool(def.name, 3, rgb(70, 90, 110), Enum.Material.Metal)
-		toolPart(tool, h, Vector3.new(4, 0.3, 0.3), CFrame.new(0, 1.3, 0), c, Enum.Material.Ice)
-		toolPart(tool, h, Vector3.new(3.8, 0.06, 0.06), CFrame.new(0, 1.0, 0.15), rgb(220, 240, 255), NEON)
-		toolPart(tool, h, Vector3.new(0.25, 1.6, 0.25), CFrame.new(0, 1.8, 0), rgb(200, 240, 255), NEON)
+		local L = 3.4
+		tool, h = makeTool(def.name, L)
+		local wood = rgb(60, 70, 88)
+		tpart(tool, h, "Part", Vector3.new(0.4, 3.2, 0.36), CFrame.new(0, 0.1, 0), wood, Enum.Material.Wood)
+		tpart(tool, h, "Part", Vector3.new(0.5, 0.95, 0.6), CFrame.new(0, -1.45, 0.08), wood, Enum.Material.Wood)
+		tpart(tool, h, "Part", Vector3.new(0.14, 2.6, 0.08), CFrame.new(0, 0.45, -0.21), DARKIRON, Enum.Material.Metal)
+		tpart(tool, h, "Part", Vector3.new(0.1, 0.4, 0.22), CFrame.new(0, -0.55, 0.28), DARKIRON, Enum.Material.Metal)
+		tpart(tool, h, "Part", Vector3.new(0.56, 0.3, 0.44), CFrame.new(0, 1.6, 0), DARKIRON, Enum.Material.Metal)
+		-- Bogen (zwei geschwungene Wurfarme aus Eis) und Sehne
+		local tips = {}
+		for _, sx in { -1, 1 } do
+			local mid = Vector3.new(sx * 0.95, 1.55, 0)
+			local tip = Vector3.new(sx * 1.75, 1.2, 0)
+			bar(tool, h, Vector3.new(0, 1.6, 0), mid, 0.22, c, Enum.Material.Ice)
+			bar(tool, h, mid, tip, 0.18, c, Enum.Material.Ice)
+			tpart(tool, h, "Part", Vector3.new(0.16, 0.16, 0.16), CFrame.new(tip), DARKIRON, Enum.Material.Metal, BALL)
+			table.insert(tips, tip)
+		end
+		local nut = Vector3.new(0, 0.45, -0.2)
+		for _, tip in tips do
+			bar(tool, h, tip, nut, 0.045, rgb(235, 245, 255), NEON)
+		end
+		-- eingelegter Eisbolzen mit Federn
+		bar(tool, h, Vector3.new(0, 0.5, -0.28), Vector3.new(0, 2.35, -0.28), 0.09, rgb(70, 60, 50), Enum.Material.Wood)
+		point(tool, h, CFrame.new(0, 2.3, -0.28), 0.45, 0.14, 0.08, rgb(200, 240, 255), Enum.Material.Ice)
+		for _, sx in { -1, 1 } do
+			tpart(tool, h, "Part", Vector3.new(0.02, 0.3, 0.12), CFrame.new(sx * 0.06, 0.65, -0.28), rgb(220, 60, 60), Enum.Material.Fabric)
+		end
+		local core = tpart(tool, h, "Part", Vector3.new(0.18, 0.18, 0.18), CFrame.new(0, 1.6, -0.24), rgb(170, 235, 255), NEON, BALL)
+		toolGlow(core, c, 8, 0.8)
 	elseif id == "gold_hammer" then
-		tool, h = makeTool(def.name, 5, WOODC, Enum.Material.Wood)
-		toolPart(tool, h, Vector3.new(2.8, 1.5, 1.5), CFrame.new(0, 2.8, 0), c, Enum.Material.Foil)
-		toolPart(tool, h, Vector3.new(0.3, 1.6, 1.6), CFrame.new(1.45, 2.8, 0), rgb(200, 150, 40), Enum.Material.Foil)
-		toolPart(tool, h, Vector3.new(0.3, 1.6, 1.6), CFrame.new(-1.45, 2.8, 0), rgb(200, 150, 40), Enum.Material.Foil)
+		local L = 5
+		tool, h = makeTool(def.name, L)
+		local dark = rgb(170, 120, 30)
+		rod(tool, h, -L / 2 + 0.1, 1.9, 0.3, WOODC, Enum.Material.Wood)
+		tpart(tool, h, "Part", Vector3.new(0.48, 0.48, 0.48), CFrame.new(0, -L / 2, 0), dark, Enum.Material.Foil, BALL)
+		wrap(tool, h, -L / 2 + 0.3, -0.7, 0.36)
+		for _, x in { -0.16, 0.16 } do
+			tpart(tool, h, "Part", Vector3.new(0.06, 1.5, 0.14), CFrame.new(x, 1.1, 0), dark, Enum.Material.Foil)
+		end
+		-- Hammerkopf: runde Schlagfläche, stumpfer Schnabel hinten, kurze Spitze oben
+		tpart(tool, h, "Part", Vector3.new(0.75, 0.85, 0.75), CFrame.new(0, 2.3, 0), c, Enum.Material.Foil)
+		tpart(tool, h, "Part", Vector3.new(0.85, 0.82, 0.82), CFrame.new(0.75, 2.3, 0), c, Enum.Material.Foil, CYL)
+		tpart(tool, h, "Part", Vector3.new(0.1, 0.92, 0.92), CFrame.new(1.2, 2.3, 0), dark, Enum.Material.Foil, CYL)
+		tpart(tool, h, "Part", Vector3.new(0.1, 0.9, 0.9), CFrame.new(0.38, 2.3, 0), dark, Enum.Material.Foil, CYL)
+		point(tool, h, CFrame.new(-0.36, 2.3, 0) * CFrame.Angles(0, 0, rad(90)), 0.85, 0.32, 0.36, c, Enum.Material.Foil)
+		point(tool, h, CFrame.new(0, 2.72, 0), 0.5, 0.2, 0.22, dark, Enum.Material.Foil)
 	elseif id == "frost_staff" then
-		tool, h = makeTool(def.name, 6, rgb(60, 70, 90), Enum.Material.Wood)
-		local orb = toolPart(tool, h, Vector3.new(1.1, 1.1, 1.1), CFrame.new(0, 3.7, 0), c, NEON, BALL)
-		local l = Instance.new("PointLight")
-		l.Color = c
-		l.Range = 10
-		l.Brightness = 1
-		l.Parent = orb
-		toolPart(tool, h, Vector3.new(0.2, 1.7, 1.7), CFrame.new(0, 3.7, 0) * CFrame.Angles(0, 0, rad(90)), rgb(200, 230, 255), Enum.Material.Ice, CYL).Transparency = 0.5
+		local L = 6.2
+		tool, h = makeTool(def.name, L)
+		local wood = rgb(50, 62, 88)
+		for k = 0, 8 do
+			tpart(tool, h, "Part", Vector3.new(0.28, 0.64, 0.28), CFrame.new(0, -L / 2 + 0.32 + k * 0.62, 0) * CFrame.Angles(0, k * rad(22), 0), wood, Enum.Material.Wood)
+		end
+		wrap(tool, h, -L / 2 + 0.5, -L / 2 + 1.9, 0.34)
+		for _, y in { -0.6, 0.6, 1.8 } do
+			ring(tool, h, y, 0.36, 0.08, rgb(200, 215, 235))
+		end
+		-- drei geschwungene Krallen halten die Frostkugel
+		for k = 0, 2 do
+			local a = k * math.pi * 2 / 3
+			local function at(r: number, y: number): Vector3
+				return Vector3.new(math.cos(a) * r, y, math.sin(a) * r)
+			end
+			bar(tool, h, at(0.12, 2.5), at(0.5, 3.1), 0.12, rgb(200, 215, 235), Enum.Material.Metal)
+			bar(tool, h, at(0.5, 3.1), at(0.25, 3.85), 0.1, rgb(200, 215, 235), Enum.Material.Metal)
+		end
+		local orb = tpart(tool, h, "Part", Vector3.new(0.75, 0.75, 0.75), CFrame.new(0, 3.35, 0), c, NEON, BALL)
+		local shell = tpart(tool, h, "Part", Vector3.new(1, 1, 1), CFrame.new(0, 3.35, 0), rgb(210, 240, 255), Enum.Material.Glass, BALL)
+		shell.Transparency = 0.6
+		toolGlow(orb, c, 12, 1.1)
 	elseif id == "krampus_chain" then
-		tool, h = makeTool(def.name, 2.2, rgb(40, 30, 30), Enum.Material.Fabric)
-		for i = 1, 6 do
-			toolPart(tool, h, Vector3.new(0.18, 0.7, 0.7), CFrame.new(math.sin(i * 0.6) * 0.3, 1.2 + i * 0.55, 0) * CFrame.Angles(0, if i % 2 == 0 then rad(90) else 0, 0), rgb(110, 110, 118), Enum.Material.Metal, CYL)
+		local L = 2.8
+		tool, h = makeTool(def.name, L)
+		rod(tool, h, -L / 2 + 0.1, 1.15, 0.32, rgb(40, 30, 28), Enum.Material.Wood)
+		tpart(tool, h, "Part", Vector3.new(0.46, 0.46, 0.46), CFrame.new(0, -L / 2, 0), rgb(230, 180, 80), Enum.Material.Foil, BALL)
+		wrap(tool, h, -L / 2 + 0.3, 0.4, 0.38)
+		ring(tool, h, 1.15, 0.42, 0.16, DARKIRON)
+		-- Kettenglieder, abwechselnd gedreht, leicht im Bogen
+		local y = 1.45
+		for k = 1, 7 do
+			local x = math.sin(k * 0.45) * 0.25
+			tpart(tool, h, "Part", Vector3.new(0.1, 0.42, 0.26), CFrame.new(x, y, 0) * CFrame.Angles(0, if k % 2 == 0 then rad(90) else 0, 0), rgb(110, 110, 118), Enum.Material.Metal)
+			y += 0.36
 		end
-		toolPart(tool, h, Vector3.new(0.9, 0.9, 0.9), CFrame.new(0.2, 5.0, 0), c, Enum.Material.Metal, BALL)
-		toolPart(tool, h, Vector3.new(0.6, 0.6, 0.6), CFrame.new(0.2, 5.6, 0), rgb(230, 180, 80), Enum.Material.Foil)
+		-- Kugel mit runden Nieten und goldenen Hörnchen (keine scharfen Stacheln)
+		local center = Vector3.new(math.sin(8 * 0.45) * 0.25, y + 0.45, 0)
+		tpart(tool, h, "Part", Vector3.new(1, 1, 1), CFrame.new(center), rgb(52, 48, 50), Enum.Material.Metal, BALL)
+		for k = 0, 7 do
+			local a = k * math.pi / 4
+			tpart(tool, h, "Part", Vector3.new(0.26, 0.26, 0.26), CFrame.new(center + Vector3.new(math.cos(a) * 0.48, math.sin(a) * 0.48, 0)), c, Enum.Material.Metal, BALL)
+		end
+		for _, sz in { -1, 1 } do
+			bar(tool, h, center + Vector3.new(0, 0.3, sz * 0.35), center + Vector3.new(0, 0.75, sz * 0.6), 0.14, rgb(230, 180, 80), Enum.Material.Foil)
+		end
 	elseif id == "star_trident" then
-		tool, h = makeTool(def.name, 7.5, rgb(40, 30, 60), Enum.Material.Metal)
-		toolPart(tool, h, Vector3.new(2.2, 0.3, 0.3), CFrame.new(0, 3.8, 0), rgb(200, 180, 255), Enum.Material.Metal)
-		for _, x in { -1, 0, 1 } do
-			toolPart(tool, h, Vector3.new(0.25, if x == 0 then 1.8 else 1.3, 0.25), CFrame.new(x * 0.95, 4.6 + (if x == 0 then 0.25 else 0), 0), rgb(200, 180, 255), Enum.Material.Metal)
-			toolPart(tool, h, Vector3.new(0.38, 0.38, 0.38), CFrame.new(x * 0.95, if x == 0 then 5.75 else 5.35, 0), c, NEON, BALL)
+		local L = 8
+		tool, h = makeTool(def.name, L)
+		local metal = rgb(70, 56, 110)
+		local gold = rgb(235, 195, 90)
+		rod(tool, h, -L / 2 + 0.1, 3.4, 0.28, metal, Enum.Material.Metal)
+		tpart(tool, h, "Part", Vector3.new(0.4, 0.4, 0.4), CFrame.new(0, -L / 2, 0), c, NEON, BALL)
+		wrap(tool, h, -L / 2 + 0.3, -L / 2 + 2, 0.34)
+		for _, y in { -1.4, -0.2, 1.0, 2.2 } do
+			ring(tool, h, y, 0.36, 0.1, gold, Enum.Material.Foil)
 		end
-		local l = Instance.new("PointLight")
-		l.Color = c
-		l.Range = 12
-		l.Brightness = 1
-		l.Parent = h
+		-- geschwungene Querstange, drei Zinken mit Spitzen
+		for _, sx in { -1, 1 } do
+			bar(tool, h, Vector3.new(0, 3.4, 0), Vector3.new(sx * 0.6, 3.6, 0), 0.2, gold, Enum.Material.Foil)
+			bar(tool, h, Vector3.new(sx * 0.6, 3.6, 0), Vector3.new(sx * 0.9, 3.95, 0), 0.18, gold, Enum.Material.Foil)
+			rod(tool, h, 3.9, 4.85, 0.15, rgb(210, 195, 255), Enum.Material.Metal).CFrame = h.CFrame * CFrame.new(sx * 0.9, 4.37, 0) * CFrame.Angles(0, 0, rad(90))
+			point(tool, h, CFrame.new(sx * 0.9, 4.8, 0) * CFrame.Angles(0, rad(90), 0), 0.5, 0.17, 0.08, rgb(225, 215, 255), Enum.Material.Metal)
+		end
+		rod(tool, h, 3.3, 5.2, 0.17, rgb(210, 195, 255), Enum.Material.Metal)
+		point(tool, h, CFrame.new(0, 5.15, 0) * CFrame.Angles(0, rad(90), 0), 0.65, 0.2, 0.09, rgb(225, 215, 255), Enum.Material.Metal)
+		local gem = tpart(tool, h, "Part", Vector3.new(0.36, 0.36, 0.36), CFrame.new(0, 3.5, -0.08), c, NEON, BALL)
+		toolGlow(gem, c, 12, 1)
 	else
-		-- Laternenstab
-		tool, h = makeTool(def.name, 4.5, WOODC, Enum.Material.Wood)
-		local glass = toolPart(tool, h, Vector3.new(0.7, 0.9, 0.7), CFrame.new(0, 2.6, 0), rgb(255, 170, 90), NEON)
-		glass.Transparency = 0.25
-		local l = Instance.new("PointLight")
-		l.Color = rgb(255, 170, 90)
-		l.Range = 12
-		l.Brightness = 0.8
-		l.Parent = glass
-		toolPart(tool, h, Vector3.new(0.9, 0.2, 0.9), CFrame.new(0, 3.1, 0), rgb(30, 30, 32), Enum.Material.Metal)
+		-- Laternenstab: Opas alter Wanderstab mit Grubenlaterne am Haken
+		local L = 4.8
+		tool, h = makeTool(def.name, L)
+		rod(tool, h, -L / 2 + 0.1, 2.3, 0.28, WOODC, Enum.Material.Wood)
+		tpart(tool, h, "Part", Vector3.new(0.36, 0.36, 0.36), CFrame.new(0, -L / 2, 0), DARKIRON, Enum.Material.Metal, BALL)
+		wrap(tool, h, -L / 2 + 0.3, -0.8, 0.34)
+		ring(tool, h, 2.25, 0.34, 0.12, DARKIRON)
+		bar(tool, h, Vector3.new(0, 2.3, 0), Vector3.new(0, 2.7, -0.3), 0.08, DARKIRON, Enum.Material.Metal)
+		bar(tool, h, Vector3.new(0, 2.7, -0.3), Vector3.new(0, 2.45, -0.7), 0.08, DARKIRON, Enum.Material.Metal)
+		local lc = Vector3.new(0, 1.95, -0.7)
+		tpart(tool, h, "Part", Vector3.new(0.55, 0.08, 0.55), CFrame.new(lc + Vector3.new(0, -0.38, 0)), DARKIRON, Enum.Material.Metal)
+		tpart(tool, h, "Part", Vector3.new(0.55, 0.08, 0.55), CFrame.new(lc + Vector3.new(0, 0.38, 0)), DARKIRON, Enum.Material.Metal)
+		point(tool, h, CFrame.new(lc + Vector3.new(0, 0.42, 0)) * CFrame.Angles(0, rad(90), 0), 0.25, 0.27, 0.5, DARKIRON, Enum.Material.Metal)
+		for _, o in { Vector3.new(0.24, 0, 0.24), Vector3.new(-0.24, 0, 0.24), Vector3.new(0.24, 0, -0.24), Vector3.new(-0.24, 0, -0.24) } do
+			tpart(tool, h, "Part", Vector3.new(0.05, 0.7, 0.05), CFrame.new(lc + o), DARKIRON, Enum.Material.Metal)
+		end
+		local glass = tpart(tool, h, "Part", Vector3.new(0.38, 0.6, 0.38), CFrame.new(lc), rgb(255, 176, 96), NEON)
+		glass.Transparency = 0.2
+		toolGlow(glass, rgb(255, 170, 90), 14, 1)
 	end
 	tool.ToolTip = "ANGRIFF"
 	tool:SetAttribute("WeaponId", def.id)
 	return tool
 end
 
-function Models.Pickaxe(): Tool
-	local tool, h = makeTool("Spitzhacke", 4.2, WOODC, Enum.Material.Wood)
-	toolPart(tool, h, Vector3.new(0.45, 0.5, 2.6), CFrame.new(0, 2.0, 0), rgb(120, 122, 130), Enum.Material.Metal)
-	toolPart(tool, h, Vector3.new(0.3, 0.35, 0.9), CFrame.new(0, 1.85, -1.6) * CFrame.Angles(rad(-15), 0, 0), rgb(150, 152, 160), Enum.Material.Metal)
-	toolPart(tool, h, Vector3.new(0.3, 0.35, 0.9), CFrame.new(0, 1.85, 1.6) * CFrame.Angles(rad(15), 0, 0), rgb(150, 152, 160), Enum.Material.Metal)
+-- Spitzhacke je Stufe: geschwungener Kopf aus zwei Armen mit Spitzen, Lederwicklung am Griff
+function Models.Pickaxe(pickId: string?): Tool
+	local def = Config.PickById[pickId or "old_pick"] or Config.Picks[1]
+	local L = 4.4
+	local tool, h = makeTool(def.name, L)
+	local headMat = if def.id == "gold_pick" then Enum.Material.Foil elseif def.id == "frost_pick" then Enum.Material.Glass else Enum.Material.Metal
+	local head = def.head
+	local dark = head:Lerp(Color3.new(0, 0, 0), 0.4)
+	rod(tool, h, -L / 2 + 0.1, 1.75, 0.3, def.color, Enum.Material.Wood)
+	ring(tool, h, -L / 2 + 0.12, 0.36, 0.16, dark)
+	wrap(tool, h, -L / 2 + 0.3, -0.7, 0.36)
+	-- Auge (Hülse um den Stiel)
+	tpart(tool, h, "Part", Vector3.new(0.48, 0.7, 0.56), CFrame.new(0, 1.85, 0), dark, Enum.Material.Metal)
+	ring(tool, h, 2.25, 0.34, 0.1, dark)
+	for _, sz in { -1, 1 } do
+		local a = Vector3.new(0, 1.95, sz * 0.2)
+		local m = Vector3.new(0, 2.02, sz * 0.85)
+		local t = Vector3.new(0, 1.78, sz * 1.45)
+		bar(tool, h, a, m, 0.32, head, headMat)
+		bar(tool, h, m, t, 0.26, head, headMat)
+		point(tool, h, along(t, (t - m).Unit), 0.55, 0.15, 0.2, head:Lerp(Color3.new(1, 1, 1), 0.15), headMat)
+	end
+	if def.id == "frost_pick" then
+		local core = tpart(tool, h, "Part", Vector3.new(0.2, 0.2, 0.2), CFrame.new(0, 1.95, -0.3), rgb(170, 240, 255), NEON, BALL)
+		toolGlow(core, head, 9, 0.9)
+	end
 	tool.ToolTip = "GRABEN"
 	tool:SetAttribute("Pickaxe", true)
+	tool:SetAttribute("PickId", def.id)
 	return tool
 end
 

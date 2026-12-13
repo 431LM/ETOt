@@ -1,4 +1,4 @@
--- Preview: 3D-Vorschauen in der Oberfläche (Monster, Kameras, Schneeball-Skins, Eier, Risse).
+-- Preview: 3D-Vorschauen in der Oberfläche (Monster, Kameras, Waffen, Spitzhacken, Eier, Risse).
 -- Alle Modelle kommen aus Shared/Models – dieselben, die auch in der Welt stehen. Die Kamera kreist langsam;
 -- unsichtbare Vorschauen werden nicht bewegt (spart Leistung auf Tablets und Handys).
 local RunService = game:GetService("RunService")
@@ -103,8 +103,7 @@ function Preview.camera(vp: ViewportFrame, cameraId: string)
 	setup(vp, model, center, size * 2.2 + 1, size * 0.2, 0.7)
 end
 
-function Preview.weapon(vp: ViewportFrame, weaponId: string)
-	local tool = Models.Weapon(weaponId)
+local function toolPreview(vp: ViewportFrame, tool: Tool)
 	local model = Instance.new("Model")
 	for _, d in tool:GetChildren() do
 		d.Parent = model
@@ -119,10 +118,12 @@ function Preview.weapon(vp: ViewportFrame, weaponId: string)
 	setup(vp, model, center, size * 1.6 + 1, size * 0.1, 0.7)
 end
 
-function Preview.snowball(vp: ViewportFrame, skinId: string)
-	local ball = Models.Snowball(4, skinId)
-	ball.CFrame = CFrame.new(0, 2, 0)
-	setup(vp, ball, Vector3.new(0, 2, 0), 13, 1.5, 0.6)
+function Preview.weapon(vp: ViewportFrame, weaponId: string)
+	toolPreview(vp, Models.Weapon(weaponId))
+end
+
+function Preview.pick(vp: ViewportFrame, pickId: string)
+	toolPreview(vp, Models.Pickaxe(pickId))
 end
 
 function Preview.egg(vp: ViewportFrame, eggId: string)

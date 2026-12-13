@@ -1,27 +1,38 @@
 -- MineService: Opas Mine unter dem Schneefeld, die Schmiede und das Tor.
---   Graben:   Blöcke haben Härte; die Spitzhacke macht Schaden. Erzblöcke geben Erz (Grubenlampe: Chance auf doppelt).
+--   Graben:   Das Gestein ist Terrain. Jeder Schlag trägt etwas ab (wie Sand wegschaufeln); harte Schichten
+--             brauchen eine bessere Spitzhacke. Erzadern sind eigenes Material und landen im Erzbeutel.
+--   Beutel:   Erz kommt erst oben (Förderkorb/Oberfläche) ins Lager. Wer umgehauen wird, verliert einen Teil –
+--             außer er lässt sich retten (Entwicklerprodukt) oder ist VIP (1× pro Tag gratis).
 --   Tiefe:    Unter jeder Gesteinsschicht liegt eine Höhle mit Monstern. Der Förderkorb bringt dich hoch und runter.
---   Schmiede: Aus Erz und Trophäen werden Waffen und Rüstungen (nur am Amboss im Dorf).
---   Tor:      Rissscherben + Mindestlevel öffnen die nächste Dimension.
--- Alles wird auf dem Server geprüft (Reichweite, Abklingzeit, Rezept, Level).
+--   Schmiede: Aus Erz und Trophäen werden Spitzhacken, Waffen und Rüstungen (nur am Amboss im Dorf).
+--   Tor:      Rissscherben + Mindestlevel (+ Boss) öffnen die nächste Dimension.
+-- Alles wird auf dem Server geprüft (Reichweite, Abklingzeit, Stufe, Rezept, Level).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Models = require(ReplicatedStorage.Shared.Models)
+local Shop = require(ReplicatedStorage.Shared.Shop)
 
 local MineService = {}
 
 local ctx: any
 local rng = Random.new()
 local M = Config.Mine
+local VOX = M.voxel
+local AIR = Enum.Material.Air
 local TRAVEL_SECONDS = 3.6
 local FORGE_RANGE = 32
+local REVIVE_WINDOW = 15
 
-local blockHp: { [BasePart]: number } = {}
-local broken: { [BasePart]: number } = {}
+local terrain = workspace.Terrain
+-- abgetragene Voxel: Schlüssel "x,y,z" -> ursprüngliches Material und Zeit des letzten Schlags
+local dug: { [string]: { idx: Vector3, mat: Enum.Material, t: number } } = {}
 local lastDig: { [Player]: number } = {}
 local lastAttack: { [Player]: number } = {}
+local lastHint: { [Player]: { [string]: number } } = {}
+-- Verlust beim Umhauen, bis zur Rettung oder bis das Fenster abläuft
+local pendingLoss: { [Player]: { ores: { [string]: number }, pos: CFrame, until_: number } } = {}
 
 local function rootOf(player: Player): (BasePart?, Humanoid?)
 	local character = player.Character
@@ -33,25 +44,16 @@ local function rootOf(player: Player): (BasePart?, Humanoid?)
 	return nil, nil
 end
 
-----------------------------------------------------------------------
--- Blöcke
-----------------------------------------------------------------------
-local function setVisible(block: BasePart, visible: boolean)
-	block.Transparency = if visible then 0 else 1
-	block.CanCollide = visible
-	block.CanQuery = visible
-	for _, d in block:GetChildren() do
-		if d:IsA("BasePart") then
-			d.Transparency = if visible then 0 else 1
-		elseif d:IsA("Light") then
-			d.Enabled = visible
-		end
+-- Hinweise nicht im Sekundentakt wiederholen
+local function hint(player: Player, key: string, seconds: number, text: string, color: Color3?): boolean
+	lastHint[player] = lastHint[player] or {}
+	local now = os.clock()
+	if (lastHint[player][key] or 0) > now then
+		return false
 	end
-end
-
-local function hardness(block: BasePart): number
-	local layer = M.layers[block:GetAttribute("Layer") or 1]
-	return (if layer then layer.hardness else 2) + (if block:GetAttribute("Ore") then 1 else 0)
+	lastHint[player][key] = now + seconds
+	ctx.Notify(player, text, color or Color3.fromRGB(230, 200, 150))
+	return true
 end
 
 function MineService.OreMult(player: Player): number
@@ -62,59 +64,275 @@ function MineService.OreMult(player: Player): number
 	return m
 end
 
-function MineService.Dig(player: Player, block: any)
+----------------------------------------------------------------------
+-- Erzbeutel
+----------------------------------------------------------------------
+function MineService.BagCount(data: any): number
+	local n = 0
+	for _, v in data.bag do
+		n += v
+	end
+	return n
+end
+
+function MineService.BagCapacity(player: Player): number
+	local data = ctx.Data.Get(player)
+	local cap = Config.BagCapacity(if data then data.upgrades.bag or 0 else 0)
+	if ctx.Monetization.HasPass(player, "BigBag") then
+		cap *= 2
+	end
+	return cap
+end
+
+-- Beutel ins Lager leeren (oben angekommen)
+function MineService.Bank(player: Player)
+	local data = ctx.Data.Get(player)
+	if not data or MineService.BagCount(data) == 0 then
+		return
+	end
+	local parts = {}
+	for _, id in Config.OreOrder do
+		local n = data.bag[id] or 0
+		if n > 0 then
+			data.ores[id] = (data.ores[id] or 0) + n
+			table.insert(parts, "+" .. n .. " " .. Config.Ores[id].name)
+		end
+	end
+	data.bag = {}
+	ctx.Remotes.Reward:FireClient(player, { kind = "bank", text = table.concat(parts, " · ") })
+	ctx.Sound(player, "bank")
+	ctx.Progress.Track(player, "bank", "any", 1)
+	ctx.Progress.CheckState(player)
+	ctx.MarkDirty(player)
+end
+
+-- Umgehauen in der Mine: ein Teil des Beutels fällt heraus – Rettung möglich
+function MineService.OnKnockout(player: Player, at: CFrame)
+	local data = ctx.Data.Get(player)
+	if not data or MineService.BagCount(data) == 0 then
+		return
+	end
+	local today = math.floor(os.time() / 86400)
+	if ctx.Monetization.HasPass(player, "VIP") and data.freeReviveDay ~= today then
+		data.freeReviveDay = today
+		ctx.Notify(player, "VIP-Rettung: Dein Erzbeutel bleibt heute einmal voll.", Color3.fromRGB(255, 215, 80))
+		return
+	end
+	local lost: { [string]: number } = {}
+	local any = false
+	for id, n in data.bag do
+		local l = math.floor(n * M.knockoutLoss + 0.5)
+		if l > 0 then
+			lost[id] = l
+			data.bag[id] = n - l
+			any = true
+		end
+	end
+	if not any then
+		return
+	end
+	pendingLoss[player] = { ores = lost, pos = at, until_ = os.clock() + REVIVE_WINDOW }
+	local product = Shop.ProductByKey.Revive
+	if product and product.id ~= 0 then
+		ctx.Remotes.Offer:FireClient(player, "Revive", lost)
+	end
+	ctx.MarkDirty(player)
+end
+
+-- Rettung (Entwicklerprodukt): Beutel zurück und an Ort und Stelle aufstehen
+function MineService.Revive(player: Player)
+	local data = ctx.Data.Get(player)
+	local loss = pendingLoss[player]
+	pendingLoss[player] = nil
+	if not data then
+		return
+	end
+	if loss then
+		for id, n in loss.ores do
+			data.bag[id] = (data.bag[id] or 0) + n
+		end
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if character and humanoid then
+			humanoid.Health = humanoid.MaxHealth
+			if os.clock() < loss.until_ + 30 then
+				character:PivotTo(loss.pos + Vector3.new(0, 3, 0))
+			end
+		end
+		ctx.Notify(player, "Gerettet! Dein Erzbeutel ist wieder voll.", Color3.fromRGB(255, 170, 200))
+	else
+		-- nichts zu retten (z. B. Fenster längst vorbei): fairer Ersatz
+		MineService.GrantOreCrate(player)
+	end
+	ctx.MarkDirty(player)
+end
+
+-- Erzkiste: Erz aus der tiefsten erreichten Schicht direkt ins Lager
+function MineService.GrantOreCrate(player: Player)
+	local data = ctx.Data.Get(player)
+	if not data then
+		return
+	end
+	local layer = M.layers[math.clamp(data.mineDepth + 1, 1, #M.layers)]
+	local parts = {}
+	for _, id in Config.OreOrder do
+		local v = layer.veins[id]
+		if v and id ~= "shard" then
+			local n = math.max(4, math.floor(v * 0.8))
+			data.ores[id] = (data.ores[id] or 0) + n
+			table.insert(parts, "+" .. n .. " " .. Config.Ores[id].name)
+		end
+	end
+	ctx.Remotes.Reward:FireClient(player, { kind = "bank", text = table.concat(parts, " · ") })
+	ctx.Progress.CheckState(player)
+	ctx.MarkDirty(player)
+end
+
+----------------------------------------------------------------------
+-- Graben im Terrain
+----------------------------------------------------------------------
+local function keyOf(idx: Vector3): string
+	return idx.X .. "," .. idx.Y .. "," .. idx.Z
+end
+
+local function inBounds(p: Vector3, margin: number): boolean
+	return p.X > M.min.X + margin and p.X < M.max.X - margin and p.Z > M.min.Z + margin and p.Z < M.max.Z - margin
+end
+
+function MineService.CurrentPick(data: any): Config.PickDef
+	local def = Config.PickById[data.equippedPick]
+	if not def or not data.picks[def.id] then
+		return Config.Picks[1]
+	end
+	return def
+end
+
+function MineService.Dig(player: Player, hitPos: any, normal: any)
 	local data = ctx.Data.Get(player)
 	local root = rootOf(player)
 	local now = os.clock()
-	if not data or not root or ctx.Flying[player] then
-		return
-	end
-	if typeof(block) ~= "Instance" or not block:IsA("BasePart") or block.Parent ~= ctx.World.mine.blocks or broken[block] then
+	if not data or not root or ctx.Flying[player] or typeof(hitPos) ~= "Vector3" then
 		return
 	end
 	if (lastDig[player] or 0) > now then
 		return
 	end
 	lastDig[player] = now + M.digCooldown
-	local reach = M.reach + (if ctx.Monetization.HasPass(player, "AutoCollect") then 8 else 0)
-	if (block.Position - root.Position).Magnitude > reach then
+	local n = if typeof(normal) == "Vector3" and normal.Magnitude > 0.1 then normal.Unit else Vector3.yAxis
+	local q = hitPos - n * 1.2
+	if not inBounds(q, 0.2) then
 		return
 	end
-	local ore = block:GetAttribute("Ore") :: string?
-	local hp = (blockHp[block] or hardness(block)) - Config.DigPower(data.upgrades.pick or 0)
-	ctx.FX(block.Position, { kind = "dig", at = block.Position, color = if ore then Config.Ores[ore].color else block.Color, size = M.block, broke = hp <= 0 }, nil, 120)
-	if hp > 0 then
-		blockHp[block] = hp
+	local reach = M.reach + 2 + (if ctx.Monetization.HasPass(player, "AutoCollect") then 6 else 0)
+	if (q - root.Position).Magnitude > reach then
 		return
 	end
-	blockHp[block] = nil
-	broken[block] = now
-	setVisible(block, false)
-	data.stats.dug = (data.stats.dug or 0) + 1
-	ctx.Progress.Track(player, "dig", "any", 1)
-	if ore and Config.Ores[ore] then
-		local amount = 1
-		if rng:NextNumber() < Config.DoubleOreChance(data.upgrades.orelamp or 0) then
-			amount = 2
+	local k = Config.CrustAt(q.Y)
+	if not k then
+		return
+	end
+	local pick = MineService.CurrentPick(data)
+	local layer = M.layers[k]
+	if pick.tier < layer.tier then
+		local need = Config.Picks[layer.tier + 1]
+		hint(player, "hard", 4, string.format("Zu hart! %s braucht die %s – schmiede sie am Amboss im Dorf.", layer.name, need.name), Color3.fromRGB(240, 170, 120))
+		ctx.FX(q, { kind = "dig", at = q, color = layer.color, blocked = true, owner = player.UserId }, nil, 80)
+		return
+	end
+	local idx = Vector3.new(math.floor(q.X / VOX), math.floor(q.Y / VOX), math.floor(q.Z / VOX))
+	local region = Region3.new((idx - Vector3.one) * VOX, (idx + Vector3.new(2, 2, 2)) * VOX)
+	local mats, occs = terrain:ReadVoxels(region, VOX)
+	local size = mats.Size
+	local fast = ctx.Monetization.HasPass(player, "FastDig")
+	local sharpen = data.upgrades.pick or 0
+	local gained: { [string]: number } = {}
+	local cleared = 0
+	local changed = false
+	local hitColor = layer.color
+	for x = 1, size.X do
+		for y = 1, size.Y do
+			for z = 1, size.Z do
+				local occ = occs[x][y][z]
+				local mat = mats[x][y][z]
+				if occ <= 0 or mat == AIR then
+					continue
+				end
+				local vIdx = idx + Vector3.new(x - 2, y - 2, z - 2)
+				local center = vIdx * VOX + Vector3.new(VOX / 2, VOX / 2, VOX / 2)
+				local vk = Config.CrustAt(center.Y)
+				if not vk or not inBounds(center, 0) or pick.tier < M.layers[vk].tier then
+					continue
+				end
+				local w = if vIdx == idx then 1 else M.spill * math.max(0, 1 - ((center - q).Magnitude - 2) / 4)
+				if w < 0.02 then
+					continue
+				end
+				local ore = Config.OreOfMaterial[mat]
+				if vIdx == idx and ore then
+					hitColor = Config.Ores[ore].color
+				end
+				local key = keyOf(vIdx)
+				local entry = dug[key]
+				if entry then
+					entry.t = now
+				else
+					dug[key] = { idx = vIdx, mat = mat, t = now }
+				end
+				local left = occ - Config.DigAmount(pick.id, sharpen, vk, ore ~= nil, fast) * w
+				if left <= 0.08 then
+					left = 0
+					mats[x][y][z] = AIR
+					cleared += 1
+					if ore then
+						gained[ore] = (gained[ore] or 0) + 1
+					end
+				end
+				occs[x][y][z] = left
+				changed = true
+			end
 		end
-		amount = math.max(1, math.floor(amount * MineService.OreMult(player)))
-		data.ores[ore] = (data.ores[ore] or 0) + amount
+	end
+	if not changed then
+		return
+	end
+	terrain:WriteVoxels(region, VOX, mats, occs)
+	ctx.FX(q, { kind = "dig", at = hitPos, color = hitColor, broke = cleared > 0, owner = player.UserId }, nil, 120)
+	if cleared > 0 then
+		data.stats.dug = (data.stats.dug or 0) + cleared
+		ctx.Progress.Track(player, "dig", "any", cleared)
+	end
+	local mult = MineService.OreMult(player)
+	local cap = MineService.BagCapacity(player)
+	for ore, count in gained do
+		local amount = count
+		for _ = 1, count do
+			if rng:NextNumber() < Config.DoubleOreChance(data.upgrades.orelamp or 0) then
+				amount += 1
+			end
+		end
+		amount = math.max(1, math.floor(amount * mult))
+		local room = cap - MineService.BagCount(data)
+		if room <= 0 then
+			if hint(player, "bagfull", 8, "Dein Erzbeutel ist voll! Fahr mit dem Förderkorb hoch, dann kommt alles ins Lager.", Color3.fromRGB(255, 200, 90)) then
+				ctx.Remotes.Offer:FireClient(player, "BigBag")
+			end
+			break
+		end
+		amount = math.min(amount, room)
+		data.bag[ore] = (data.bag[ore] or 0) + amount
 		local def = Config.Ores[ore]
-		ctx.Popup(player, block.Position + Vector3.new(0, 4, 0), "+" .. amount .. " " .. def.name, def.color, ore == "shard" or amount > 1)
+		ctx.Popup(player, hitPos + n * 2, "+" .. amount .. " " .. def.name, def.color, ore == "shard" or amount > 1)
 		ctx.Sound(player, if ore == "shard" then "golden" else "ore")
 		ctx.Progress.Track(player, "ore", ore, amount)
-		ctx.Progress.AddXp(player, Config.Xp.ore * (block:GetAttribute("Layer") or 1))
-		if ore == "shard" then
-			ctx.Progress.CheckState(player)
-		end
+		ctx.Progress.AddXp(player, Config.Xp.ore * k)
 	end
 	ctx.MarkDirty(player)
 end
 
--- abgebaute Blöcke wachsen nach, wenn niemand in der Nähe ist
+-- Abgetragenes Gestein wächst nach, wenn niemand in der Nähe ist (Erzadern auch)
 local function regenLoop()
 	while true do
-		task.wait(4)
+		task.wait(5)
 		local now = os.clock()
 		local roots = {}
 		for _, p in Players:GetPlayers() do
@@ -124,19 +342,30 @@ local function regenLoop()
 				table.insert(roots, r.Position)
 			end
 		end
-		for block, t in broken do
-			if now - t >= M.regenSeconds then
-				local near = false
-				for _, pos in roots do
-					if (pos - block.Position).Magnitude < 16 then
-						near = true
-						break
-					end
+		local budget = 300
+		for key, entry in dug do
+			if now - entry.t < M.regenSeconds then
+				continue
+			end
+			local center = entry.idx * VOX + Vector3.new(VOX / 2, VOX / 2, VOX / 2)
+			local near = false
+			for _, pos in roots do
+				if (pos - center).Magnitude < 20 then
+					near = true
+					break
 				end
-				if not near then
-					broken[block] = nil
-					setVisible(block, true)
-				end
+			end
+			if near then
+				continue
+			end
+			dug[key] = nil
+			local region = Region3.new(entry.idx * VOX, entry.idx * VOX + Vector3.new(VOX, VOX, VOX))
+			pcall(function()
+				terrain:WriteVoxels(region, VOX, { { { entry.mat } } }, { { { 1 } } })
+			end)
+			budget -= 1
+			if budget <= 0 then
+				break
 			end
 		end
 	end
@@ -150,6 +379,7 @@ local function goUp(player: Player)
 	if character and not ctx.Flying[player] then
 		ctx.Enemies.LeftDimension(player)
 		character:PivotTo(ctx.World.mine.surfaceLift)
+		MineService.Bank(player)
 		ctx.MarkDirty(player)
 	end
 end
@@ -178,6 +408,9 @@ local function depthLoop()
 			local root = rootOf(player)
 			if not data or not root then
 				continue
+			end
+			if root.Position.Y > -1 and MineService.BagCount(data) > 0 then
+				MineService.Bank(player)
 			end
 			local level = Config.MineLevelAt(root.Position)
 			if player:GetAttribute("MineLevel") ~= level then
@@ -246,6 +479,9 @@ function MineService.GateMissing(data: any): string?
 	if data.level < def.minLevel then
 		table.insert(parts, string.format("Level %d (du bist %d)", def.minLevel, data.level))
 	end
+	if def.needBoss and (data.defeated[def.needBoss] or 0) < 1 then
+		table.insert(parts, "den Sieg über " .. Config.Enemies[def.needBoss].name .. " (Mine, Herz der Tiefe)")
+	end
 	return if #parts > 0 then table.concat(parts, " und ") else nil
 end
 
@@ -313,7 +549,7 @@ function MineService.GiveTools(player: Player)
 	end
 	local weapon = Models.Weapon(data.equippedWeapon)
 	weapon.Parent = backpack
-	local pick = Models.Pickaxe()
+	local pick = Models.Pickaxe(MineService.CurrentPick(data).id)
 	pick.Parent = backpack
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if humanoid and held then
@@ -405,6 +641,15 @@ function MineService.Equip(player: Player, kind: any, id: any): (boolean, string
 		MineService.GiveTools(player)
 		ctx.MarkDirty(player)
 		return true, def.name .. " ausgerüstet."
+	elseif kind == "pick" then
+		local def = Config.PickById[id]
+		if not def or not data.picks[id] then
+			return false, "Diese Spitzhacke besitzt du nicht."
+		end
+		data.equippedPick = id
+		MineService.GiveTools(player)
+		ctx.MarkDirty(player)
+		return true, def.name .. " in der Hand."
 	elseif kind == "armor" then
 		if id == "" then
 			data.equippedArmor = ""
@@ -429,11 +674,11 @@ function MineService.Craft(player: Player, kind: any, id: any): (boolean, string
 	if not data or type(id) ~= "string" then
 		return false, "Ungültig"
 	end
-	local def: any = if kind == "weapon" then Config.WeaponById[id] elseif kind == "armor" then Config.ArmorById[id] else nil
+	local def: any = if kind == "weapon" then Config.WeaponById[id] elseif kind == "armor" then Config.ArmorById[id] elseif kind == "pick" then Config.PickById[id] else nil
 	if not def then
 		return false, "Ungültig"
 	end
-	local owned = if kind == "weapon" then data.weapons[id] else data.armors[id]
+	local owned = if kind == "weapon" then data.weapons[id] elseif kind == "pick" then data.picks[id] else data.armors[id]
 	if owned then
 		return MineService.Equip(player, kind, id)
 	end
@@ -451,6 +696,10 @@ function MineService.Craft(player: Player, kind: any, id: any): (boolean, string
 		data.weapons[id] = true
 		data.equippedWeapon = id
 		MineService.GiveTools(player)
+	elseif kind == "pick" then
+		data.picks[id] = true
+		data.equippedPick = id
+		MineService.GiveTools(player)
 	else
 		data.armors[id] = true
 		data.equippedArmor = id
@@ -460,9 +709,9 @@ function MineService.Craft(player: Player, kind: any, id: any): (boolean, string
 	ctx.Progress.AddXp(player, Config.Xp.craft)
 	ctx.Progress.Track(player, "craft", id, 1)
 	ctx.Progress.CheckState(player)
-	ctx.Remotes.Banner:FireClient(player, string.upper(def.name), def.color)
+	ctx.Remotes.Banner:FireClient(player, string.upper(def.name), if kind == "pick" then def.head else def.color)
 	ctx.Sound(player, "forge")
-	ctx.FX(ctx.World.mine.forgePos, { kind = "forge", at = ctx.World.mine.forgePos + Vector3.new(3, 5, 0), color = def.color }, nil, 120)
+	ctx.FX(ctx.World.mine.forgePos, { kind = "forge", at = ctx.World.mine.forgePos + Vector3.new(3, 5, 0), color = if kind == "pick" then def.head else def.color }, nil, 120)
 	ctx.UpdateLeaderstats(player)
 	ctx.MarkDirty(player)
 	return true, def.name .. " geschmiedet!"
@@ -485,6 +734,8 @@ end
 function MineService.CleanupPlayer(player: Player)
 	lastDig[player] = nil
 	lastAttack[player] = nil
+	lastHint[player] = nil
+	pendingLoss[player] = nil
 end
 
 function MineService.Init(c: any)

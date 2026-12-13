@@ -41,7 +41,7 @@ local EVENTS = {
 	-- Client -> Server
 	"Teleport", "Aim", "Focus", "Photo", "Emergency", "Launch", "CollectVault", "TutorialSkip", "Dig", "Attack",
 }
-local FUNCTIONS = { "BuyUpgrade", "BuyCamera", "EquipCamera", "EquipSkin", "HatchEgg", "Craft", "Equip" }
+local FUNCTIONS = { "BuyUpgrade", "BuyCamera", "EquipCamera", "HatchEgg", "Craft", "Equip" }
 
 local Remotes: { [string]: any } = {}
 for _, name in EVENTS do
@@ -303,6 +303,11 @@ local function buildState(player: Player): any
 		armors = data.armors,
 		equippedArmor = data.equippedArmor,
 		mineDepth = data.mineDepth,
+		bag = data.bag,
+		bagCap = MineService.BagCapacity(player),
+		picks = data.picks,
+		equippedPick = MineService.CurrentPick(data).id,
+		defeated = data.defeated,
 		mineLevel = player:GetAttribute("MineLevel") or 0,
 		gateMissing = MineService.GateMissing(data),
 		vault = data.vault,
@@ -491,13 +496,6 @@ Remotes.EquipCamera.OnServerInvoke = function(player: Player, id: any): (boolean
 	return EnemyService.EquipCamera(player, id)
 end
 
-Remotes.EquipSkin.OnServerInvoke = function(player: Player, kind: any, id: any): (boolean, string)
-	if not allow(player, "skin", 0.3) then
-		return false, "Moment..."
-	end
-	return MonetizationService.EquipSkin(player, kind, id)
-end
-
 Remotes.HatchEgg.OnServerInvoke = function(player: Player, id: any): (boolean, string?)
 	return EggService.Hatch(player, id)
 end
@@ -553,8 +551,10 @@ Remotes.TutorialSkip.OnServerEvent:Connect(function(player: Player)
 	ProgressService.Tutorial.Skip(player)
 end)
 
-Remotes.Dig.OnServerEvent:Connect(function(player: Player, block: any)
-	MineService.Dig(player, block)
+Remotes.Dig.OnServerEvent:Connect(function(player: Player, hitPos: any, normal: any)
+	if typeof(hitPos) == "Vector3" and hitPos.X == hitPos.X and hitPos.Magnitude < 5000 then
+		MineService.Dig(player, hitPos, normal)
+	end
 end)
 
 Remotes.Attack.OnServerEvent:Connect(function(player: Player, dir: any)

@@ -273,7 +273,17 @@ end
 local function spawnEnemy(planet: any, id: string, isBoss: boolean, at: Vector3?, isAmbush: boolean?, isEvent: boolean?): Enemy
 	local def = Config.Enemies[id]
 	local elite = not isBoss and not def.boss and rng:NextNumber() < Config.Combat.eliteChance
-	local model = Models.Build(id, if elite then def.scale * 1.15 else nil)
+	local scale = if elite then def.scale * 1.15 else def.scale
+	local model = Models.Build(id, scale)
+	-- in den Höhlen: niemand ist so groß wie der Raum (Bosse höchstens halb so hoch wie die Höhle)
+	if planet.mine and planet.ceiling then
+		local cap = (planet.ceiling - planet.center.Y) * (if isBoss or def.boss then Config.Mine.bossHeight else Config.Mine.enemyHeight)
+		local h = model:GetAttribute("Height") or 6
+		if h > cap then
+			model:Destroy()
+			model = Models.Build(id, scale * cap / h)
+		end
+	end
 	local pos = keepOutOfLight(planet, clampToArea(planet, at or randomPoint(planet, 50)))
 	local yaw = CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0)
 	model:PivotTo(CFrame.new(pos) * yaw)
@@ -403,6 +413,9 @@ local function catchPlayer(player: Player, enemy: Enemy)
 	ctx.Remotes.FX:FireClient(player, { kind = "jumpscare", id = enemy.id, lost = lost })
 	ctx.Sound(player, "scream")
 	local root = rootOf(player)
+	if root and planet.mine then
+		ctx.Mine.OnKnockout(player, root.CFrame)
+	end
 	if root then
 		root.Anchored = true
 	end
@@ -529,6 +542,7 @@ local function killEnemy(enemy: Enemy, player: Player)
 		ctx.Progress.Track(player, "elite", enemy.id, 1)
 	end
 	if enemy.isBoss then
+		data.defeated[enemy.id] = (data.defeated[enemy.id] or 0) + 1
 		data.stats.bossKills = (data.stats.bossKills or 0) + 1
 		ctx.Progress.Track(player, "boss", enemy.id, 1)
 		for _, p in playersOn(enemy.planet) do
@@ -697,7 +711,7 @@ function EnemyService.CarryState(player: Player): any
 	end
 	return {
 		list = list,
-		max = if data then Config.Carry(data.upgrades.film or 0) else 2,
+		max = if data then Config.Carry(data.upgrades.film or 0) + (if ctx.Monetization.HasPass(player, "ExtraFilm") then 1 else 0) else 2,
 		emergency = math.max(0, (emergencyReady[player] or 0) - os.clock()),
 	}
 end
@@ -781,7 +795,7 @@ function EnemyService.Photo(player: Player, dir: Vector3, uid: number?)
 	end
 	local list = carried[player] or {}
 	carried[player] = list
-	local max = Config.Carry(data.upgrades.film or 0)
+	local max = Config.Carry(data.upgrades.film or 0) + (if ctx.Monetization.HasPass(player, "ExtraFilm") then 1 else 0)
 	if #list >= max then
 		ctx.Notify(player, string.format("Dein Film ist voll (%d/%d). Bring die Fotos erst in den Lichtkreis.", #list, max), Color3.fromRGB(230, 170, 120))
 		return

@@ -14,7 +14,7 @@ export type Reward = {
 }
 
 export type Quest = {
-	kind: string, -- photo | boss | kill | elite | dig | ore | craft | chest | launch | vault | hatch | upgrade | reach | baselevel | collection | camera | page
+	kind: string, -- photo | boss | kill | elite | dig | ore | craft | depth | chest | launch | vault | hatch | upgrade | reach | baselevel | collection | camera | page
 	target: string, -- Monster-ID, Seltenheit, Kamera-ID oder "any"
 	amount: number,
 	progress: number,
@@ -35,27 +35,27 @@ end
 Quests.Story = {
 	[0] = {
 		title = "Prolog · Heiligabend in Frosthain",
-		text = "Der Schnee fällt nicht mehr. Opa ist verschwunden – nur seine Blitzkamera und eine Spitzhacke lagen in der Scheune. Auf dem Zettel: „Unter dem Schneefeld liegt meine Mine. Grab tief, schmiede gut. Und was der Blitz festhält, kann nicht mehr fliehen.“",
+		text = "Seit Opa verschwunden ist, fällt kein Schnee mehr – und nachts kichert etwas unter dem Schneefeld. In der Scheune liegen nur seine Blitzkamera, eine rostige Spitzhacke und ein Zettel: „Ich habe zu tief gegraben. Unter dem Feld liegt meine Mine, und ganz unten schläft etwas, das die Welt von unten aufbeißt. Grab dich hinunter, schmiede dir Werkzeug, halte mit dem Blitz fest, was du siehst. Ich warte am Ende aller Risse.“",
 	},
 	{
-		title = "Kapitel I · Der erste Riss",
-		text = "Hinter dem Tor flüstert der Frostmond. Etwas Kleines kichert zwischen den Bäumen. Fotografiere es – und dann lauf.",
+		title = "Kapitel I · Der Frostmond",
+		text = "Drei lila Scherben aus dem Eiskeller – und das steinerne Tor hat sich geöffnet. Hinter dem Riss: Opas Fußspuren im Eis und der Frostgeist, der sie bewacht. Unten in der Mine wartet der Schiefer. Mit Kupfer schaffst du ihn.",
 	},
 	{
 		title = "Kapitel II · Die süße Falle",
-		text = "Opas Spuren führen in ein Land aus Lebkuchen. Alles riecht nach Weihnachten. Genau das ist die Falle.",
+		text = "Lebkuchenland riecht nach Weihnachten. Genau das ist die Falle. Die Zuckerhexe flüstert vom Glockenläuten tief unter dem Schiefer. Schmiede Eisen – die Glockengruft wartet.",
 	},
 	{
 		title = "Kapitel III · Wo die Glocken brennen",
-		text = "Glocken läuten aus dem Feuer. Der Krampus-König trägt Opas Laterne. Er weiß, dass du kommst.",
+		text = "Der Krampus-König trägt Opas Laterne und lacht: „Der Wurm frisst eure Welt von unten. Jeder Riss ist ein Biss.“ Unter dem Glutbasalt liegt das Herz der Tiefe. Nur Gold bricht den Frostkern.",
 	},
 	{
 		title = "Kapitel IV · Das Ende aller Weihnacht",
-		text = "Am Schwarzen Nordpol frisst der Schlund das Licht. Dort wartet der Dunkle Weihnachtsmann – und Opa.",
+		text = "Der Tiefenwurm ist besiegt, sein Herz glüht in deiner Hand – und es zieht dich zum letzten Riss. Am Schwarzen Nordpol frisst der Schlund das Licht. Dort wartet der Dunkle Weihnachtsmann. Und Opa.",
 	},
 	{
 		title = "Epilog · Der Schnee fällt wieder",
-		text = "Der letzte Blitz zerreißt die Dunkelheit. Opa ist frei. Doch manchmal, in klaren Nächten, öffnet sich der Schlund erneut …",
+		text = "Der letzte Blitz zerreißt die Dunkelheit. Opa ist frei, und über Frosthain fällt endlich wieder Schnee. Doch manchmal, in klaren Nächten, rumort es tief unten in der Mine …",
 	},
 }
 
@@ -72,14 +72,16 @@ Quests.Pages = {
 -- Tutorial (die ersten Minuten)
 ----------------------------------------------------------------------
 Quests.Tutorial = {
-	{ id = "dig", text = "Grabe 6 Blöcke im Schneefeld", hint = "Geh ins Schneefeld und tippe GRABEN (oder direkt auf einen Block). Unter dem Schnee liegt Opas Mine." },
-	{ id = "ore", text = "Finde 5 Erze", hint = "Blöcke mit farbigen Brocken sind Erz: Kupfer, Eisen, Gold, Frostkristall – und lila Rissscherben." },
-	{ id = "forge", text = "Schmiede den Kupfer-Speer", hint = "Geh zur Schmiede am Weg zum Schneefeld. 12 Kupfer reichen für den Kupfer-Speer." },
-	{ id = "kill", text = "Besiege ein Monster im Eiskeller", hint = "Grab dich durch die Frostkruste nach unten. Tippe ANGRIFF, wenn ein Monster nah ist. Der Förderkorb bringt dich wieder hoch." },
-	{ id = "shard", text = "Sammle 3 Rissscherben", hint = "Rissscherben leuchten lila im Gestein und fallen manchmal von besiegten Monstern. Mit ihnen öffnest du das Tor." },
+	{ id = "dig", text = "Grabe dich in die Frostkruste", hint = "Geh aufs Schneefeld und halte GRABEN gedrückt (oder tippe mit der Spitzhacke auf den Boden). Schlag für Schlag trägst du den Schnee ab." },
+	{ id = "ore", text = "Sammle 6 Erz in deinem Beutel", hint = "Farbige Adern im Gestein sind Erz: orange Kupfer, silbern Eisen – und lila leuchtende Rissscherben." },
+	{ id = "bank", text = "Bring dein Erz nach oben", hint = "Erz landet erst im Lager, wenn du oben bist. Klettere hinaus oder nimm den Förderkorb (NACH OBEN)." },
+	{ id = "forge", text = "Schmiede den Kupfer-Speer", hint = "Geh zur Schmiede neben dem Schneefeld. 12 Kupfer reichen für den Kupfer-Speer." },
+	{ id = "kill", text = "Besiege ein Monster im Eiskeller", hint = "Grab dich durch die Frostkruste, bis du in den Eiskeller fällst. Halte ANGRIFF, wenn ein Monster nah ist." },
+	{ id = "pick", text = "Schmiede die Kupfer-Spitzhacke", hint = "15 Kupfer und 2 Kohlenaugen (vom Spuk-Schneemann). Nur damit kommst du durch den Schiefer tiefer." },
+	{ id = "shard", text = "Sammle 3 Rissscherben", hint = "Rissscherben glühen lila im Gestein und fallen von Monstern. Drei öffnen das steinerne Tor zum Frostmond." },
 	{ id = "home", text = "Kehre zu deiner Scheune zurück", hint = "Tippe unten auf SCHEUNE." },
 	{ id = "vault", text = "Leere deine Kasse", hint = "Geh zur Kasse am Gartentor oder tippe auf KASSE LEEREN." },
-	{ id = "upgrade", text = "Kaufe dein erstes Upgrade", hint = "Öffne die Spukscheune und kaufe z. B. die Spitzhacke oder Laufschuhe." },
+	{ id = "upgrade", text = "Kaufe dein erstes Upgrade", hint = "Öffne die Spukscheune und kaufe z. B. den Erzbeutel oder den Schleifstein." },
 }
 Quests.TutorialReward = { coins = 400, eggs = { frost = 1 }, boost = { kind = "coins", minutes = 10 }, xp = 60 } :: Reward
 
@@ -95,30 +97,43 @@ end
 Quests.RegularCount = regularCount
 
 Quests.Missions = {
-	q("page", "hub", 1, "Finde Opas erste Tagebuchseite in Frosthain", { coins = 100, xp = 20 }, 0),
-	q("dig", "any", 30, "Grabe 30 Blöcke in Opas Mine", { coins = 150, xp = 30 }, 0),
+	-- Prolog: Opas Mine
+	q("page", "hub", 1, "Finde Opas erste Tagebuchseite in der Kirchenruine", { coins = 100, xp = 20 }, 0),
+	q("dig", "any", 40, "Grabe 40 Brocken aus der Frostkruste", { coins = 150, xp = 30 }, 0),
 	q("craft", "copper_spear", 1, "Schmiede den Kupfer-Speer", { coins = 200, xp = 30 }, 0),
-	q("kill", "any", 5, "Besiege 5 Monster in der Mine", { coins = 300, xp = 40 }, 0),
+	q("kill", "any", 5, "Besiege 5 Monster im Eiskeller", { coins = 300, xp = 40 }, 0),
+	q("craft", "copper_pick", 1, "Schmiede die Kupfer-Spitzhacke", { coins = 350, xp = 40 }, 0),
 	q("craft", "fur_coat", 1, "Schmiede den Pelzmantel", { coins = 400, xp = 40 }, 0),
-	q("reach", "1", 1, "Öffne mit Rissscherben den Riss zum Frostmond", { coins = 500, xp = 40 }, 1),
-	q("photo", "evil_elf", 3, "Fange 3 Böse Elfen mit der Kamera ein", { coins = 600, xp = 40 }, 1),
+	q("reach", "1", 1, "Öffne mit Rissscherben den Riss zum Frostmond", { coins = 500, xp = 50 }, 0),
+	-- Kapitel I: Frostmond & Spinnweben-Stollen
+	q("photo", "evil_elf", 2, "Fange 2 Böse Elfen mit der Kamera ein", { coins = 600, xp = 40 }, 1),
 	q("page", "p1", 1, "Finde die Tagebuchseite auf dem Frostmond", { coins = 700, xp = 40 }, 1),
+	q("depth", "2", 1, "Grab dich bis in den Spinnweben-Stollen", { coins = 900, xp = 60 }, 1),
 	q("boss", "frost_wraith", 1, "Bezwinge oder fotografiere den Frostgeist", { coins = 1500, eggs = { frost = 1 }, xp = 100 }, 1),
-	q("reach", "2", 1, "Öffne den Riss ins Lebkuchenland", { coins = 2500, xp = 80 }, 2),
+	q("craft", "iron_pick", 1, "Schmiede die Eisen-Spitzhacke", { coins = 2000, xp = 80 }, 1),
+	q("reach", "2", 1, "Öffne den Riss ins Lebkuchenland", { coins = 2500, xp = 80 }, 1),
+	-- Kapitel II: Lebkuchenland & Glockengruft
 	q("page", "p2", 1, "Finde die Tagebuchseite im Lebkuchenland", { coins = 3000, xp = 80 }, 2),
-	q("craft", "ice_armor", 1, "Schmiede die Eisrüstung", { coins = 5000, xp = 100 }, 2),
-	q("photo", "nutcracker_zombie", 2, "Fange 2 Nussknacker-Zombies mit der Kamera ein", { coins = 6000, xp = 100 }, 2),
+	q("craft", "ginger_plate", 1, "Schmiede den Lebkuchen-Panzer", { coins = 4000, xp = 100 }, 2),
+	q("photo", "nutcracker_zombie", 1, "Fange einen Nussknacker-Zombie mit der Kamera ein", { coins = 6000, xp = 100 }, 2),
 	q("camera", "polaroid", 1, "Kaufe die Sofortbild-Kamera", { coins = 3000, xp = 60 }, 2),
+	q("depth", "3", 1, "Grab dich bis in die Glockengruft", { coins = 8000, xp = 120 }, 2),
 	q("boss", "candy_witch", 1, "Bezwinge oder fotografiere die Zuckerhexe", { coins = 15000, eggs = { ginger = 1 }, xp = 180 }, 2),
 	q("baselevel", "any", 3, "Baue deine Scheune auf Stufe 3 aus", { coins = 12000, xp = 80 }, 2),
-	q("reach", "3", 1, "Öffne den Riss ins Krampusland", { coins = 30000, xp = 150 }, 3),
+	q("craft", "gold_pick", 1, "Schmiede die Gold-Spitzhacke", { coins = 20000, xp = 150 }, 2),
+	q("reach", "3", 1, "Öffne den Riss ins Krampusland", { coins = 30000, xp = 150 }, 2),
+	-- Kapitel III: Krampusland & Herz der Tiefe
 	q("page", "p3", 1, "Finde die Tagebuchseite im Krampusland", { coins = 40000, xp = 150 }, 3),
+	q("craft", "ice_armor", 1, "Schmiede die Eisrüstung", { coins = 50000, xp = 160 }, 3),
 	q("elite", "any", 5, "Besiege 5 Elite-Monster mit Aura", { coins = 60000, eggs = { krampus = 1 }, xp = 200 }, 3),
-	q("boss", "deep_worm", 1, "Besiege den Tiefenwurm im Herz der Tiefe", { coins = 120000, eggs = { premium = 1 }, xp = 300 }, 3),
-	q("boss", "krampus_king", 1, "Bezwinge oder fotografiere den Krampus-König", { coins = 200000, eggs = { krampus = 2 }, xp = 300 }, 3),
-	q("reach", "4", 1, "Öffne den Riss zum Schwarzen Nordpol", { coins = 300000, xp = 300 }, 4),
+	q("boss", "krampus_king", 1, "Bezwinge oder fotografiere den Krampus-König", { coins = 120000, eggs = { krampus = 2 }, xp = 300 }, 3),
+	q("depth", "4", 1, "Grab dich durch den Frostkern ins Herz der Tiefe", { coins = 150000, xp = 300 }, 3),
+	q("boss", "deep_worm", 1, "Besiege den Tiefenwurm", { coins = 250000, eggs = { premium = 1 }, xp = 400 }, 3),
+	q("reach", "4", 1, "Öffne mit dem Tiefenherz den Riss zum Schwarzen Nordpol", { coins = 300000, xp = 300 }, 3),
+	-- Kapitel IV: Das Ende aller Weihnacht
 	q("page", "p4", 1, "Finde Opas letzte Tagebuchseite", { coins = 400000, xp = 300 }, 4),
-	q("photo", "shadow_reindeer", 2, "Fange 2 Schatten-Rentiere mit der Kamera ein", { coins = 700000, xp = 300 }, 4),
+	q("photo", "shadow_reindeer", 1, "Fange ein Schatten-Rentier mit der Kamera ein", { coins = 700000, xp = 300 }, 4),
+	q("craft", "star_trident", 1, "Schmiede den Sternenmetall-Dreizack", { coins = 1000000, xp = 400 }, 4),
 	q("boss", "dark_santa", 1, "Bezwinge oder fotografiere den Dunklen Weihnachtsmann", { coins = 3000000, eggs = { premium = 1 }, xp = 700 }, 4),
 	q("collection", "any", regularCount, "Vervollständige das Fotoalbum: alle " .. regularCount .. " Monster eingefangen", { coins = 6000000, eggs = { premium = 2 }, xp = 1000 }, 5),
 } :: { Quest }
@@ -178,7 +193,7 @@ local DailyTemplates: { Template } = {
 	end,
 	function(maxPlanet, rng)
 		local n = rng:NextInteger(40, 70)
-		return q("dig", "any", n, string.format("Grabe %d Blöcke", n), { coins = Config.TierCoins(maxPlanet, 200), boost = { kind = "snow", minutes = 5 }, xp = 20 })
+		return q("dig", "any", n, string.format("Grabe %d Brocken in der Mine", n), { coins = Config.TierCoins(maxPlanet, 200), boost = { kind = "snow", minutes = 5 }, xp = 20 })
 	end,
 }
 

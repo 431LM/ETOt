@@ -22,8 +22,6 @@ export type PlayerData = {
 	level: number,
 	cameras: { [string]: boolean },
 	equippedCamera: string,
-	ballSkins: { [string]: boolean },
-	equippedBall: string,
 	pages: { [string]: boolean }, -- gefundene Tagebuchseiten
 	chapter: number, -- höchstes gesehenes Story-Kapitel (Karten nur einmal zeigen)
 	eggs: { [string]: number },
@@ -51,6 +49,11 @@ export type PlayerData = {
 	armors: { [string]: boolean },
 	equippedArmor: string,
 	mineDepth: number, -- tiefste erreichte Höhle
+	picks: { [string]: boolean },
+	equippedPick: string,
+	bag: { [string]: number }, -- Erz im Beutel (kommt erst am Förderkorb ins Lager)
+	defeated: { [string]: number }, -- besiegte Bosse
+	freeReviveDay: number, -- VIP: letzter Tag mit Gratis-Rettung
 }
 
 local store: DataStore? = nil
@@ -88,8 +91,6 @@ local function defaultData(): PlayerData
 		level = 1,
 		cameras = { box = true },
 		equippedCamera = "box",
-		ballSkins = { snow = true },
-		equippedBall = "snow",
 		pages = {},
 		chapter = -1,
 		eggs = {},
@@ -116,6 +117,11 @@ local function defaultData(): PlayerData
 		armors = {},
 		equippedArmor = "",
 		mineDepth = 0,
+		picks = { old_pick = true },
+		equippedPick = "old_pick",
+		bag = {},
+		defeated = {},
+		freeReviveDay = -1,
 	}
 end
 
@@ -147,9 +153,10 @@ function DataService.Load(player: Player): PlayerData
 				if type(result) == "table" then
 					local isOld = result.tutorial == nil
 					local beforeMine = result.ores == nil
+					local beforeTerrain = result.picks == nil
 					reconcile(result, defaultData())
 					data = result
-					if beforeMine and (result.maxPlanet or 0) < 1 and data.tutorial > 0 then
+					if (beforeMine or beforeTerrain) and (result.maxPlanet or 0) < 1 and data.tutorial > 0 then
 						data.tutorial = 1 -- neues Tutorial (Mine statt Schneeball)
 					end
 					-- Bestehende Spieler (vor dem Update) überspringen das Tutorial

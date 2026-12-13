@@ -963,17 +963,17 @@ local function renderShop(w: Window)
 			local weaponVp = Kit.viewport({ Size = UDim2.new(0.42, 0, 0.86, 0), Position = UDim2.fromScale(0, 0.02), ZIndex = 32, Parent = hero })
 			Preview.camera(weaponVp, g.camera)
 			local spearVp = Kit.viewport({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, px(10), 1, -px(10)), Size = Kit.size(90, 90), ZIndex = 33, Parent = hero })
-			Preview.weapon(spearVp, g.weapon)
+			Preview.pick(spearVp, g.pick)
 			local right = new("Frame", { Position = UDim2.fromScale(0.44, 0), Size = UDim2.new(0.56, -px(16), 1, 0), BackgroundTransparency = 1, ZIndex = 32, Parent = hero })
 			Kit.label({ Text = "Einmalig · nur einmal pro Spieler", Position = UDim2.fromOffset(0, px(16)), Size = UDim2.new(1, 0, 0, px(13)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAL.Gold, ZIndex = 33, Parent = right })
 			Kit.display({ Text = "Pionier-Paket", Position = UDim2.fromOffset(0, px(30)), Size = UDim2.new(1, 0, 0, px(38)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 34, ZIndex = 33, Parent = right })
 			local items = {
 				{ Cameras.ById[g.camera].name, "schneller scharf, längerer Blitz" },
+				{ Config.PickById[g.pick].name, "gräbt sofort durch den Schiefer" },
 				{ Config.WeaponById[g.weapon].name, "sofort kampfbereit" },
 				{ "Premium-Ei", "Chance auf Legendary, Mythic, Secret" },
 				{ fmt(g.coins) .. " Münzen", "für deine ersten Upgrades" },
 				{ "2× Münzen", g.boost.minutes .. " Minuten" },
-				{ "Titel „" .. g.title .. "“", "über deinem Kopf" },
 			}
 			for i, item in items do
 				local y = px(74 + (i - 1) * 22)
@@ -990,14 +990,15 @@ local function renderShop(w: Window)
 		end
 		heading(w, "Eier & Verstärker", 2, "Verstärker stapeln ihre Zeit. Die Chancen der Premium-Eier stehen im Bestiarium.")
 		local gridFrame = grid(w, 220, 214, 3)
-		for i, key in { "PremiumEgg", "PremiumEgg3", "BoostCoins", "BoostSnow", "BoostLuck" } do
+		for i, key in { "ShardPack", "OreCrate", "CoinSack", "PremiumEgg", "PremiumEgg3", "BoostSnow", "BoostCoins", "BoostLuck" } do
 			local p = Shop.ProductByKey[key]
 			local c = card(gridFrame, { LayoutOrder = i }, PAL.Gold)
 			if p.grant.eggs then
 				local vp = Kit.viewport({ Position = UDim2.fromOffset(0, px(6)), Size = UDim2.new(1, 0, 0, px(92)), ZIndex = 32, Parent = c })
 				Preview.egg(vp, "premium")
 			else
-				local glyph = ({ coins = "coin", snow = "snow", luck = "star" })[p.grant.boost.kind] or "star"
+				local glyph = if p.grant.boost then (({ coins = "coin", snow = "hammer", luck = "star" })[p.grant.boost.kind] or "star")
+					elseif p.grant.ores then "star" elseif p.grant.oreCrate then "hammer" else "coin"
 				Kit.glyph(glyph, PAL.GoldBright, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, px(22)), Size = Kit.size(56, 56), ZIndex = 32, Parent = c })
 			end
 			Kit.display({ Text = p.name, Position = UDim2.fromOffset(px(10), px(100)), Size = UDim2.new(1, -px(20), 0, px(26)), MaxText = 20, ZIndex = 32, Parent = c })
@@ -1012,7 +1013,7 @@ local function renderShop(w: Window)
 	elseif w.tab == "Pässe" then
 		heading(w, "Dauerhafte Vorteile", 1, "Einmal kaufen, für immer behalten.")
 		local gridFrame = grid(w, 220, 190, 2)
-		local glyphs = { DoubleCoins = "coin", DoubleSnow = "power", VIP = "star", ExtraStorage = "base", AutoCollect = "power", LuckyHatch = "egg" }
+		local glyphs = { FastDig = "hammer", BigBag = "base", DoubleCoins = "coin", DoubleSnow = "power", ExtraFilm = "bolt", VIP = "star", ExtraStorage = "base", AutoCollect = "power", LuckyHatch = "egg" }
 		for i, pass in Shop.GamePasses do
 			local c = card(gridFrame, { LayoutOrder = i }, PAL.Gold)
 			Kit.glyph(glyphs[pass.key] or "star", PAL.GoldBright, { Position = UDim2.fromOffset(px(14), px(14)), Size = Kit.size(36, 36), ZIndex = 32, Parent = c })
@@ -1511,30 +1512,59 @@ local function oreSummary(w: Window, order: number)
 			local def = Config.Ores[id]
 			table.insert(parts, string.format('<font color="%s">%s %s</font>', hexOf(def.color), fmt(state.ores[id] or 0), def.name))
 		end
-		text.Text = table.concat(parts, "   ") .. (if nearForge() then "" else '   <font color="#a0bede">· Schmieden nur am Amboss im Dorf</font>')
+		local bagN = 0
+		for _, v in (state.bag or {}) :: { [string]: number } do
+			bagN += v
+		end
+		text.Text = table.concat(parts, "   ") .. (if bagN > 0 then string.format('   <font color="#ffd27a">· %d im Beutel (erst oben im Lager)</font>', bagN) else "") .. (if nearForge() then "" else '   <font color="#a0bede">· Schmieden nur am Amboss im Dorf</font>')
 	end)
 end
 
 local function gearRow(w: Window, order: number, def: any, kind: string)
-	local r = card(w.content, { Size = UDim2.new(1, 0, 0, px(96)), LayoutOrder = order }, def.color)
+	local accent = if kind == "pick" then def.head else def.color
+	local r = card(w.content, { Size = UDim2.new(1, 0, 0, px(96)), LayoutOrder = order }, accent)
 	local vp = Kit.viewport({ Position = UDim2.fromOffset(px(4), px(4)), Size = Kit.size(88, 88), ZIndex = 32, Parent = r })
 	if kind == "weapon" then
 		Preview.weapon(vp, def.id)
+	elseif kind == "pick" then
+		Preview.pick(vp, def.id)
 	else
 		Kit.glyph("base", def.color, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = Kit.size(46, 46), ZIndex = 33, Parent = vp })
 	end
 	Kit.display({ Text = def.name, Position = UDim2.fromOffset(px(100), px(6)), Size = UDim2.new(1, -px(320), 0, px(24)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 20, ZIndex = 32, Parent = r })
+	local function deepest(tier: number): string
+		local name = Config.Mine.layers[1].name
+		for _, layer in Config.Mine.layers do
+			if layer.tier <= tier then
+				name = layer.name
+			end
+		end
+		return name
+	end
 	local stats = if kind == "weapon"
 		then string.format("Schaden %d · Reichweite %d · %s", def.damage, def.range, if def.kind == "ranged" then (if def.splash then "Fernkampf, Fläche" else "Fernkampf") else (if def.arc < 0.25 then "Nahkampf, breit" else "Nahkampf"))
+		elseif kind == "pick" then string.format("Stufe %d · Grabkraft %d · bis %s", def.tier, math.floor(def.power * 100 + 0.5), deepest(def.tier))
 		else string.format("Schutz %d %% · +%d Leben", math.floor(def.defense * 100 + 0.5), def.hp)
 	Kit.text({ Text = def.desc .. '  <font color="#ffd27a">' .. stats .. "</font>", RichText = true, Position = UDim2.fromOffset(px(100), px(32)), Size = UDim2.new(1, -px(320), 0, px(18)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAL.Frost, MaxText = 12, ZIndex = 32, Parent = r })
 	local recipe = Kit.text({ RichText = true, Position = UDim2.fromOffset(px(100), px(56)), Size = UDim2.new(1, -px(320), 0, px(32)), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, MaxText = 12, ZIndex = 32, Parent = r })
-	local b = Kit.button({ AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -px(12), 0.5, 0), Size = Kit.size(200, 40), ZIndex = 33, Parent = r }, def.color, function()
+	local function ownedOf(): boolean
+		if not state then
+			return false
+		end
+		return (if kind == "weapon" then state.weapons[def.id] elseif kind == "pick" then (state.picks or {})[def.id] else state.armors[def.id]) == true
+	end
+	local function equippedOf(): boolean
+		if not state then
+			return false
+		end
+		return if kind == "weapon" then state.equippedWeapon == def.id elseif kind == "pick" then state.equippedPick == def.id else state.equippedArmor == def.id
+	end
+	local b = Kit.button({ AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -px(12), 0.5, 0), Size = Kit.size(200, 40), ZIndex = 33, Parent = r }, accent, function()
 		if not state then
 			return
 		end
-		local owned = if kind == "weapon" then state.weapons[def.id] else state.armors[def.id]
-		local equipped = if kind == "weapon" then state.equippedWeapon == def.id else state.equippedArmor == def.id
+		local owned = ownedOf()
+		local equipped = equippedOf()
 		if equipped then
 			if kind == "armor" then
 				local ok, msg = R.Equip:InvokeServer("armor", "")
@@ -1559,15 +1589,15 @@ local function gearRow(w: Window, order: number, def: any, kind: string)
 		if not state then
 			return
 		end
-		local owned = if kind == "weapon" then state.weapons[def.id] else state.armors[def.id]
-		local equipped = if kind == "weapon" then state.equippedWeapon == def.id else state.equippedArmor == def.id
+		local owned = ownedOf()
+		local equipped = equippedOf()
 		recipe.Text = if owned then '<font color="#8ff0b0">Im Besitz</font>' else "Rezept: " .. recipeText(def.recipe) .. (if def.level > 1 then string.format('  <font color="%s">· ab Level %d</font>', if state.level >= def.level then "#8ff0b0" else "#ff8a8a", def.level) else "")
 		if equipped then
 			b.Text = if kind == "armor" then "ABLEGEN" else "IN DER HAND"
 			Kit.tone(b, PAL.Aurora, "muted")
 		elseif owned then
 			b.Text = if kind == "armor" then "ANLEGEN" else "AUSRÜSTEN"
-			Kit.tone(b, def.color, "outline")
+			Kit.tone(b, accent, "outline")
 		elseif state.level < def.level then
 			b.Text = "AB LEVEL " .. def.level
 			Kit.tone(b, PAL.Frost, "muted")
@@ -1616,7 +1646,12 @@ local function renderGear(w: Window)
 		return
 	end
 	oreSummary(w, 1)
-	if w.tab == "Rüstung" then
+	if w.tab == "Spitzhacke" then
+		heading(w, "Spitzhacken", 2, "Jede Schicht braucht eine bessere Spitzhacke. Die Zutaten findest du immer eine Schicht weiter oben.")
+		for i, def in Config.Picks do
+			gearRow(w, 2 + i, def, "pick")
+		end
+	elseif w.tab == "Rüstung" then
 		heading(w, "Rüstungen", 2, "Rüstung fängt Treffer ab und gibt mehr Leben. Gebaut aus Erz und Trophäen.")
 		for i, def in Config.Armors do
 			gearRow(w, 2 + i, def, "armor")
@@ -1632,7 +1667,7 @@ end
 ----------------------------------------------------------------------
 -- Spukscheune (Basis): Einnahmen, Kasse und Ausbau
 ----------------------------------------------------------------------
-local UPGRADE_GLYPH = { pick = "power", orelamp = "star", lens = "star", flash = "bolt", speed = "dash", film = "quests", base = "base" }
+local UPGRADE_GLYPH = { pick = "hammer", bag = "base", orelamp = "star", lens = "star", flash = "bolt", speed = "dash", film = "quests", base = "base" }
 local function renderBase(w: Window)
 	local stats = card(w.content, { Size = UDim2.new(1, 0, 0, px(84)), LayoutOrder = 1 }, w.accent)
 	local cells = {}
@@ -1940,7 +1975,7 @@ local function buildUI()
 	makeWindow("Collection", { "Monster", "Eier" }, renderCollection)
 	makeWindow("Planets", nil, renderPlanets)
 	makeWindow("Quests", { "Aufträge", "Geschichte" }, renderQuests)
-	makeWindow("Weapons", { "Waffen", "Rüstung", "Trophäen", "Kamera" }, renderGear)
+	makeWindow("Weapons", { "Spitzhacke", "Waffen", "Rüstung", "Trophäen", "Kamera" }, renderGear)
 	makeWindow("Base", nil, renderBase)
 	currentWindow = nil
 	-- Hinweisleiste weicht dem Kampf-Pad aus
@@ -1965,6 +2000,9 @@ local function context(): string
 		return "mine"
 	end
 	local root = getRoot()
+	if root and root.Position.Y < -5 and Config.InMineArea(root.Position) then
+		return "shaft"
+	end
 	if root then
 		if (root.Position - Config.PortalPosition).Magnitude < 40 then
 			return "ramp"
@@ -2002,10 +2040,15 @@ local function buildActions(ctxName: string)
 		actionButton(2, "AUSRÜSTUNG", PAL.Gold, 150, "outline", function()
 			openWindow("Weapons")
 		end)
+	elseif ctxName == "shaft" then
+		actionButton(1, "NACH OBEN", PAL.Frost, 150, "outline", tp("surface"))
+		actionButton(2, "SPITZHACKE", PAL.Gold, 150, "outline", function()
+			openWindow("Weapons", "Spitzhacke")
+		end)
 	elseif ctxName == "forge" then
 		actionButton(1, "MINE", PAL.Frost, 120, "outline", tp("snowfield"))
 		actionButton(2, "SCHMIEDEN", PAL.Gold, 200, "filled", function()
-			openWindow("Weapons", "Waffen")
+			openWindow("Weapons", "Spitzhacke")
 		end)
 		actionButton(3, "RÜSTUNG", PAL.Gold, 130, "outline", function()
 			openWindow("Weapons", "Rüstung")
@@ -2046,13 +2089,25 @@ local function contextHint(ctxName: string): string
 	end
 	if ctxName == "mine" then
 		local layer = Config.Mine.layers[state.mineLevel]
-		return (if layer then layer.cavern .. ": " else "") .. "ANGRIFF halten gegen Monster, GRABEN halten für tiefere Schichten. Der Lichtkreis am Förderkorb ist sicher."
+		return (if layer then layer.cavern .. ": " else "") .. "ANGRIFF halten gegen Monster, GRABEN halten für tiefere Schichten. Der Lichtkreis am Förderkorb ist sicher – und dort fährst du mit vollem Beutel hoch."
+	end
+	if ctxName == "shaft" then
+		local root = getRoot()
+		local k = if root then Config.CrustAt(root.Position.Y - 3) else nil
+		local layer = if k then Config.Mine.layers[k] else nil
+		if layer then
+			local pick = Config.PickById[state.equippedPick or "old_pick"] or Config.Picks[1]
+			if pick.tier < layer.tier then
+				return layer.name .. " ist zu hart für deine " .. pick.name .. ". Schmiede die " .. Config.Picks[layer.tier + 1].name .. "."
+			end
+			return layer.name .. ": Grab weiter nach unten – darunter liegt " .. layer.cavern .. ". Farbige Adern sind Erz."
+		end
 	end
 	if ctxName == "planet" then
 		return "Besiegen geht immer. Einfangen: FOTO halten bis scharf – dann flieh mit dem Foto in den Lichtkreis."
 	end
 	if ctxName == "forge" then
-		return "Am Amboss baust du Waffen und Rüstungen aus Erz und Trophäen."
+		return "Am Amboss baust du Spitzhacken, Waffen und Rüstungen aus Erz und Trophäen."
 	end
 	if blackHoleActive() then
 		return "Der Schlund ist offen. Doppeltes Erz in der Mine – und der Schlundwandler streift durchs Dorf."
@@ -2168,9 +2223,23 @@ refresh = function()
 		ui.hpSub.Text = "Leben / " .. math.floor(humanoid.MaxHealth)
 	end
 	local o = state.ores
+	local bag = state.bag or {}
+	local bagN = 0
+	for _, v in bag :: { [string]: number } do
+		bagN += v
+	end
+	local showBag = bagN > 0 or inMine()
+	local src = if showBag then bag else o
 	ui.ore.Text = string.format('<font color="%s">%s</font> <font color="%s">%s</font> <font color="%s">%s</font> <font color="%s">%s</font>',
-		hexOf(Config.Ores.copper.color), fmt(o.copper or 0), hexOf(Config.Ores.iron.color), fmt(o.iron or 0), hexOf(Config.Ores.gold.color), fmt(o.gold or 0), hexOf(Config.Ores.frost.color), fmt(o.frost or 0))
-	ui.oreSub.Text = "Kupfer · Eisen · Gold · Frost"
+		hexOf(Config.Ores.copper.color), fmt(src.copper or 0), hexOf(Config.Ores.iron.color), fmt(src.iron or 0), hexOf(Config.Ores.gold.color), fmt(src.gold or 0), hexOf(Config.Ores.frost.color), fmt(src.frost or 0))
+	if showBag then
+		local cap = state.bagCap or 30
+		ui.oreSub.Text = string.format("Beutel %d / %d%s", bagN, cap, if bagN >= cap then " · VOLL – nach oben!" else "")
+		ui.oreSub.TextColor3 = if bagN >= cap then PAL.Red else PAL.Gold
+	else
+		ui.oreSub.Text = "Lager · Kupfer · Eisen · Gold · Frost"
+		ui.oreSub.TextColor3 = PAL.Frost
+	end
 	ui.shard.Text = fmt(o.shard or 0)
 	ui.shardSub.Text = "Scherben"
 	ui.level.Text = tostring(state.level)
@@ -2508,6 +2577,48 @@ local function swingFx(fx: any)
 	end
 end
 
+-- Schwung-Animation: der Arm holt aus und schlägt zu (rein optisch, auch bei anderen Spielern)
+local shoulderBase: { [Motor6D]: CFrame } = {}
+local function swingArm(character: Model?, strong: boolean)
+	if not character then
+		return
+	end
+	local upper = character:FindFirstChild("RightUpperArm")
+	local torso = character:FindFirstChild("Torso")
+	local joint = (upper and upper:FindFirstChild("RightShoulder")) or (torso and torso:FindFirstChild("Right Shoulder"))
+	if not joint or not joint:IsA("Motor6D") then
+		return
+	end
+	local base = shoulderBase[joint]
+	if not base then
+		base = joint.C0
+		shoulderBase[joint] = base
+	end
+	local r6 = torso ~= nil and upper == nil
+	local function pose(a: number): CFrame
+		return if r6 then base * CFrame.Angles(0, 0, math.rad(a)) else base * CFrame.Angles(math.rad(a), 0, 0)
+	end
+	local up = if strong then 150 else 120
+	local t1 = TweenService:Create(joint, TweenInfo.new(0.09, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { C0 = pose(up) })
+	local t2 = TweenService:Create(joint, TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { C0 = pose(25) })
+	local t3 = TweenService:Create(joint, TweenInfo.new(0.22, Enum.EasingStyle.Sine), { C0 = base })
+	t1.Completed:Connect(function()
+		t2:Play()
+	end)
+	t2.Completed:Connect(function()
+		t3:Play()
+	end)
+	t1:Play()
+end
+
+local function characterOf(userId: number?): Model?
+	if not userId then
+		return nil
+	end
+	local p = Players:GetPlayerByUserId(userId)
+	return p and p.Character
+end
+
 R.FX.OnClientEvent:Connect(function(fx: any)
 	local kind = fx.kind
 	if kind == "upgrade" then
@@ -2545,12 +2656,30 @@ R.FX.OnClientEvent:Connect(function(fx: any)
 		Effects.Burst("magic", fx.at, 40, PAL.Nebula)
 		Effects.Ring(fx.at - Vector3.new(0, (fx.size or 6) * 0.5, 0), 6, PAL.Nebula, 0.6)
 	elseif kind == "dig" then
-		Effects.Burst("magic", fx.at, if fx.broke then 16 else 5, fx.color)
+		if fx.owner and fx.owner ~= player.UserId then
+			swingArm(characterOf(fx.owner), false)
+		end
+		-- Brocken und Staub fliegen aus dem Gestein
+		Effects.Burst("magic", fx.at, if fx.blocked then 3 elseif fx.broke then 14 else 6, fx.color)
+		local n = if fx.blocked then 2 elseif fx.broke then 6 else 3
+		for _ = 1, n do
+			local s = math.random() * 0.5 + 0.3
+			local chunk = new("Part", { Anchored = false, CanCollide = false, CanQuery = false, CanTouch = false, Material = Enum.Material.Slate, Color = fx.color or PAL.Frost, Size = Vector3.new(s, s, s), CFrame = CFrame.new(fx.at) * CFrame.Angles(math.random() * 6, math.random() * 6, 0), Parent = workspace })
+			chunk.AssemblyLinearVelocity = Vector3.new(math.random(-8, 8), math.random(10, 18), math.random(-8, 8))
+			TweenService:Create(chunk, TweenInfo.new(0.9), { Transparency = 1 }):Play()
+			Debris:AddItem(chunk, 0.9)
+		end
 		local root = getRoot()
 		if root and (root.Position - fx.at).Magnitude < 40 then
 			playSound("dig")
+			if fx.blocked then
+				shake(0.12, 0.3)
+			end
 		end
 	elseif kind == "swing" then
+		if fx.owner and fx.owner ~= player.UserId then
+			swingArm(characterOf(fx.owner), true)
+		end
 		swingFx(fx)
 	elseif kind == "kill" then
 		Effects.Burst("magic", fx.at, 50, fx.color)
@@ -2703,7 +2832,56 @@ R.Login.OnClientEvent:Connect(function(streak: number, _index: number)
 	banner("Nacht " .. streak, PAL.GoldBright, "Deine Login-Serie wächst", 2)
 end)
 
-R.Offer.OnClientEvent:Connect(function(_key: string)
+-- Rettung nach dem Umhauen: verlorenes Erz zurückholen (15 Sekunden, ehrlich und ohne Fake-Countdown-Tricks)
+local reviveFrame: Frame? = nil
+local function showRevive(lost: { [string]: number })
+	local product = Shop.ProductByKey.Revive
+	if not product or product.id == 0 then
+		return
+	end
+	if reviveFrame then
+		reviveFrame:Destroy()
+	end
+	local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.16, 0), Size = Kit.size(430, 150), BackgroundColor3 = Color3.fromRGB(28, 16, 26), BackgroundTransparency = 0.05, ZIndex = 60, Parent = ui.overlay }, { Kit.corner(10), new("UIStroke", { Color = PAL.Red, Thickness = 2 }) })
+	reviveFrame = f
+	local parts = {}
+	for _, id in Config.OreOrder do
+		if (lost[id] or 0) > 0 then
+			table.insert(parts, string.format('<font color="%s">%d %s</font>', hexOf(Config.Ores[id].color), lost[id], Config.Ores[id].name))
+		end
+	end
+	Kit.display({ Text = "Erz verloren!", Position = UDim2.fromOffset(px(16), px(10)), Size = UDim2.new(1, -px(32), 0, px(28)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 26, ZIndex = 61, Parent = f })
+	Kit.text({ Text = table.concat(parts, " · ") .. " ist aus deinem Beutel gefallen.", RichText = true, Position = UDim2.fromOffset(px(16), px(42)), Size = UDim2.new(1, -px(32), 0, px(36)), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = PAL.Frost, MaxText = 14, ZIndex = 61, Parent = f })
+	local buy = Kit.button({ Position = UDim2.new(0, px(16), 1, -px(54)), Size = Kit.size(230, 40), ZIndex = 62, Parent = f }, PAL.Gold, function()
+		buyProduct(product)
+	end)
+	priceText("product", product.id, function(text)
+		if buy.Parent then
+			buy.Text = "RETTEN · " .. string.upper(text)
+		end
+	end)
+	Kit.button({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -px(16), 1, -px(54)), Size = Kit.size(140, 40), ZIndex = 62, Parent = f }, PAL.Frost, function()
+		f:Destroy()
+	end).Text = "NEIN DANKE"
+	task.delay(15, function()
+		if f.Parent then
+			f:Destroy()
+		end
+	end)
+end
+
+R.Offer.OnClientEvent:Connect(function(key: string, extra: any)
+	if key == "Revive" then
+		showRevive(extra or {})
+		return
+	end
+	local pass = Shop.PassByKey[key]
+	if pass then
+		if pass.id ~= 0 and not (state and state.passes[key]) then
+			toast(pass.name .. ": " .. pass.desc, PAL.Gold)
+		end
+		return
+	end
 	task.delay(1, function()
 		if not revealing then
 			openWindow("Shop", "Angebote")
@@ -2752,7 +2930,7 @@ local function setEnvironment(planetIndex: number)
 		return
 	end
 	currentEnv = key
-	local look = if planetIndex > 0 then Config.Planets[planetIndex].look else Config.EarthLook
+	local look = if planetIndex > 0 then Config.Planets[planetIndex].look elseif planetIndex < 0 then Config.MineLook else Config.EarthLook
 	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
 	local cc = Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
 	local info = TweenInfo.new(1.6, Enum.EasingStyle.Sine)
@@ -2769,7 +2947,7 @@ local function setEnvironment(planetIndex: number)
 	if cc then
 		TweenService:Create(cc, info, { TintColor = tint }):Play()
 	end
-	local musicId = if planetIndex > 0 then Config.Planets[planetIndex].music else Config.EarthMusic
+	local musicId = if planetIndex > 0 then Config.Planets[planetIndex].music elseif planetIndex < 0 then 0 else Config.EarthMusic
 	local music = SoundService:FindFirstChild("Music") :: Sound?
 	if musicId and musicId ~= 0 then
 		if not music then
@@ -2959,8 +3137,7 @@ task.spawn(function()
 	end)
 end)
 
--- Angreifen und Graben (der Server prüft Reichweite, Abklingzeit und Ziel)
-local mineBlocks: Instance? = nil
+-- Angreifen und Graben (der Server prüft Reichweite, Abklingzeit, Stufe und Ziel)
 local function doAttack()
 	local data = state and Config.WeaponById[state.equippedWeapon] or Config.WeaponById.stick
 	local now = os.clock()
@@ -2971,46 +3148,59 @@ local function doAttack()
 	manualToolUntil = now + 4
 	stopFocus()
 	equipKind("weapon")
+	swingArm(player.Character, true)
 	R.Attack:FireServer(camera.CFrame.LookVector)
 end
 
-local function digTarget(preferred: BasePart?): BasePart?
+local terrainParams = RaycastParams.new()
+terrainParams.FilterType = Enum.RaycastFilterType.Include
+terrainParams.FilterDescendantsInstances = { workspace.Terrain }
+
+-- Wohin trifft die Spitzhacke? 1. getippte Stelle  2. Bildschirmmitte  3. vor die Füße  4. direkt darunter
+local function digTarget(tapRay: Ray?): (Vector3?, Vector3?)
 	local root = getRoot()
-	mineBlocks = mineBlocks or (workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("Mine") and workspace.Map.Mine:FindFirstChild("MineBlocks"))
-	if not root or not mineBlocks then
-		return nil
+	if not root then
+		return nil, nil
 	end
-	local reach = Config.Mine.reach - 1
-	if preferred and preferred.Parent == mineBlocks and (preferred.Position - root.Position).Magnitude <= reach then
-		return preferred
-	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Include
-	params.FilterDescendantsInstances = { mineBlocks :: Instance }
+	local reach = Config.Mine.reach
 	local head = root.Position + Vector3.new(0, 1.5, 0)
-	-- 1. dorthin, wo die Kamera hinschaut  2. vor die Füße  3. direkt darunter
-	local look = camera.CFrame.LookVector
-	for _, dir in { look * reach, (root.CFrame.LookVector * Vector3.new(1, 0, 1) * 5 + Vector3.new(0, -6, 0)), Vector3.new(0, -10, 0) } do
-		local hit = workspace:Raycast(head, dir, params)
-		if hit and hit.Instance:IsA("BasePart") and hit.Instance.Parent == mineBlocks then
-			return hit.Instance :: BasePart
+	local function usable(hit: RaycastResult?): boolean
+		return hit ~= nil and hit.Material ~= Enum.Material.Air and hit.Material ~= Enum.Material.Water and (hit.Position - head).Magnitude <= reach
+	end
+	if tapRay then
+		local hit = workspace:Raycast(tapRay.Origin, tapRay.Direction.Unit * 250, terrainParams)
+		if hit and usable(hit) then
+			return hit.Position, hit.Normal
 		end
 	end
-	return nil
+	local camPos = camera.CFrame.Position
+	local hit = workspace:Raycast(camPos, camera.CFrame.LookVector * ((camPos - head).Magnitude + reach), terrainParams)
+	if hit and usable(hit) then
+		return hit.Position, hit.Normal
+	end
+	local flat = root.CFrame.LookVector * Vector3.new(1, 0, 1)
+	for _, dir in { flat * 4 + Vector3.new(0, -6, 0), Vector3.new(0, -9, 0) } do
+		local h = workspace:Raycast(head, dir, terrainParams)
+		if h and usable(h) then
+			return h.Position, h.Normal
+		end
+	end
+	return nil, nil
 end
 
-local function doDig(preferred: BasePart?)
+local function doDig(tapRay: Ray?)
 	local now = os.clock()
 	if now < nextDigAt then
 		return
 	end
-	nextDigAt = now + Config.Mine.digCooldown + 0.03
+	nextDigAt = now + Config.Mine.digCooldown + 0.02
 	manualToolUntil = now + 4
 	stopFocus()
 	equipKind("pick")
-	local block = digTarget(preferred)
-	if block then
-		R.Dig:FireServer(block)
+	local pos, normal = digTarget(tapRay)
+	if pos then
+		swingArm(player.Character, false)
+		R.Dig:FireServer(pos, normal)
 	end
 end
 
@@ -3025,8 +3215,8 @@ local function hookTool(tool: Instance)
 		if tool:GetAttribute("WeaponId") then
 			doAttack()
 		elseif tool:GetAttribute("Pickaxe") then
-			local target = mouse.Target
-			doDig(if target and target:IsA("BasePart") then target else nil)
+			local ray = mouse.UnitRay
+			doDig(Ray.new(ray.Origin, ray.Direction))
 		end
 	end)
 end
@@ -3264,8 +3454,9 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	envAcc = 0
 	local onPlanet = state ~= nil and state.planet > 0
-	snowfall.Enabled = not onPlanet or state.planet == 1
-	setEnvironment(if onPlanet then state.planet else 0)
+	local underground = not onPlanet and root.Position.Y < -5 and Config.InMineArea(root.Position)
+	snowfall.Enabled = (not onPlanet or state.planet == 1) and not underground
+	setEnvironment(if onPlanet then state.planet elseif underground then -1 else 0)
 
 	updateHeadlamp(inMine() or root.Position.Y < -6)
 	if ui.hp then

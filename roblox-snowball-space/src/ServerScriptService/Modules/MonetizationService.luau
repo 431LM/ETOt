@@ -1,4 +1,4 @@
--- MonetizationService: Game Passes, Developer Products (mit sicherer Receipt-Verarbeitung), Skins, Boosts.
+-- MonetizationService: Game Passes, Developer Products (mit sicherer Receipt-Verarbeitung), Boosts.
 --
 -- Sicherheit:
 --  * Jede Kauf-ID (PurchaseId) wird im Spielstand gemerkt -> kein Produkt wird doppelt gutgeschrieben.
@@ -39,44 +39,6 @@ function MonetizationService.LoadPasses(player: Player)
 end
 
 ----------------------------------------------------------------------
--- Skins
-----------------------------------------------------------------------
-function MonetizationService.OwnsBallSkin(player: Player, skinId: string): boolean
-	local data = ctx.Data.Get(player)
-	local skin = Shop.BallSkinById[skinId]
-	if not data or not skin then
-		return false
-	end
-	if skin.source == "default" then
-		return true
-	elseif skin.source == "level" then
-		return data.level >= (skin.level or 1)
-	elseif skin.source == "planet" then
-		return data.maxPlanet >= (skin.planet or 1)
-	elseif skin.source == "vip" then
-		return MonetizationService.HasPass(player, "VIP")
-	end
-	return data.ballSkins[skinId] == true
-end
-
-function MonetizationService.EquipSkin(player: Player, kind: any, skinId: any): (boolean, string)
-	local data = ctx.Data.Get(player)
-	if not data or type(skinId) ~= "string" then
-		return false, "Ungültig"
-	end
-	if kind == "ball" then
-		if not MonetizationService.OwnsBallSkin(player, skinId) then
-			return false, "Diesen Skin besitzt du noch nicht."
-		end
-		data.equippedBall = skinId
-	else
-		return false, "Ungültig"
-	end
-	ctx.MarkDirty(player)
-	return true, "Skin ausgerüstet!"
-end
-
-----------------------------------------------------------------------
 -- Boosts
 ----------------------------------------------------------------------
 function MonetizationService.AddBoost(player: Player, kind: string, minutes: number)
@@ -109,8 +71,24 @@ local function grantProduct(player: Player, product: Shop.ProductDef)
 		data.purchases[product.key] = true
 	end
 	local g = product.grant
-	if g.ballSkin then
-		data.ballSkins[g.ballSkin] = true
+	if g.pick and Config.PickById[g.pick] then
+		data.picks[g.pick] = true
+		if Config.PickById[g.pick].tier > (Config.PickById[data.equippedPick] or Config.Picks[1]).tier then
+			data.equippedPick = g.pick
+		end
+		ctx.Mine.GiveTools(player)
+	end
+	if g.revive then
+		ctx.Mine.Revive(player)
+	end
+	if g.ores then
+		for id, n in g.ores :: { [string]: number } do
+			data.ores[id] = (data.ores[id] or 0) + n
+		end
+		ctx.Progress.CheckState(player)
+	end
+	if g.oreCrate then
+		ctx.Mine.GrantOreCrate(player)
 	end
 	if g.weapon and Config.WeaponById[g.weapon] then
 		data.weapons[g.weapon] = true
@@ -126,7 +104,11 @@ local function grantProduct(player: Player, product: Shop.ProductDef)
 		data.title = g.title
 		ctx.UpdateTitle(player)
 	end
-	ctx.Progress.Grant(player, { coins = g.coins, eggs = g.eggs, boost = g.boost }, "Danke für deinen Kauf: " .. product.name)
+	local coins = g.coins
+	if g.coinSack then
+		coins = (coins or 0) + Config.TierCoins(data.maxPlanet, g.coinSack) * math.max(1, data.level // 3)
+	end
+	ctx.Progress.Grant(player, { coins = coins, eggs = g.eggs, boost = g.boost }, "Danke für deinen Kauf: " .. product.name)
 	ctx.Remotes.Banner:FireClient(player, string.upper(product.name), Color3.fromRGB(255, 215, 80))
 	ctx.Sound(player, "bank")
 end
@@ -198,6 +180,7 @@ function MonetizationService.Init(c: any)
 				if def.key == "VIP" then
 					ctx.UpdateTitle(player)
 				end
+				ctx.Progress.CheckState(player)
 				ctx.Bases.Refresh(player)
 				ctx.MarkDirty(player)
 			end
