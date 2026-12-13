@@ -109,7 +109,24 @@ Statt `/etc/toi/env` kann `server/etoro-keys.sealed.json` die Schlüssel liefern
 3. Nach dem Auto-Update zeigt `/api/etoro` → `keybox.loaded` die geladenen Namen, ohne Werte.
 Wird `TOI_DATA/keybox.pem` gelöscht, passt die Datei nicht mehr (`keybox.error`) und muss neu versiegelt werden. Einträge in `/etc/toi/env` haben immer Vorrang.
 
-## eToro-Demokonto (Stand 13.12.2026: nicht angebunden)
+## eToro-Demokonto (seit 13.12.2026 angebunden)
+`"etoroDemo": true` in `bots.json` spiegelt jede neue Gold-Position der Bots auf das eToro-Demokonto (`server/etoro-demo.js`).
+- **Endpunkte (nur Demo):**
+  - `POST /api/v1/trading/execution/demo/market-open-orders/by-amount` mit `{InstrumentID, IsBuy, Leverage, Amount, StopLossRate, TakeProfitRate}`.
+  - `POST …/demo/market-close-orders/positions/{positionId}` mit `{InstrumentId, UnitsToDeduct: null}`.
+  - `DELETE …/demo/market-open-orders/{orderId}`.
+  - Kontowert aus `GET /api/v1/trading/info/demo/pnl`.
+- **Sperren:**
+  - Echtgeld-Pfade sind in `server/etoro.js` gesperrt.
+  - Antwortet `GET /api/v1/trading/info/portfolio` (Echtgeld) mit Daten, gehen keine Orders raus.
+  - Keine Order bei Spread über `etoroDemoMaxSpread`, bei Kill-Switch oder bei Signalen älter als 120 s.
+- **Kill-Grenze `etoroDemoKillBelow` (50.000 $):**
+  - Darunter gehen Kill-Switch und Schließen aller Positionen automatisch los.
+  - Die Auswertung landet in `TOI_DATA/etoro-demo-report-<Zeit>.json`, unter `/api/etoro` → `demo.report` und auf der Bots-Seite.
+  - Löst man den Kill-Switch, während das Konto noch unter der Grenze liegt, greift er sofort wieder. Weiter geht es erst nach einem Zurücksetzen des Demokontos in eToro.
+- **Status:** `/api/etoro` → `demo` zeigt Kontowert, offene gespiegelte Positionen und die letzten Meldungen.
+
+## eToro-Demokonto: frühere Notiz (vor dem 13.12.2026)
 - **Ziel:** Alle Bots handeln auf demselben eToro-**Demo**konto, ohne gegeneinander zu arbeiten.
 - **Schon umgesetzt:** Die Sperre gegen Gegenpositionen gilt bereits jetzt im Paper-Handel (`oneAccount` in bots.json).
 - **Voraussetzung für Orders:**

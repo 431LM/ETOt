@@ -4393,6 +4393,21 @@ const EXAMPLES = {
   function load() { try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { /* leer */ } if (!cfg.url) cfg.url = (typeof location !== "undefined" && /(^|\.)github\.io$/.test(location.hostname) ? "https://167-172-98-150.sslip.io" : ""); } // veröffentlichte Website: eigener Server vorverbunden
   function store() { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { A.toast("Speichern im Browser nicht möglich"); } }
   const base = () => cfg.url.replace(/\/+$/, "");
+  /** eToro-Demokonto (virtuelles Geld): Status, Guthaben, gespiegelte Positionen, letzte Meldung. */
+  function demoLine(dm) {
+    const st = dm.realAccess === true ? '<b class="no">gesperrt: Schlüssel hat Echtgeld-Zugriff</b>' : dm.realAccess === false ? (dm.on ? '<b class="ok">aktiv</b>' : "aus") : "Prüfung läuft";
+    const last = (dm.log || [])[dm.log.length - 1];
+    const open = (dm.open || []).map((m) => `${A.esc(m.botName)} #${m.seq} ${m.dir === 1 ? "Long" : "Short"}${m.positionId ? " (Pos. " + A.esc(m.positionId) + ")" : " (Order läuft)"}`).join(", ");
+    return `<br>eToro-Demokonto: ${st}${Number.isFinite(dm.credit) ? ` · Guthaben ${A.esc(dm.credit.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }))} $` : ""}${Number.isFinite(dm.spread) ? ` · Spread ${dm.spread.toFixed(2)}` : ""} · offen ${(dm.open || []).length}${open ? ": " + open : ""}${dm.lastError ? ` · <span class="no">${A.esc(dm.lastError)}</span>` : ""}${last ? `<br><small>${A.esc(last.msg)}</small>` : ""}${Number.isFinite(dm.equity) ? `<br>Kontowert ${f$(dm.equity)} $ · Kill-Grenze ${f$(dm.killBelow)} $${Number.isFinite(dm.startEquity) ? ` · seit Start ${f$(dm.equity - dm.startEquity, true)} $` : ""}` : ""}${dm.report ? reportBox(dm.report) : ""}`;
+  }
+  const f$ = (v, sign) => (sign && v > 0 ? "+" : "") + (+v).toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  /** Auswertung nach dem Kill-Switch (Demokonto unter der Grenze): Ergebnis je Bot, Demo (USD) und Paper (€). */
+  function reportBox(r) {
+    const rows = Object.entries(r.bots || {}).sort((a, b) => (a[1].demoNet || 0) - (b[1].demoNet || 0)).map(([, b]) => `<tr><td>${A.esc(b.name)}</td><td>${A.esc(b.strategy || "")}</td><td>${b.demoTrades} · ${b.demoTrades ? Math.round(100 * b.demoWins / b.demoTrades) : 0} %</td><td class="${b.demoNet < 0 ? "no" : "ok"}">${f$(b.demoNet, true)} $</td><td>${b.paperTrades ?? "–"}</td><td>${Number.isFinite(b.paperPnlEur) ? f$(b.paperPnlEur, true) + " €" : "–"}</td></tr>`).join("");
+    return `<div style="margin-top:8px;padding:8px;border:1px solid rgba(255,30,86,.5);border-radius:10px"><b class="no">Auswertung – ${A.esc(r.reason)}</b> (${A.esc(new Date(r.at * 1000).toLocaleString("de-DE"))})<br>Kontowert ${f$(r.equity)} $${Number.isFinite(r.startEquity) ? ` · Start ${f$(r.startEquity)} $ · Veränderung ${f$(r.change, true)} $` : ""} · ${r.demoTrades} Demo-Trades der Bots, netto ${f$(r.demoNet, true)} $${r.otherNet ? ` · andere Positionen ${f$(r.otherNet, true)} $` : ""}${r.error ? ` · ${A.esc(r.error)}` : ""}
+      <div style="overflow-x:auto"><table style="width:100%;font-size:12px"><tr><th align="left">Bot</th><th align="left">Strategie</th><th align="left">Demo-Trades · Treffer</th><th align="left">Demo netto</th><th align="left">Paper-Trades</th><th align="left">Paper G/V</th></tr>${rows}</table></div>
+      Alle Bots sind gestoppt. Weiter geht es erst, wenn du den Kill-Switch löst. Liegt das Demokonto dann noch unter der Grenze, greift er sofort wieder.</div>`;
+  }
   async function api(path, opt) {
     const r = await fetch(base() + path, Object.assign({ cache: "no-store" }, opt || {}));
     const j = await r.json().catch(() => ({}));
@@ -4449,7 +4464,8 @@ const EXAMPLES = {
     if (err) { $("botsSub").innerHTML = `<span class="no">Server nicht erreichbar: ${A.esc(err)}</span> · ${A.esc(base())}`; setupCard(); }
     if (!ov) { host.innerHTML = '<div class="hint">Lade …</div>'; return; }
     const age = ov.lastCycle ? Math.floor(Date.now() / 1000) - ov.lastCycle : null;
-    if (!err) $("botsSub").innerHTML = `Server ${A.esc(ov.version)} · letzter Zyklus vor ${A.ago(age)} · EUR/USD ${f2(ov.eurusd, 4)}${ov.killSwitch ? ' · <b class="no">KILL-SWITCH AKTIV</b>' : ""} · nur Paper`;
+    const dm = ov.etoroDemo;
+    if (!err) $("botsSub").innerHTML = `Server ${A.esc(ov.version)} · letzter Zyklus vor ${A.ago(age)} · EUR/USD ${f2(ov.eurusd, 4)}${ov.killSwitch ? ' · <b class="no">KILL-SWITCH AKTIV</b>' : ""} · ${dm && dm.on ? "Paper + eToro-Demo" : "nur Paper"}` + (dm ? demoLine(dm) : "");
     const mine = ov.bots.filter((b) => b.market === area);
     const tot = mine.reduce((a, b) => ({ bal: a.bal + b.balance, start: a.start + b.start, open: a.open + (b.pos ? 1 : 0), tr: a.tr + b.trades }), { bal: 0, start: 0, open: 0, tr: 0 });
     $("botsTotals").innerHTML = `<div class="tile"><div class="k">Konten (${mine.length})</div><div class="v">${A.eur(tot.bal)}</div></div><div class="tile"><div class="k">G/V</div><div class="v ${tot.bal >= tot.start ? "ok" : "no"}">${A.eur(tot.bal - tot.start, true)}</div></div><div class="tile"><div class="k">Trades</div><div class="v">${tot.tr}</div></div><div class="tile"><div class="k">offen</div><div class="v">${tot.open}</div></div>`;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.19.0 – 2026-12-13 (Bots handeln auf dem eToro-Demokonto)
+* Neu: `server/etoro-demo.js`. Jede neue Gold-Position eines Bots wird zusätzlich auf dem eToro-Demokonto eröffnet: Market-Order nach Betrag (100 € in USD, Hebel 20, Stop und Ziel wie im Bot). Schließt der Bot (R-Stufe, Stop, Ziel, Tagesende, Kill), schließt der Server auch die Demo-Position.
+* Sicherheit: Schreibende eToro-Aufrufe sind nur auf `…/demo/…`-Pfaden möglich (`server/etoro.js` sperrt alle anderen, bevor etwas gesendet wird). Vor jeder Order muss das Echtgeld-Portfolio den Schlüssel ablehnen, sonst ist alles gesperrt. Keine Order bei Spread über 1,5 $ (Markt zu), bei Kill-Switch oder bei Signalen älter als 2 min. Fremde Demo-Positionen werden nie angefasst. Höchstens 15 Order-Aufrufe je Minute.
+* Kill-Grenze: Fällt der Kontowert des Demokontos (Guthaben + investiert + offener G/V) unter 50.000 $ (`etoroDemoKillBelow`), lösen alle Bots den Kill-Switch aus und schließen ihre Positionen. Der Server speichert eine Auswertung je Bot (Demo-Ergebnis aus der eToro-Historie, Paper-Ergebnis) und zeigt sie auf der Bots-Seite.
+* Bekannte Grenze: Die R-Stufen verschiebt nur der Bot. Auf eToro bleibt der Anfangs-Stop als Sicherung stehen, geschlossen wird per Market-Order, sobald der Bot schließt (Takt 15 s).
 ## 4.18.4 – 2026-12-13 (Chart wie eToro)
 * Kerzen, Hintergrund und Gitter in den eToro-Farben (gemessen aus der eToro-App): steigend #96FC97, fallend #ED7064, Hintergrund #0B0D10.
 * Neu unter „Ebenen“: „eToro-Ansicht (nur Kerzen)“ blendet alle eigenen Ebenen aus. Nochmal tippen stellt die vorherige Auswahl wieder her.

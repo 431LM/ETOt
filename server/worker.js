@@ -22,6 +22,7 @@ const MM = require(path.join(ROOT, "web/js/megamind.js"));
 const Learn = require(path.join(ROOT, "web/js/learn.js"));
 const ET = require(path.join(ROOT, "server/etoro.js"));
 const KB = require(path.join(ROOT, "server/keybox.js"));
+const DEMO = require(path.join(ROOT, "server/etoro-demo.js"));
 let keybox = null; // versiegelte eToro-Schlüssel (server/etoro-keys.sealed.json), Status ohne Werte
 
 const VERSION = "4.0.0";
@@ -39,6 +40,27 @@ const nowS = () => Math.floor(Date.now() / 1000);
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 function writeAtomic(file, obj) { const tmp = file + ".tmp"; fs.writeFileSync(tmp, typeof obj === "string" ? obj : JSON.stringify(obj)); fs.renameSync(tmp, file); }
 function readJson(file, def) { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) { return def; } }
+
+// eToro-Demo-Spiegel (CFG.etoroDemo): Bot-Positionen auf dem eToro-Demokonto ausführen – nie Echtgeld (server/etoro-demo.js)
+const demo = DEMO.create({ state: readJson(path.join(DATA, "etoro-demo.json"), null) || undefined, log: (m) => log(m), maxSpread: CFG.etoroDemoMaxSpread || 1.5, killBelow: CFG.etoroDemoKillBelow === undefined ? 50000 : +CFG.etoroDemoKillBelow });
+function demoPapers() {
+  const out = [];
+  for (const b of bots.values()) {
+    if (b.cfg.market !== "GOLD") continue;
+    for (const p of b.s.acct.positions) {
+      const tg = (p.targets || []).filter((t) => t.frac > 0), tp = tg.length ? tg[tg.length - 1].price : NaN;
+      out.push({ id: p.id, bot: b.cfg.id, botName: b.cfg.name, seq: p.seq, dir: p.dir, entry: p.entry, sl: p.sl, tp, fillTime: p.fillTime, stakeEur: b.cfg.stakeEur || p.margin || 100, lev: p.lev || b.cfg.levMax || 1, fx: p.fx || EURUSD });
+    }
+  }
+  return out;
+}
+async function demoSync() {
+  if (!goldViaEtoro("GOLD") || !ET.enabled()) return;
+  await demo.sync({ now: nowS(), enabled: CFG.etoroDemo === true, killSwitch: !!worker.killSwitch, instrumentId: ET.state.instrumentId, papers: demoPapers(),
+    paperStats: () => [...bots.values()].map(botSummary).map((x) => ({ id: x.id, name: x.name, strategy: x.strategyName, trades: x.trades, wins: x.wins, pnl: x.pnl })),
+    onKill: (rep) => { worker.killSwitch = true; worker.killReason = rep.reason; writeAtomic(path.join(DATA, "worker.json"), worker); writeAtomic(path.join(DATA, `etoro-demo-report-${rep.at}.json`), rep); log("Kill-Switch:", rep.reason); } });
+  writeAtomic(path.join(DATA, "etoro-demo.json"), demo.state);
+}
 
 // ───────────── Zustand ─────────────
 const worker = readJson(path.join(DATA, "worker.json"), { killSwitch: false, startedAt: null, created: nowS() });
@@ -231,7 +253,7 @@ async function cycle() {
           cfg.stakeEur ? { stakeEur: cfg.stakeEur, levMin: cfg.levMin || 20, levMax: Math.min(cfg.levMax || 100, mk.maxLeverage || 100), maxLeverage: Math.min(cfg.levMax || 100, mk.maxLeverage || 100), maxExposurePct: 100000 } : {},
           cfg.cooldownMin !== undefined ? { cooldownMin: cfg.cooldownMin } : {}, cfg.maxConsecLosses ? { maxConsecLosses: cfg.maxConsecLosses } : {}) };
       const lastClosed = closed.length ? closed[closed.length - 1].time : null, before = s.acct.closed.length, hadN = s.acct.positions.length;
-      ctx.flat = dayEnd(cfg.market, now, etoro, fresh);
+      ctx.flat = dayEnd(cfg.market, now, etoro, fresh) || (worker.killSwitch && !!worker.killReason); // Demokonto-Grenze: alles schließen
       const wait = waitReason(b); if (wait) ctx.noEntry = wait;
       const opp = opposing(b); if (opp && opp.both) ctx.noEntry = ctx.noEntry || opp.reason; else if (opp) ctx.blockDir = opp;
       if (ctx.flat && s.acct.positions.length && Number.isFinite(price)) { MM.onTick(s, ctx); b.dirty = true; }
@@ -244,6 +266,7 @@ async function cycle() {
       b.robot = MM.robotState(b.s, now); b.data = { status: ds.status, reasons: ds.reasons, ageS: ds.ageS, source: srcLabel(cfg.market, f.source) };
       if (b.dirty) { writeAtomic(b.file, MM.serialize(b.s)); b.dirty = false; }
     }
+    try { await demoSync(); } catch (e) { log("eToro-Demo Fehler", e); }
     worker.lastCycle = nowS(); worker.cycleMs = Date.now() - t0; cycles++;
     if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview());
     if (cycles % 20 === 1) writeAtomic(path.join(DATA, "worker.json"), worker);
@@ -342,7 +365,7 @@ function botSummary(b) {
 }
 function overview() {
   return { version: VERSION, now: nowS(), lastCycle: worker.lastCycle, killSwitch: worker.killSwitch, eurusd: EURUSD, host: process.env.TOI_HOST || "server", runEndsAt: RUN_SECONDS ? worker.startedAt + RUN_SECONDS : null,
-    research: research && research.bots ? { at: research.at, datasets: research.datasets, best: Object.fromEntries(Object.entries(research.bots).map(([k, v]) => [k, v.best ? { strategy: v.best.strategy, wfTrades: v.best.wfTrades, wfExpR: v.best.wfExpR, x2: v.best.x2 } : null])) } : null, markets: CFG.markets, bots: [...bots.values()].map(botSummary), errors: worker.errors.slice(-5) };
+    research: research && research.bots ? { at: research.at, datasets: research.datasets, best: Object.fromEntries(Object.entries(research.bots).map(([k, v]) => [k, v.best ? { strategy: v.best.strategy, wfTrades: v.best.wfTrades, wfExpR: v.best.wfExpR, x2: v.best.x2 } : null])) } : null, markets: CFG.markets, bots: [...bots.values()].map(botSummary), etoroDemo: CFG.etoroDemo === true || Object.keys(demo.state.map).length ? Object.assign({ on: CFG.etoroDemo === true }, demo.summary()) : null, errors: worker.errors.slice(-5) };
 }
 function send(res, code, obj, origin) {
   const h = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -354,7 +377,7 @@ const server = http.createServer((req, res) => {
   const origin = req.headers.origin, url = new URL(req.url, "http://x"), p = url.pathname;
   if (req.method === "OPTIONS") return send(res, 204, null, origin);
   if (req.method === "GET" && p === "/api/health") return send(res, 200, { ok: true, version: VERSION, startedAt: worker.startedAt, lastCycle: worker.lastCycle, cycleMs: worker.cycleMs, bots: bots.size }, origin);
-  if (req.method === "GET" && p === "/api/etoro") return send(res, 200, { enabled: ET.enabled(), base: ET.BASE, instrumentId: ET.state.instrumentId, instrument: ET.state.instrument, lastOk: ET.state.lastOk, lastError: ET.state.lastError, lastShape: ET.state.lastShape, calls: ET.state.calls, keybox, mode: !goldViaEtoro("GOLD") ? "Binance" : ET.enabled() ? "eToro" : "PAXG-Übergang (keine eToro-Schlüssel)", retryAt: etoroRetryAt || null, feeds: [...feeds.entries()].map(([k, f]) => ({ key: k, source: f.source, bars: f.bars ? f.bars.length : 0, last: f.bars && f.bars.length ? f.bars[f.bars.length - 1] : null, error: f.error })) }, origin); // keine Schlüssel
+  if (req.method === "GET" && p === "/api/etoro") return send(res, 200, { enabled: ET.enabled(), base: ET.BASE, instrumentId: ET.state.instrumentId, instrument: ET.state.instrument, lastOk: ET.state.lastOk, lastError: ET.state.lastError, lastShape: ET.state.lastShape, calls: ET.state.calls, keybox, demo: demo.summary(), mode: !goldViaEtoro("GOLD") ? "Binance" : ET.enabled() ? "eToro" : "PAXG-Übergang (keine eToro-Schlüssel)", retryAt: etoroRetryAt || null, feeds: [...feeds.entries()].map(([k, f]) => ({ key: k, source: f.source, bars: f.bars ? f.bars.length : 0, last: f.bars && f.bars.length ? f.bars[f.bars.length - 1] : null, error: f.error })) }, origin); // keine Schlüssel
   if (req.method === "GET" && p === "/api/bars") { // Kerzen genau aus der Quelle, mit der die Bots rechnen (Website-Charts); Gold = eToro
     const q = new URL(req.url, "http://x").searchParams, market = q.get("market"), tf = +q.get("tf"), n = Math.max(1, Math.min(1000, +q.get("n") || 300));
     const f = feeds.get(`${market}|${tf}`);
@@ -398,7 +421,7 @@ const server = http.createServer((req, res) => {
     req.on("end", () => {
       let q; try { q = JSON.parse(body || "{}"); } catch (e) { return send(res, 400, { error: "JSON" }, origin); }
       const targets = q.bot === "all" ? [...bots.values()] : [bots.get(q.bot)].filter(Boolean);
-      if (q.cmd === "KILL" || q.cmd === "UNKILL") { worker.killSwitch = q.cmd === "KILL"; writeAtomic(path.join(DATA, "worker.json"), worker); log("Kill-Switch", worker.killSwitch); return send(res, 200, { ok: true, killSwitch: worker.killSwitch }, origin); }
+      if (q.cmd === "KILL" || q.cmd === "UNKILL") { worker.killSwitch = q.cmd === "KILL"; if (!worker.killSwitch) worker.killReason = null; writeAtomic(path.join(DATA, "worker.json"), worker); log("Kill-Switch", worker.killSwitch); return send(res, 200, { ok: true, killSwitch: worker.killSwitch }, origin); }
       if (!targets.length) return send(res, 404, { error: "Bot unbekannt" }, origin);
       for (const b of targets) {
         if (q.cmd === "RISK") { const r = Math.min(3, Math.max(0.1, +q.riskPct || 1)); b.s.riskPct = r; MM.note(b.s, nowS(), "CONTROL", `Risiko je Trade auf ${r} % gesetzt (Verlust am SL)`, "info"); }
