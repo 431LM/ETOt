@@ -66,6 +66,23 @@ function ProgressService.Grant(player: Player, reward: Quests.Reward, source: st
 			table.insert(lines, n .. "× " .. Config.Eggs[id].name)
 		end
 	end
+	if reward.ores then
+		for id, n in reward.ores do
+			if Config.Ores[id] then
+				data.ores[id] = (data.ores[id] or 0) + n
+				table.insert(lines, n .. "× " .. Config.Ores[id].name)
+			end
+		end
+		ProgressService.CheckState(player)
+	end
+	if reward.boxes then
+		for id, n in reward.boxes do
+			if Config.Boxes[id] then
+				data.boxes[id] = (data.boxes[id] or 0) + n
+				table.insert(lines, n .. "× " .. Config.Boxes[id].name)
+			end
+		end
+	end
 	if reward.boost then
 		ctx.AddBoost(player, reward.boost.kind, reward.boost.minutes)
 		table.insert(lines, "Boost: " .. reward.boost.kind .. " " .. reward.boost.minutes .. " Min")

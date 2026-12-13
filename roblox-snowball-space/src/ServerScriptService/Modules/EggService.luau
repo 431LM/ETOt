@@ -75,6 +75,14 @@ function EggService.Hatch(player: Player, eggId: any): (boolean, string?)
 	local id = EggService.Roll(EggService.Weights(eggId, data.maxPlanet, luck), rng:NextNumber())
 	local isNew = (data.monsters[id] or 0) == 0
 	data.monsters[id] = (data.monsters[id] or 0) + 1
+	local mut = Config.RollMutation(function()
+		return rng:NextNumber()
+	end, luck)
+	if mut then
+		local bucket = data.mutants[id] or {}
+		data.mutants[id] = bucket
+		bucket[mut] = (bucket[mut] or 0) + 1
+	end
 	data.discovered[id] = true
 	data.totalCaptured += 1
 	data.stats.hatched = (data.stats.hatched or 0) + 1
@@ -82,7 +90,7 @@ function EggService.Hatch(player: Player, eggId: any): (boolean, string?)
 	ctx.Progress.AddXp(player, Config.Xp.hatch)
 	ctx.Progress.Track(player, "hatch", eggId, 1)
 	ctx.Progress.Track(player, "photo", id, 1)
-	ctx.Remotes.Hatch:FireClient(player, eggId, id, isNew)
+	ctx.Remotes.Hatch:FireClient(player, eggId, id, isNew, mut)
 	ctx.MarkDirty(player)
 	return true, nil
 end

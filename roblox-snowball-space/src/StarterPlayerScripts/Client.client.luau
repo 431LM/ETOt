@@ -444,30 +444,31 @@ end
 
 -- Enthüllung einer Kreatur (Fang, Ei): der besondere Sammelmoment
 local revealing = false
-local function revealCreature(monsterId: string, headline: string, isNew: boolean)
+local function revealCreature(monsterId: string, headline: string, isNew: boolean, mut: string?)
 	if not ui.overlay then
 		return
 	end
 	local def = Config.Enemies[monsterId]
-	local color = rarityColor(def.rarity)
+	local mdef = mut and Config.MutationById[mut]
+	local color = if mdef then mdef.color else rarityColor(def.rarity)
 	local rank = rarityRank(def.rarity)
-	local grand = rank >= Config.RarityOrder.Legendary
+	local grand = rank >= Config.RarityOrder.Legendary or (mdef ~= nil and mdef.mult >= 5)
 	revealing = true
 	local layer = new("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = PAL.Void, BackgroundTransparency = 1, ZIndex = 70, Parent = ui.overlay })
 	TweenService:Create(layer, M.Normal, { BackgroundTransparency = if grand then 0.25 else 0.45 }):Play()
-	if rank >= Config.RarityOrder.Rare then
+	if rank >= Config.RarityOrder.Rare or mdef then
 		rays(layer, color, 70)
 	end
 	local card = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.48), Size = Kit.size(420, 420), BackgroundTransparency = 1, ZIndex = 71, Parent = layer })
 	Kit.label({ Text = headline, Size = UDim2.new(1, 0, 0, px(18)), TextColor3 = PAL.Frost, MaxText = 14, ZIndex = 72, Parent = card })
 	local vp = Kit.viewport({ Position = UDim2.fromOffset(px(60), px(24)), Size = Kit.size(300, 250), ZIndex = 72, Parent = card })
-	Preview.monster(vp, monsterId, true)
-	local name = Kit.display({ Text = def.name, Position = UDim2.fromOffset(0, px(276)), Size = UDim2.new(1, 0, 0, px(50)), TextColor3 = if grand then color else PAL.Ice, MaxText = 44, ZIndex = 72, Parent = card })
+	Preview.monster(vp, monsterId, true, mut)
+	local name = Kit.display({ Text = Config.MutatedName(monsterId, mut), Position = UDim2.fromOffset(0, px(276)), Size = UDim2.new(1, 0, 0, px(50)), TextColor3 = if grand then color else PAL.Ice, MaxText = 44, ZIndex = 72, Parent = card })
 	local tagRow = new("Frame", { Position = UDim2.fromOffset(0, px(330)), Size = UDim2.new(1, 0, 0, px(18)), BackgroundTransparency = 1, ZIndex = 72, Parent = card })
-	Kit.label({ Text = def.rarity .. (if def.boss then " · Wächter" else ""), Size = UDim2.fromScale(1, 1), TextColor3 = color, MaxText = 14, ZIndex = 72, Parent = tagRow })
+	Kit.label({ Text = def.rarity .. (if def.boss then " · Wächter" else "") .. (if mdef then " · MUTATION ×" .. tostring(mdef.mult) else ""), Size = UDim2.fromScale(1, 1), TextColor3 = color, MaxText = 14, ZIndex = 72, Parent = tagRow })
 	Kit.diamond(tagRow, 6, color, { Position = UDim2.new(0.5, -px(90), 0.5, 0), ZIndex = 72 })
 	Kit.diamond(tagRow, 6, color, { Position = UDim2.new(0.5, px(90), 0.5, 0), ZIndex = 72 })
-	Kit.text({ Text = "+" .. fmt(def.income) .. " Münzen pro Sekunde in deiner Scheune", Position = UDim2.fromOffset(0, px(356)), Size = UDim2.new(1, 0, 0, px(20)), TextColor3 = PAL.Gold, MaxText = 15, ZIndex = 72, Parent = card })
+	Kit.text({ Text = "+" .. fmt(def.income * Config.MutationMult(mut)) .. " Münzen pro Sekunde in deiner Scheune", Position = UDim2.fromOffset(0, px(356)), Size = UDim2.new(1, 0, 0, px(20)), TextColor3 = PAL.Gold, MaxText = 15, ZIndex = 72, Parent = card })
 	if isNew then
 		Kit.label({ Text = "Neu im Fotoalbum", Position = UDim2.fromOffset(0, px(384)), Size = UDim2.new(1, 0, 0, px(16)), TextColor3 = PAL.Aurora, MaxText = 12, ZIndex = 72, Parent = card })
 	end
@@ -532,7 +533,7 @@ local function rewardCard(title: string, lines: { string })
 end
 
 -- Ei ausbrüten: das Ei zittert, bricht in einem Lichtblitz auf, die Kreatur erscheint
-local function hatchAnimation(eggId: string, monsterId: string, isNew: boolean)
+local function hatchAnimation(eggId: string, monsterId: string, isNew: boolean, mut: string?)
 	if not ui.overlay then
 		return
 	end
@@ -550,7 +551,7 @@ local function hatchAnimation(eggId: string, monsterId: string, isNew: boolean)
 	task.delay(1.2, function()
 		layer:Destroy()
 		flash(egg.color, 0.8)
-		revealCreature(monsterId, egg.name, isNew)
+		revealCreature(monsterId, egg.name, isNew, mut)
 	end)
 end
 
@@ -1066,8 +1067,21 @@ local function renderCollection(w: Window)
 			Kit.diamond(tag, 5, color, { Position = UDim2.fromOffset(px(3), px(7)), ZIndex = 32 })
 			Kit.label({ Text = def.rarity .. (if def.boss then " · Wächter" elseif def.eventOnly then " · Event" else ""), Position = UDim2.fromOffset(px(12), 0), Size = UDim2.new(1, -px(12), 1, 0), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = color, MaxText = 10, ZIndex = 32, Parent = tag })
 			Kit.display({ Text = if seen then def.name else "Unbekannt", Position = UDim2.fromOffset(px(10), px(152)), Size = UDim2.new(1, -px(20), 0, px(24)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = if seen then PAL.Ice else PAL.Frost, MaxText = 18, ZIndex = 32, Parent = c })
+			local mutLine = ""
+			local muts = state and state.mutants and state.mutants[id]
+			if muts then
+				local ml = {}
+				for _, m in Config.Mutations do
+					if (muts[m.id] or 0) > 0 then
+						table.insert(ml, m.name .. " ×" .. muts[m.id])
+					end
+				end
+				if #ml > 0 then
+					mutLine = "  ·  " .. table.concat(ml, ", ")
+				end
+			end
 			local info = if seen
-				then string.format("%s / s%s\n%s", fmt(def.income), if count > 0 then "  ·  ×" .. count else "", def.lore)
+				then string.format("%s / s%s%s\n%s", fmt(def.income), if count > 0 then "  ·  ×" .. count else "", mutLine, def.lore)
 				else "Gesichtet: " .. def.location
 			Kit.text({ Text = info, Position = UDim2.fromOffset(px(10), px(180)), Size = UDim2.new(1, -px(20), 0, px(44)), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = PAL.Frost, MaxText = 12, ZIndex = 32, Parent = c })
 		end
@@ -1088,8 +1102,79 @@ local function renderCollection(w: Window)
 			end
 			summary.Text = string.upper(string.format("Im Album %d / %d   ·   Arten %d   ·   Podeste %d / %d", discovered, #monsterOrder, owned, math.min(used, state.slots), state.slots))
 		end)
+	elseif w.tab == "Glück" then
+		local giftHead = heading(w, "Glücksboxen", 0, "Gratis: Spielzeit-Geschenk, Erzbrocken, besiegte Monster und Wächter. Oder im Shop kaufen.")
+		local giftLabel = Kit.label({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -px(4), 0, 0), Size = Kit.size(260, 18), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = PAL.GoldBright, MaxText = 12, ZIndex = 33, Parent = giftHead })
+		local shopKey = { wood = "SilverBox3", silver = "SilverBox3", gold = "GoldBox", mythic = "MythicBox" }
+		for i, boxId in Config.BoxOrder do
+			local box = Config.Boxes[boxId]
+			local r = card(w.content, { Size = UDim2.new(1, 0, 0, px(96)), LayoutOrder = i }, box.color)
+			Kit.display({ Text = box.icon, Position = UDim2.fromOffset(px(12), px(14)), Size = Kit.size(64, 64), MaxText = 48, ZIndex = 32, Parent = r })
+			local title = Kit.display({ Position = UDim2.fromOffset(px(88), px(10)), Size = UDim2.new(1, -px(330), 0, px(26)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = box.color, MaxText = 20, ZIndex = 32, Parent = r })
+			local total = 0
+			for _, l in box.loot do
+				total += l.weight
+			end
+			local parts = {}
+			for _, l in box.loot do
+				local what = if l.jackpot then "JACKPOT"
+					elseif l.box then Config.Boxes[l.box].name
+					elseif l.egg then Config.Eggs[l.egg].name
+					elseif l.planetEgg then l.planetEgg .. "× Dimensions-Ei"
+					elseif l.boost then "Boost " .. l.boost.minutes .. " Min"
+					elseif l.ores then "Erz"
+					else "Münzen"
+				table.insert(parts, string.format("%s %d %%", what, math.floor(l.weight / total * 100 + 0.5)))
+			end
+			Kit.text({ Text = table.concat(parts, " · "), Position = UDim2.fromOffset(px(88), px(40)), Size = UDim2.new(1, -px(330), 0, px(48)), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = PAL.Frost, MaxText = 12, ZIndex = 32, Parent = r }).TextWrapped = true
+			local open = Kit.button({ AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -px(14), 0.5, -px(20)), Size = Kit.size(150, 36), ZIndex = 33, Parent = r }, box.color, function()
+				if state and (state.boxes[boxId] or 0) > 0 then
+					local ok, msg = R.OpenBox:InvokeServer(boxId)
+					if not ok and msg then
+						toast(msg, PAL.Red)
+					end
+				end
+			end)
+			local product = Shop.ProductByKey[shopKey[boxId]]
+			local buy = Kit.button({ AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -px(14), 0.5, px(22)), Size = Kit.size(150, 30), ZIndex = 33, Parent = r }, PAL.Gold, function()
+				if product and product.id ~= 0 then
+					buyProduct(product)
+				else
+					openWindow("Shop", "Angebote")
+				end
+			end)
+			buy.Text = if product then "KAUFEN · " .. product.name else "SHOP"
+			Kit.tone(buy, PAL.Gold, "outline")
+			onUpdate(w, function()
+				if not state then
+					return
+				end
+				local n = (state.boxes and state.boxes[boxId]) or 0
+				title.Text = box.name .. (if n > 0 then "  ×" .. n else "")
+				if n > 0 then
+					open.Text = "ÖFFNEN"
+					Kit.tone(open, box.color, "filled")
+				else
+					open.Text = "KEINE"
+					Kit.tone(open, PAL.Frost, "muted")
+				end
+			end)
+		end
+		onUpdate(w, function()
+			if state and state.giftIn then
+				local m = math.max(1, math.ceil(state.giftIn / 60))
+				giftLabel.Text = "Nächstes Gratis-Geschenk in " .. m .. " Min"
+			end
+		end)
+		heading(w, "Mutationen", 10, "Jedes Monster kann mutiert erscheinen (auch aus Eiern). Mutierte Monster bringen in der Scheune mehr Münzen.")
+		for i, m in Config.Mutations do
+			local row = card(w.content, { Size = UDim2.new(1, 0, 0, px(34)), LayoutOrder = 10 + i }, m.color)
+			Kit.display({ Text = m.name, Position = UDim2.fromOffset(px(14), px(4)), Size = UDim2.new(0.4, 0, 1, -px(8)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = m.color, MaxText = 18, ZIndex = 32, Parent = row })
+			Kit.label({ Text = string.format("Chance 1 : %d", math.floor(1 / m.chance + 0.5)), Position = UDim2.fromScale(0.4, 0), Size = UDim2.new(0.3, 0, 1, 0), TextColor3 = PAL.Frost, MaxText = 12, ZIndex = 32, Parent = row })
+			Kit.label({ Text = "×" .. tostring(m.mult) .. " Einkommen", Position = UDim2.fromScale(0.7, 0), Size = UDim2.new(0.3, -px(10), 1, 0), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = PAL.GoldBright, MaxText = 12, ZIndex = 32, Parent = row })
+		end
 	else
-		heading(w, "Eier", 0, "Aus Truhen, Quests und der Login-Serie. Die Chancen sind exakt die des Servers.")
+		heading(w, "Eier", 0, "Aus Truhen, Quests, Glücksboxen und dem Spielzeit-Geschenk. Die Chancen sind exakt die des Servers.")
 		for i, eggId in Config.EggOrder do
 			local egg = Config.Eggs[eggId]
 			local r = card(w.content, { Size = UDim2.new(1, 0, 0, px(132)), LayoutOrder = i }, egg.color)
@@ -1972,7 +2057,7 @@ local function buildUI()
 
 	windows = {}
 	makeWindow("Shop", { "Angebote", "Pässe" }, renderShop)
-	makeWindow("Collection", { "Monster", "Eier" }, renderCollection)
+	makeWindow("Collection", { "Monster", "Eier", "Glück" }, renderCollection)
 	makeWindow("Planets", nil, renderPlanets)
 	makeWindow("Quests", { "Aufträge", "Geschichte" }, renderQuests)
 	makeWindow("Weapons", { "Spitzhacke", "Waffen", "Rüstung", "Trophäen", "Kamera" }, renderGear)
@@ -2584,7 +2669,7 @@ local function showBankQueue()
 		return
 	end
 	local item = table.remove(bankQueue, 1)
-	revealCreature(item.id, "Foto gerettet", item.new)
+	revealCreature(item.id, "Foto gerettet", item.new, item.mut)
 	task.spawn(function()
 		while revealing do
 			task.wait(0.2)
@@ -2825,7 +2910,7 @@ end)
 R.Capture.OnClientEvent:Connect(function(info: any)
 	if info.kind == "snap" then
 		local def = Config.Enemies[info.id]
-		banner("KLICK", PAL.Ice, string.format("%s geblendet · %.1f s – dann lauf! (Film %d/%d)", if def then def.name else "?", info.stun or 0, info.carried, info.max), 1.6)
+		banner("KLICK", PAL.Ice, string.format("%s geblendet · %.1f s – dann lauf! (Film %d/%d)", if def then Config.MutatedName(info.id, info.mut) else "?", info.stun or 0, info.carried, info.max), 1.6)
 		stopFocus()
 		refresh()
 	elseif info.kind == "bank" then
@@ -2839,8 +2924,8 @@ R.Capture.OnClientEvent:Connect(function(info: any)
 	end
 end)
 
-R.Hatch.OnClientEvent:Connect(function(eggId: string, monsterId: string, isNew: boolean)
-	hatchAnimation(eggId, monsterId, isNew)
+R.Hatch.OnClientEvent:Connect(function(eggId: string, monsterId: string, isNew: boolean, mut: string?)
+	hatchAnimation(eggId, monsterId, isNew, mut)
 end)
 
 -- Story-Karte: Kapitel oder Tagebuchseite als dunkles Pergament
@@ -2965,7 +3050,22 @@ R.Reward.OnClientEvent:Connect(function(info: any)
 		if info.boss or info.elite then
 			banner(if info.boss then "WÄCHTER BESIEGT" else "ELITE BESIEGT", if info.boss then PAL.GoldBright else PAL.Nebula, table.concat(parts, " · "), 2.4)
 		else
-			toast((if def then def.name .. " besiegt: " else "Besiegt: ") .. table.concat(parts, " · "), PAL.GoldBright)
+			toast((if def then Config.MutatedName(info.id, info.mut) .. " besiegt: " else "Besiegt: ") .. table.concat(parts, " · "), PAL.GoldBright)
+		end
+	elseif info.kind == "box" then
+		local box = Config.Boxes[info.id]
+		if box then
+			banner(string.upper(box.name) .. (if (info.n or 1) > 1 then " ×" .. info.n else ""), box.color, (if info.reason then clean(info.reason) .. " · " else "") .. "Öffnen unter Sammlung → Glück", 2.2)
+			playSound("reveal")
+		end
+	elseif info.kind == "boxOpen" then
+		local box = Config.Boxes[info.id]
+		if box then
+			flash(box.color, if info.jackpot then 0.7 else 0.35)
+			sparkleBurst({ box.color, PAL.GoldBright, PAL.Ice }, if info.jackpot then 60 else 24)
+			if info.jackpot then
+				shake(0.6, 0.5)
+			end
 		end
 	elseif info.kind == "radio" then
 		radio(info.text, info.chapter)
@@ -3333,6 +3433,7 @@ terrainParams.FilterType = Enum.RaycastFilterType.Include
 terrainParams.FilterDescendantsInstances = { workspace.Terrain }
 
 -- Wohin trifft die Spitzhacke? 1. getippte Stelle  2. Bildschirmmitte  3. vor die Füße  4. direkt darunter
+local lastFarHint = 0
 local function oreNodes(): Instance?
 	local map = workspace:FindFirstChild("Map")
 	local mine = map and map:FindFirstChild("Mine")
@@ -3359,6 +3460,13 @@ local function digTarget(tapRay: Ray?): (Vector3?, Vector3?, Instance?)
 		local hit = workspace:Raycast(tapRay.Origin, tapRay.Direction.Unit * 250, terrainParams)
 		if hit and usable(hit) then
 			return result(hit)
+		elseif hit and hit.Material ~= Enum.Material.Air then
+			-- zu weit weg: lieber Bescheid sagen als irgendwo anders zu graben
+			if os.clock() - lastFarHint > 3 then
+				lastFarHint = os.clock()
+				toast("Zu weit weg – geh näher heran oder halte GRABEN gedrückt.", PAL.Frost)
+			end
+			return nil, nil, nil
 		end
 	end
 	-- Erzbrocken in Reichweite und ungefähr vor dir haben Vorrang
@@ -3389,17 +3497,18 @@ local function digTarget(tapRay: Ray?): (Vector3?, Vector3?, Instance?)
 			end
 		end
 	end
-	local camPos = camera.CFrame.Position
-	local hit = workspace:Raycast(camPos, camera.CFrame.LookVector * ((camPos - head).Magnitude + reach), terrainParams)
-	if hit and usable(hit) then
-		return result(hit)
-	end
+	-- GRABEN-Knopf: direkt vor den Füßen, dann unter dir, dann geradeaus (Wand), zuletzt Bildmitte
 	local flat = root.CFrame.LookVector * Vector3.new(1, 0, 1)
-	for _, dir in { flat * 4 + Vector3.new(0, -6, 0), Vector3.new(0, -9, 0), flat * 6 } do
+	for _, dir in { flat * 3 + Vector3.new(0, -8, 0), Vector3.new(0, -10, 0), flat * 7, flat * 5 + Vector3.new(0, 4, 0) } do
 		local h = workspace:Raycast(head, dir, terrainParams)
 		if h and usable(h) then
 			return result(h)
 		end
+	end
+	local camPos = camera.CFrame.Position
+	local hit = workspace:Raycast(camPos, camera.CFrame.LookVector * ((camPos - head).Magnitude + reach), terrainParams)
+	if hit and usable(hit) then
+		return result(hit)
 	end
 	return nil, nil, nil
 end

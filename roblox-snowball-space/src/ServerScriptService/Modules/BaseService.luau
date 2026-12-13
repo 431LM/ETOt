@@ -536,25 +536,51 @@ function BaseService.CollectVault(player: Player, silent: boolean?)
 	updateVaultLabel(plot, data)
 end
 
--- Welche Monster werden ausgestellt? Die mit dem höchsten Einkommen zuerst.
+-- Welche Monster werden ausgestellt? Die mit dem höchsten Einkommen zuerst (Mutationen zählen mit).
+-- Ergebnis: Einträge "id" oder "id@mutation"
+local function entryOf(key: string): (string, string?)
+	local at = string.find(key, "@", 1, true)
+	if at then
+		return string.sub(key, 1, at - 1), string.sub(key, at + 1)
+	end
+	return key, nil
+end
+BaseService.EntryOf = entryOf
+
+local function entryIncome(key: string): number
+	local id, mut = entryOf(key)
+	return Config.Enemies[id].income * Config.MutationMult(mut)
+end
+
 local function displayedMonsters(data: any, slots: number): { string }
-	local ids = {}
+	local keys: { string } = {}
 	for id, count in data.monsters do
 		if count > 0 and Config.Enemies[id] then
-			table.insert(ids, id)
+			local mutated = 0
+			for mut, n in (data.mutants and data.mutants[id]) or {} do
+				if Config.MutationById[mut] and n > 0 then
+					n = math.min(n, count - mutated)
+					mutated += n
+					for _ = 1, math.min(n, slots) do
+						table.insert(keys, id .. "@" .. mut)
+					end
+				end
+			end
+			for _ = 1, math.min(count - mutated, slots) do
+				table.insert(keys, id)
+			end
 		end
 	end
-	table.sort(ids, function(a, b)
-		return Config.Enemies[a].income > Config.Enemies[b].income
+	table.sort(keys, function(a, b)
+		local ia, ib = entryIncome(a), entryIncome(b)
+		if ia ~= ib then
+			return ia > ib
+		end
+		return a < b
 	end)
 	local result = {}
-	for _, id in ids do
-		for _ = 1, data.monsters[id] do
-			if #result >= slots then
-				return result
-			end
-			table.insert(result, id)
-		end
+	for i = 1, math.min(slots, #keys) do
+		result[i] = keys[i]
 	end
 	return result
 end
@@ -576,8 +602,8 @@ function BaseService.Refresh(player: Player)
 	local shown = displayedMonsters(data, slots)
 
 	local income = 0
-	for _, id in shown do
-		income += Config.Enemies[id].income
+	for _, key in shown do
+		income += entryIncome(key)
 	end
 	plot.baseIncome = income * Config.BaseIncomeMult(baseLevel)
 	recalcIncome(player, plot, data)
@@ -587,16 +613,21 @@ function BaseService.Refresh(player: Player)
 	if signature ~= plot.signature then
 		plot.signature = signature
 		for i, ped in plot.pedestals do
-			local id = shown[i]
-			if ped.monsterId ~= id or not id then
+			local key = shown[i]
+			local id, mut = nil, nil
+			if key then
+				id, mut = entryOf(key)
+			end
+			if ped.monsterId ~= key or not key then
 				if ped.display then
 					ped.display:Destroy()
 					ped.display = nil
 				end
-				ped.monsterId = id
+				ped.monsterId = key
 				if id then
 					local def = Config.Enemies[id]
 					local model = Models.Build(id, if ped.inside then math.clamp(def.scale * 0.55, 0.55, 1.25) else math.clamp(def.scale * 0.6, 0.6, 1.4))
+					Models.ApplyMutation(model, mut)
 					local top = ped.part.Position + Vector3.new(0, 0.95, 0)
 					local lp = plot.origin:PointToObjectSpace(top)
 					local look = if ped.inside then (plot.origin * CFrame.new(0, 0, lp.Z)).Position else (plot.origin * CFrame.new(lp.X, 0, -100)).Position
@@ -618,13 +649,14 @@ function BaseService.Refresh(player: Player)
 				showLabel(ped.label, false)
 			elseif id then
 				local def = Config.Enemies[id]
-				local color = Config.RarityColors[def.rarity] or OPEN_COLOR
+				local mdef = mut and Config.MutationById[mut]
+				local color = if mdef then mdef.color else Config.RarityColors[def.rarity] or OPEN_COLOR
 				ped.top.Color = OPEN_COLOR:Lerp(color, 0.25)
 				ped.top.Transparency = 0
 				ped.ring.Color = color
-				ped.label.Text = def.name
-				ped.label.TextColor3 = if (Config.RarityOrder[def.rarity] or 1) >= 5 then color else PAL.Ice
-				ped.income.Text = "+" .. Util.Format(def.income * Config.BaseIncomeMult(baseLevel)) .. " / s"
+				ped.label.Text = Config.MutatedName(id, mut)
+				ped.label.TextColor3 = if mdef or (Config.RarityOrder[def.rarity] or 1) >= 5 then color else PAL.Ice
+				ped.income.Text = "+" .. Util.Format(def.income * Config.MutationMult(mut) * Config.BaseIncomeMult(baseLevel)) .. " / s" .. (if mdef then "  (×" .. tostring(mdef.mult) .. ")" else "")
 				showLabel(ped.label, true)
 			else
 				ped.top.Color = OPEN_COLOR

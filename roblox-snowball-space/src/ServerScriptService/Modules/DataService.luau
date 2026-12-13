@@ -11,6 +11,10 @@ export type PlayerData = {
 	snow: number,
 	upgrades: { [string]: number },
 	monsters: { [string]: number },
+	mutants: { [string]: { [string]: number } }, -- Mutationen je Monster (Teilmenge von monsters)
+	boxes: { [string]: number },
+	giftAt: number, -- Spielzeit (s) bis zum nächsten Gratis-Geschenk
+	giftCount: number,
 	maxPlanet: number,
 	vault: number,
 	lastIncome: number,
@@ -81,6 +85,10 @@ local function defaultData(): PlayerData
 		snow = 0,
 		upgrades = upgrades,
 		monsters = {},
+		mutants = {},
+		boxes = { wood = 1 },
+		giftAt = 0,
+		giftCount = 0,
 		maxPlanet = 0,
 		vault = 0,
 		lastIncome = 0,

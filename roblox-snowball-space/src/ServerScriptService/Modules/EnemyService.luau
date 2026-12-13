@@ -1,7 +1,9 @@
 -- EnemyService: Monster in den Dimensionen und in der Mine – Kampf und Foto-Mechanik.
 --   Kampf:   Waffen machen Schaden. Besiegte Monster lassen ihre Trophäe fallen (+XP, Münzen, manchmal Rissscherben).
 --   Elite:   ~8 % tragen eine Aura: mehr Leben, mehr Schaden, dreifache Beute. Wächter haben immer eine Boss-Aura.
---   Ruhe:    Monster wandern, drehen den Kopf zu dir. Seltene schleichen näher, wenn du wegschaust. Sie greifen NIE von selbst an.
+--   Ruhe:    Monster wandern, drehen den Kopf zu dir. Seltene schleichen näher, wenn du wegschaust.
+--   Fairness: höchstens EIN Monster greift dich von selbst an; nach Treffer/Sieg ein paar Sekunden Ruhe;
+--            Nachschub erscheint weit weg von Spielern.
 --   Foto:    FOTO halten, bis der Sucher scharf ist (Server prüft Reichweite, Blickkegel, Sichtlinie, Fokuszeit).
 --   Blitz:   Das Monster ist kurz geblendet – dann JAGT es dich. Tempo = dein Lauftempo × Faktor (<1): immer schaffbar, aber knapp.
 --   Rettung: Erreichst du den Lichtkreis, ist das Foto gerettet: das Monster erscheint auf einem Podest deiner Scheune.
@@ -45,12 +47,13 @@ type Enemy = {
 	hp: number,
 	maxHp: number,
 	elite: boolean,
+	mut: string?,
 	nextHit: number,
 	lightSince: number,
 	bar: Frame?,
 }
 
-type Carried = { uid: number, id: string, enemy: Enemy, boss: boolean, event: boolean }
+type Carried = { uid: number, id: string, enemy: Enemy, boss: boolean, event: boolean, mut: string? }
 
 local ctx: any
 local enemies: { Enemy } = {}
@@ -71,6 +74,8 @@ local lastPhoto: { [Player]: number } = {}
 local emergencyReady: { [Player]: number } = {}
 local catching: { [Player]: boolean } = {}
 local minePlanets: { any } = {}
+local calmUntil: { [Player]: number } = {}
+local lastRefill: { [number]: number } = {}
 
 local TICK = 1 / 20
 local FLAT = Vector3.new(1, 0, 1)
@@ -160,6 +165,54 @@ local function playersOn(planet: any): { Player }
 		end
 	end
 	return list
+end
+
+-- wie viele Monster jagen diesen Spieler gerade (Ausholen, Jagd, kurz geblendet mit Ziel)?
+local function huntersOf(player: Player): (number, boolean)
+	local n, boss = 0, false
+	for _, e in enemies do
+		if e.hunter == player and not e.dead and (e.state == "hunt" or e.state == "stunned") then
+			n += 1
+			boss = boss or e.isBoss
+		end
+	end
+	return n, boss
+end
+
+-- Darf ein weiteres Monster diesen Spieler von selbst angreifen? Nur eins zur Zeit, nach Treffer/Sieg kurz Ruhe.
+local function mayAggro(player: Player, isBoss: boolean): boolean
+	if (calmUntil[player] or 0) > os.clock() then
+		return false
+	end
+	local n, bossHunting = huntersOf(player)
+	local cap = Config.Combat.maxHunters + (if isBoss and not bossHunting then 1 else 0)
+	return n < cap
+end
+
+-- Nachschub erscheint weit weg von allen Spielern (nie direkt neben dir nach einem Sieg)
+local function spawnPoint(planet: any): Vector3
+	local roots = {}
+	for _, p in playersOn(planet) do
+		local r = rootOf(p)
+		if r then
+			table.insert(roots, r.Position)
+		end
+	end
+	local best, bestD = planet.center, -1
+	for _ = 1, 30 do
+		local p = randomPoint(planet, 40)
+		local d = math.huge
+		for _, rp in roots do
+			d = math.min(d, flatDist(p, rp))
+		end
+		if d >= Config.Combat.spawnAway then
+			return p
+		end
+		if d > bestD then
+			best, bestD = p, d
+		end
+	end
+	return best
 end
 
 local function cameraOf(data: any): any
@@ -287,7 +340,19 @@ local function spawnEnemy(planet: any, id: string, isBoss: boolean, at: Vector3?
 			model = Models.Build(id, scale * cap / h)
 		end
 	end
-	local pos = keepOutOfLight(planet, clampToArea(planet, at or randomPoint(planet, 50)))
+	-- Mutation: Glück-Boost eines Spielers im Gebiet oder das Schwarze Loch verdoppeln die Chance
+	local luck = if workspace:GetAttribute("BlackHoleActive") then 2 else 1
+	for _, p in playersOn(planet) do
+		if ctx.HasBoost(p, "luck") then
+			luck *= 2
+			break
+		end
+	end
+	local mut = Config.RollMutation(function()
+		return rng:NextNumber()
+	end, luck)
+	Models.ApplyMutation(model, mut)
+	local pos = keepOutOfLight(planet, clampToArea(planet, at or spawnPoint(planet)))
 	local yaw = CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0)
 	model:PivotTo(CFrame.new(pos) * yaw)
 	nextUid += 1
@@ -320,6 +385,7 @@ local function spawnEnemy(planet: any, id: string, isBoss: boolean, at: Vector3?
 		hp = Config.EnemyHp(id, elite),
 		maxHp = Config.EnemyHp(id, elite),
 		elite = elite,
+		mut = mut,
 		nextHit = 0,
 		lightSince = 0,
 		bar = nil,
@@ -415,6 +481,7 @@ local function catchPlayer(player: Player, enemy: Enemy)
 	carried[player] = {}
 	player:SetAttribute("Carried", 0)
 	releaseHunters(player, 3)
+	calmUntil[player] = os.clock() + 10
 	if data then
 		data.stats.caught = (data.stats.caught or 0) + 1
 	end
@@ -490,7 +557,8 @@ local function hitPlayer(player: Player, enemy: Enemy)
 		end
 	end
 	local armor = Config.ArmorById[data.equippedArmor]
-	local dmg = Config.EnemyDamage(enemy.id, enemy.elite) * (1 - (if armor then armor.defense else 0))
+	local dmg = Config.EnemyDamage(enemy.id, enemy.elite) * Config.Combat.damageMult * (1 - (if armor then armor.defense else 0))
+	calmUntil[player] = math.max(calmUntil[player] or 0, os.clock() + Config.Combat.calmAfterHit)
 	if humanoid.Health - dmg <= 1 then
 		catchPlayer(player, enemy)
 		return
@@ -519,11 +587,19 @@ local function killEnemy(enemy: Enemy, player: Player)
 		end
 	end
 	despawn(enemy, false)
+	calmUntil[player] = os.clock() + Config.Combat.calmAfterKill
+	-- die anderen Monster in der Nähe weichen kurz zurück statt sofort nachzusetzen
+	for _, other in enemies do
+		if other.planet == enemy.planet and other.state == "idle" and flatDist(other.pos, enemy.pos) < 30 then
+			local away = (other.pos - enemy.pos) * FLAT
+			other.wander = keepOutOfLight(other.planet, clampToArea(other.planet, other.pos + (if away.Magnitude > 0.1 then away.Unit else Vector3.xAxis) * 18))
+		end
+	end
 	ctx.FX(at, { kind = "kill", at = at, size = enemy.height, color = if enemy.isBoss then Color3.fromRGB(235, 64, 82) elseif enemy.elite then Color3.fromRGB(180, 90, 255) else Config.RarityColors[def.rarity] }, nil, 250)
 	if not data then
 		return
 	end
-	local mult = (if enemy.isBoss then C.bossReward else 1) * (if enemy.elite then C.eliteReward else 1)
+	local mult = (if enemy.isBoss then C.bossReward else 1) * (if enemy.elite then C.eliteReward else 1) * math.sqrt(Config.MutationMult(enemy.mut))
 	local coins = ctx.AddCoins(player, math.max(1, math.floor(def.coins * C.coinShare * mult)), true)
 	local xp = math.floor((C.killXp[def.rarity] or 10) * mult)
 	ctx.Progress.AddXp(player, xp)
@@ -564,7 +640,17 @@ local function killEnemy(enemy: Enemy, player: Player)
 		end
 	end
 	dropCamera(player, data, enemy.id)
-	ctx.Remotes.Reward:FireClient(player, { kind = "kill", id = enemy.id, coins = coins, xp = xp, trophy = trophy, trophyN = trophyN, shards = shards, elite = enemy.elite, boss = enemy.isBoss })
+	if enemy.isBoss then
+		ctx.Boxes.Drop(player, "boss", def.name .. " besiegt")
+		if enemy.planet.mine then
+			ctx.Boxes.Drop(player, "bossMine", "Wächter der Tiefe")
+		end
+	elseif enemy.elite then
+		ctx.Boxes.Drop(player, "elite", "Elite besiegt")
+	else
+		ctx.Boxes.Drop(player, "kill", def.name .. " besiegt")
+	end
+	ctx.Remotes.Reward:FireClient(player, { kind = "kill", id = enemy.id, mut = enemy.mut, coins = coins, xp = xp, trophy = trophy, trophyN = trophyN, shards = shards, elite = enemy.elite, boss = enemy.isBoss })
 	ctx.Sound(player, "kill")
 	ctx.MarkDirty(player)
 end
@@ -679,9 +765,16 @@ function EnemyService.Bank(player: Player)
 		local def = Config.Enemies[c.id]
 		local isNew = (data.monsters[c.id] or 0) == 0
 		data.monsters[c.id] = (data.monsters[c.id] or 0) + 1
+		if c.mut then
+			local bucket = data.mutants[c.id] or {}
+			data.mutants[c.id] = bucket
+			bucket[c.mut] = (bucket[c.mut] or 0) + 1
+			ctx.Progress.Track(player, "mutant", c.mut, 1)
+		end
 		data.discovered[c.id] = true
 		data.totalCaptured += 1
-		totalCoins += ctx.AddCoins(player, def.coins, true)
+		local coins = math.floor(def.coins * Config.MutationMult(c.mut))
+		totalCoins += ctx.AddCoins(player, coins, true)
 		ctx.Progress.AddXp(player, if c.boss then Config.Xp.boss else Config.Xp.photo)
 		ctx.Progress.Track(player, "photo", c.id, 1)
 		if c.boss then
@@ -695,7 +788,7 @@ function EnemyService.Bank(player: Player)
 			end
 		end
 		dropCamera(player, data, c.id)
-		table.insert(results, { id = c.id, new = isNew, coins = def.coins })
+		table.insert(results, { id = c.id, new = isNew, coins = coins, mut = c.mut })
 		despawn(c.enemy, true)
 	end
 	data.stats.escapes = (data.stats.escapes or 0) + 1
@@ -802,6 +895,9 @@ function EnemyService.Focus(player: Player, on: boolean)
 		if (Config.RarityOrder[target.def.rarity] or 1) < 3 and not target.isBoss and not target.elite then
 			return
 		end
+		if not mayAggro(player, target.isBoss) then
+			return
+		end
 		target.hunter = player
 		setState(target, "hunt")
 		ctx.Remotes.FX:FireClient(player, { kind = "noticed", uid = target.uid, id = target.id, boss = target.isBoss })
@@ -865,11 +961,11 @@ function EnemyService.Photo(player: Player, dir: Vector3, uid: number?)
 	target.hunter = player
 	target.stunUntil = now + Config.StunTime(data.upgrades.flash or 0, cam.flash)
 	setState(target, "stunned")
-	table.insert(list, { uid = target.uid, id = target.id, enemy = target, boss = target.isBoss, event = target.isEvent })
+	table.insert(list, { uid = target.uid, id = target.id, enemy = target, boss = target.isBoss, event = target.isEvent, mut = target.mut })
 	player:SetAttribute("Carried", #list)
 	data.totalPhotos = (data.totalPhotos or 0) + 1
 	ctx.FX(root.Position, { kind = "flash", at = root.Position + Vector3.new(0, 1.5, 0), target = target.pos + Vector3.new(0, target.height * 0.55, 0), color = cam.color, owner = player.UserId }, nil, 200)
-	ctx.Remotes.Capture:FireClient(player, { kind = "snap", id = target.id, uid = target.uid, carried = #list, max = max, stun = target.stunUntil - now, boss = target.isBoss })
+	ctx.Remotes.Capture:FireClient(player, { kind = "snap", id = target.id, mut = target.mut, uid = target.uid, carried = #list, max = max, stun = target.stunUntil - now, boss = target.isBoss })
 	ctx.Sound(player, "shutter")
 	ctx.Progress.Track(player, "snap", target.id, 1)
 	ctx.MarkDirty(player)
@@ -1097,8 +1193,8 @@ local function updateEnemy(enemy: Enemy, players: { Player }, dt: number, now: n
 		end
 	end
 	-- In der Mine, Elite-Monster und Wächter greifen von selbst an
-	local aggro = if enemy.isBoss then Config.Combat.bossAggro elseif planet.mine then Config.Combat.aggroRange elseif enemy.elite then 16 else 0
-	if nearest and nearestRoot and aggro > 0 and nearestDist < aggro and not inLight(planet, nearestRoot.Position) and now >= enemy.stunUntil then
+	local aggro = if enemy.isBoss then Config.Combat.bossAggro elseif planet.mine then Config.Combat.aggroRange elseif enemy.elite then 12 else 0
+	if nearest and nearestRoot and aggro > 0 and nearestDist < aggro and not inLight(planet, nearestRoot.Position) and now >= enemy.stunUntil and mayAggro(nearest, enemy.isBoss) then
 		enemy.hunter = nearest
 		setState(enemy, "hunt")
 		ctx.Remotes.FX:FireClient(nearest, { kind = "aggro", uid = enemy.uid, id = enemy.id, boss = enemy.isBoss, elite = enemy.elite })
@@ -1241,6 +1337,7 @@ function EnemyService.CleanupPlayer(player: Player)
 	lastPhoto[player] = nil
 	emergencyReady[player] = nil
 	catching[player] = nil
+	calmUntil[player] = nil
 end
 
 -- beim Verlassen einer Dimension (Teleport/Heimweg): Jäger geben auf, mitgetragene Fotos gehen verloren
@@ -1309,8 +1406,15 @@ function EnemyService.Init(c: any)
 			task.wait(4)
 			local now = os.clock()
 			for _, planet in areas do
-				if countFor(planet.index) < planet.def.maxEnemies then
+				if countFor(planet.index) < planet.def.maxEnemies and now >= (lastRefill[planet.index] or 0) then
+					lastRefill[planet.index] = now + Config.Combat.refillDelay
 					local enemy = spawnEnemy(planet, rollPlanetEnemy(planet), false)
+					local mdef = enemy.mut and Config.MutationById[enemy.mut]
+					if mdef and mdef.mult >= 5 then
+						for _, player in playersOn(planet) do
+							ctx.Notify(player, string.format("Eine %s-Mutation ist aufgetaucht: %s (×%s Einkommen)!", mdef.name, Config.MutatedName(enemy.id, enemy.mut), tostring(mdef.mult)), mdef.color)
+						end
+					end
 					if enemy.def.rarity == "Secret" then
 						for _, player in playersOn(planet) do
 							ctx.Notify(player, "Etwas Seltenes ist erschienen: " .. enemy.def.name .. ". Halte die Kamera bereit.", Config.RarityColors.Secret)

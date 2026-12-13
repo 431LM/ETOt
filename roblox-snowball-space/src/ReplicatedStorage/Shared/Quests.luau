@@ -11,6 +11,8 @@ export type Reward = {
 	planetEgg: number?, -- Ei des höchsten freigeschalteten Planeten
 	boost: { kind: string, minutes: number }?,
 	xp: number?,
+	ores: { [string]: number }?,
+	boxes: { [string]: number }?,
 }
 
 export type Quest = {

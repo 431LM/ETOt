@@ -1286,6 +1286,86 @@ end
 -- Erzbrocken: Fels mit herausragenden Kristallen in Erzfarbe (gut sichtbar, auch im Dunkeln)
 -- Pivot liegt in der Mitte des Felsens. Der Fels (PrimaryPart) ist das Trefferziel.
 ----------------------------------------------------------------------
+-- Mutation: färbt das Monster ein (Augen/Leuchtteile bleiben), dazu Aura und Funken in der Mutationsfarbe.
+function Models.ApplyMutation(model: Model, mutId: string?)
+	local m = mutId and Config.MutationById[mutId]
+	if not m then
+		return
+	end
+	model:SetAttribute("Mutation", m.id)
+	local i = 0
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d.Transparency < 0.95 then
+			i += 1
+			local part = d :: BasePart
+			local color = m.color
+			if m.id == "rainbow" then
+				color = Config.RainbowColors[(i % #Config.RainbowColors) + 1]
+			end
+			if part.Material == Enum.Material.Neon then
+				-- Augen und Glut leuchten in der Mutationsfarbe nach
+				part.Color = part.Color:Lerp(color, 0.6)
+			else
+				part.Color = part.Color:Lerp(color, if m.id == "shadow" then 0.7 else 0.55)
+				if m.material ~= Enum.Material.Neon then
+					part.Material = m.material
+				elseif part.Size.Magnitude < 2.5 then
+					part.Material = Enum.Material.Neon
+				end
+			end
+		end
+	end
+	local root = model.PrimaryPart
+	if not root then
+		return
+	end
+	local light = Instance.new("PointLight")
+	light.Name = "MutationGlow"
+	light.Color = m.color
+	light.Range = if m.glow then 14 else 9
+	light.Brightness = if m.glow then 1.4 else 0.7
+	light.Shadows = false
+	light.Parent = root
+	local att = Instance.new("Attachment")
+	att.Name = "MutationAura"
+	att.Parent = root
+	local pe = Instance.new("ParticleEmitter")
+	pe.Name = "MutationSparks"
+	pe.Color = if m.id == "rainbow" then ColorSequence.new({
+		ColorSequenceKeypoint.new(0, Config.RainbowColors[1]),
+		ColorSequenceKeypoint.new(0.5, Config.RainbowColors[4]),
+		ColorSequenceKeypoint.new(1, Config.RainbowColors[6]),
+	}) else ColorSequence.new(m.color)
+	pe.LightEmission = 0.8
+	pe.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(1, 0) })
+	pe.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) })
+	pe.Lifetime = NumberRange.new(0.8, 1.6)
+	pe.Rate = math.clamp(4 + m.mult, 5, 40)
+	pe.Speed = NumberRange.new(1, 3)
+	pe.SpreadAngle = Vector2.new(180, 180)
+	pe.Acceleration = Vector3.new(0, 2, 0)
+	pe.Parent = att
+	local h = model:GetAttribute("Height") or 6
+	local gui = Instance.new("BillboardGui")
+	gui.Name = "MutationTag"
+	gui.Size = UDim2.fromOffset(160, 26)
+	gui.StudsOffsetWorldSpace = Vector3.new(0, h * 0.55 + 2.2, 0)
+	gui.AlwaysOnTop = false
+	gui.LightInfluence = 0
+	gui.MaxDistance = 60
+	gui.Parent = root
+	local label = Instance.new("TextLabel")
+	label.BackgroundTransparency = 1
+	label.Size = UDim2.fromScale(1, 1)
+	label.Font = Enum.Font.GothamBlack
+	label.TextScaled = true
+	label.Text = string.upper(m.name) .. "  ×" .. tostring(m.mult)
+	label.TextColor3 = m.color
+	label.TextStrokeTransparency = 0.2
+	label.TextStrokeColor3 = Color3.new(0, 0, 0)
+	label.Parent = gui
+end
+
 function Models.OreNode(oreId: string, rockColor: Color3, seed: number): Model
 	local def = Config.Ores[oreId]
 	local r = Random.new(seed)

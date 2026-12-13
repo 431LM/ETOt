@@ -64,6 +64,10 @@ Shop.Products = {
 	{ key = "PremiumEgg3", id = 0, price = 249, name = "3 Premium-Eier", icon = "💎", desc = "Drei Premium-Eier auf einmal.", grant = { eggs = { premium = 3 } } },
 	{ key = "BoostSnow", id = 0, price = 39, name = "2× Erz · 15 Min", icon = "⏱️", desc = "Doppeltes Erz für 15 Minuten (stapelt die Zeit).", grant = { boost = { kind = "snow", minutes = 15 } } },
 	{ key = "BoostCoins", id = 0, price = 39, name = "2× Münzen · 15 Min", icon = "⏱️", desc = "Doppelte Münzen für 15 Minuten (stapelt die Zeit).", grant = { boost = { kind = "coins", minutes = 15 } } },
+	{ key = "SilverBox3", id = 0, price = 29, name = "3 Silber-Glücksboxen", icon = "🎁", desc = "Drei Silber-Glücksboxen: Münzen, Erz, Eier, Glück-Boosts – mit Chance auf eine Gold-Box.", grant = { boxes = { silver = 3 } } },
+	{ key = "GoldBox", id = 0, price = 49, name = "Gold-Glücksbox", icon = "🎁", desc = "Eine Gold-Glücksbox: große Münzbeute, seltenes Erz, Premium-Ei-Chance, Chance auf Mythisch.", grant = { boxes = { gold = 1 } } },
+	{ key = "GoldBox5", id = 0, price = 199, name = "5 Gold-Glücksboxen", icon = "🎁", desc = "Fünf Gold-Glücksboxen auf einmal (eine geschenkt).", grant = { boxes = { gold = 5 } } },
+	{ key = "MythicBox", id = 0, price = 149, name = "Mythische Glücksbox", icon = "🔮", desc = "Die beste Box: Chance auf den JACKPOT, Premium-Eier, viel Frostkristall und lange Glück-Boosts.", grant = { boxes = { mythic = 1 } } },
 	{ key = "BoostLuck", id = 0, price = 49, name = "Glück · 15 Min", icon = "🍀", desc = "Mehr Secret-Monster, mehr Elite-Beute und bessere Eier für 15 Minuten.", grant = { boost = { kind = "luck", minutes = 15 } } },
 } :: { ProductDef }
 

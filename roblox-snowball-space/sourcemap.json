@@ -96,6 +96,13 @@
             {
               "className": "ModuleScript",
               "filePaths": [
+                "src/ServerScriptService/Modules/BoxService.luau"
+              ],
+              "name": "BoxService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
                 "src/ServerScriptService/Modules/DataService.luau"
               ],
               "name": "DataService"

@@ -20,6 +20,7 @@ local BlackHoleService = require(Modules.BlackHoleService)
 local ProgressService = require(Modules.ProgressService)
 local EggService = require(Modules.EggService)
 local MonetizationService = require(Modules.MonetizationService)
+local BoxService = require(Modules.BoxService)
 
 ----------------------------------------------------------------------
 -- Remotes
@@ -41,7 +42,7 @@ local EVENTS = {
 	-- Client -> Server
 	"Teleport", "Aim", "Focus", "Photo", "Emergency", "Launch", "CollectVault", "TutorialSkip", "Dig", "Attack",
 }
-local FUNCTIONS = { "BuyUpgrade", "BuyCamera", "EquipCamera", "HatchEgg", "Craft", "Equip" }
+local FUNCTIONS = { "BuyUpgrade", "BuyCamera", "EquipCamera", "HatchEgg", "Craft", "Equip", "OpenBox" }
 
 local Remotes: { [string]: any } = {}
 for _, name in EVENTS do
@@ -70,6 +71,7 @@ local ctx: any = {
 	Tutorial = ProgressService.Tutorial,
 	Eggs = EggService,
 	Monetization = MonetizationService,
+	Boxes = BoxService,
 	Flying = {} :: { [Player]: boolean },
 	LastPlanet = {} :: { [Player]: any },
 }
@@ -213,6 +215,7 @@ BlackHoleService.Init(ctx)
 MineService.Init(ctx)
 LootService.Init(ctx)
 EggService.Init(ctx)
+BoxService.Init(ctx)
 
 ----------------------------------------------------------------------
 -- Schutz gegen Spam: jede Anfrage hat eine Mindestpause
@@ -354,6 +357,9 @@ local function buildState(player: Player): any
 		income = BaseService.GetIncome(player),
 		upgrades = data.upgrades,
 		monsters = data.monsters,
+		mutants = data.mutants,
+		boxes = data.boxes,
+		giftIn = BoxService.GiftIn(player),
 		discovered = data.discovered,
 		maxPlanet = data.maxPlanet,
 		planet = currentPlanetIndex(player),
@@ -419,6 +425,7 @@ local function onPlayerAdded(player: Player)
 		data.vault += offline
 	end
 	ProgressService.EnsureQuests(player)
+	BoxService.Join(player)
 	ctx.UpdateLeaderstats(player)
 
 	player.CharacterAdded:Connect(function(character)
@@ -452,6 +459,7 @@ local function onPlayerRemoving(player: Player)
 	EnemyService.CleanupPlayer(player)
 	ProgressService.Cleanup(player)
 	EggService.Cleanup(player)
+	BoxService.Cleanup(player)
 	DataService.Release(player)
 	MonetizationService.Cleanup(player)
 	dirty[player] = nil
@@ -539,6 +547,13 @@ end
 
 Remotes.HatchEgg.OnServerInvoke = function(player: Player, id: any): (boolean, string?)
 	return EggService.Hatch(player, id)
+end
+
+Remotes.OpenBox.OnServerInvoke = function(player: Player, id: any): (boolean, string?)
+	if not allow(player, "OpenBox", 0.5) then
+		return false, nil
+	end
+	return BoxService.Open(player, id)
 end
 
 local function validDir(v: any): boolean

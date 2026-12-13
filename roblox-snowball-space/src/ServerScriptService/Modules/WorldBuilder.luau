@@ -1109,7 +1109,7 @@ local function buildMine(map: Folder, hub: Instance): MineInfo
 		levels[k] = {
 			index = 100 + k,
 			depth = k,
-			def = { name = layer.cavern, enemies = layer.enemies, boss = layer.boss, maxEnemies = layer.maxEnemies, accentColor = layer.light },
+			def = { name = layer.cavern, enemies = layer.enemies, boss = layer.boss, secrets = layer.secrets, maxEnemies = layer.maxEnemies, accentColor = layer.light },
 			center = Vector3.new(cx, floor, cz),
 			radius = math.min(halfX, halfZ),
 			halfX = halfX - 9,

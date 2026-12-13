@@ -290,6 +290,7 @@ Config.Planets = {
 		enemies = { "gingerbread_ghoul", "nutcracker_zombie" },
 		boss = "candy_witch",
 		maxEnemies = 9,
+		secrets = { { id = "golden_elf", chance = 0.006 } },
 		chestCoins = 400,
 		maxChests = 4,
 		jumpPower = 50,
@@ -331,6 +332,7 @@ Config.Planets = {
 		enemies = { "shadow_reindeer", "krampus", "rotten_nikolaus" },
 		boss = "dark_santa",
 		maxEnemies = 9,
+		secrets = { { id = "crystal_krampus", chance = 0.008 } },
 		chestCoins = 25000,
 		maxChests = 4,
 		jumpPower = 50,
@@ -427,6 +429,101 @@ Config.PlanetEgg = { "frost", "ginger", "krampus", "shadow" } -- Ei aus Truhen j
 Config.LuckRareBonus = 2 -- Rare+ Gewichte ×2 mit Lucky Hatch oder Glücks-Boost (beides: ×4)
 
 ----------------------------------------------------------------------
+-- Mutationen: jedes Monster (Spawn oder Ei) kann mutiert sein. Seltenere Mutation = mehr Einkommen in der Scheune.
+-- Gewürfelt wird von der seltensten zur häufigsten; Glück (Boost/Lucky Hatch) verdoppelt jede Chance.
+----------------------------------------------------------------------
+export type MutationDef = { id: string, name: string, chance: number, mult: number, color: Color3, material: Enum.Material, glow: boolean }
+Config.Mutations = {
+	{ id = "frosted", name = "Frosted", chance = 1 / 10, mult = 1.5, color = Color3.fromRGB(150, 225, 255), material = Enum.Material.Ice, glow = false },
+	{ id = "heated", name = "Heated", chance = 1 / 14, mult = 2, color = Color3.fromRGB(255, 120, 40), material = Enum.Material.CrackedLava, glow = true },
+	{ id = "slimy", name = "Slimy", chance = 1 / 20, mult = 2.5, color = Color3.fromRGB(120, 230, 90), material = Enum.Material.Glass, glow = false },
+	{ id = "golden", name = "Golden", chance = 1 / 30, mult = 3, color = Color3.fromRGB(255, 205, 60), material = Enum.Material.Foil, glow = true },
+	{ id = "nuked", name = "Nuked", chance = 1 / 50, mult = 5, color = Color3.fromRGB(150, 255, 40), material = Enum.Material.Neon, glow = true },
+	{ id = "shadow", name = "Shadow", chance = 1 / 90, mult = 8, color = Color3.fromRGB(70, 20, 110), material = Enum.Material.Slate, glow = true },
+	{ id = "diamond", name = "Diamond", chance = 1 / 140, mult = 10, color = Color3.fromRGB(170, 250, 255), material = Enum.Material.Glass, glow = true },
+	{ id = "rainbow", name = "Rainbow", chance = 1 / 200, mult = 12, color = Color3.fromRGB(255, 90, 200), material = Enum.Material.Neon, glow = true },
+	{ id = "galaxy", name = "Galaxy", chance = 1 / 500, mult = 20, color = Color3.fromRGB(90, 70, 255), material = Enum.Material.Neon, glow = true },
+	{ id = "celestial", name = "Celestial", chance = 1 / 1500, mult = 40, color = Color3.fromRGB(255, 250, 220), material = Enum.Material.Neon, glow = true },
+} :: { MutationDef }
+Config.MutationById = {} :: { [string]: MutationDef }
+for _, m in Config.Mutations do
+	Config.MutationById[m.id] = m
+end
+Config.RainbowColors = { Color3.fromRGB(255, 70, 70), Color3.fromRGB(255, 170, 40), Color3.fromRGB(255, 240, 60), Color3.fromRGB(80, 230, 90), Color3.fromRGB(60, 170, 255), Color3.fromRGB(170, 90, 255) }
+
+-- roll: Zufallszahl-Funktion (0..1), luck: Faktor (1 = normal). Ergebnis: Mutations-ID oder nil
+function Config.RollMutation(roll: () -> number, luck: number): string?
+	for i = #Config.Mutations, 1, -1 do
+		local m = Config.Mutations[i]
+		if roll() < m.chance * luck then
+			return m.id
+		end
+	end
+	return nil
+end
+
+function Config.MutationMult(mut: string?): number
+	local m = mut and Config.MutationById[mut]
+	return if m then m.mult else 1
+end
+
+function Config.MutatedName(id: string, mut: string?): string
+	local def = Config.Enemies[id]
+	local m = mut and Config.MutationById[mut]
+	local name = if def then def.name else id
+	return if m then m.name .. " " .. name else name
+end
+
+----------------------------------------------------------------------
+-- Lucky Boxen: Glücksboxen mit Münzen, Erz, Eiern, Boosts – und einem Jackpot.
+-- Gratis: alle paar Minuten Spielzeit-Geschenk, Erzbrocken, besiegte Monster, Wächter. Kaufbar im Shop (Robux).
+----------------------------------------------------------------------
+export type BoxLoot = { weight: number, coins: number?, ores: { [string]: number }?, egg: string?, planetEgg: number?, boost: { kind: string, minutes: number }?, box: string?, jackpot: boolean? }
+export type BoxDef = { id: string, name: string, color: Color3, icon: string, loot: { BoxLoot } }
+Config.Boxes = {
+	wood = { id = "wood", name = "Holz-Glücksbox", color = Color3.fromRGB(170, 120, 70), icon = "📦", loot = {
+		{ weight = 40, coins = 120 },
+		{ weight = 22, ores = { copper = 6, iron = 2 } },
+		{ weight = 16, planetEgg = 1 },
+		{ weight = 10, boost = { kind = "coins", minutes = 5 } },
+		{ weight = 8, boost = { kind = "luck", minutes = 5 } },
+		{ weight = 4, box = "silver" },
+	} },
+	silver = { id = "silver", name = "Silber-Glücksbox", color = Color3.fromRGB(200, 215, 235), icon = "🎁", loot = {
+		{ weight = 34, coins = 400 },
+		{ weight = 20, ores = { iron = 5, gold = 2, shard = 1 } },
+		{ weight = 22, planetEgg = 1 },
+		{ weight = 12, boost = { kind = "luck", minutes = 10 } },
+		{ weight = 8, egg = "premium" },
+		{ weight = 4, box = "gold" },
+	} },
+	gold = { id = "gold", name = "Gold-Glücksbox", color = Color3.fromRGB(255, 200, 60), icon = "🎁", loot = {
+		{ weight = 30, coins = 1500 },
+		{ weight = 18, ores = { gold = 5, frost = 3, shard = 3 } },
+		{ weight = 22, planetEgg = 2 },
+		{ weight = 14, egg = "premium" },
+		{ weight = 10, boost = { kind = "luck", minutes = 15 } },
+		{ weight = 6, box = "mythic" },
+	} },
+	mythic = { id = "mythic", name = "Mythische Glücksbox", color = Color3.fromRGB(190, 90, 255), icon = "🔮", loot = {
+		{ weight = 30, coins = 6000 },
+		{ weight = 25, egg = "premium", planetEgg = 2 },
+		{ weight = 20, ores = { frost = 8, shard = 8 } },
+		{ weight = 15, boost = { kind = "luck", minutes = 30 } },
+		{ weight = 10, jackpot = true, coins = 25000, egg = "premium" },
+	} },
+} :: { [string]: BoxDef }
+Config.BoxOrder = { "wood", "silver", "gold", "mythic" }
+Config.BoxDrops = {
+	giftMinutes = 8, -- Spielzeit-Geschenk: abwechselnd Glücksbox und Planeten-Ei
+	oreNode = { box = "wood", chance = 0.04 },
+	kill = { box = "silver", chance = 0.05 },
+	elite = { box = "gold", chance = 0.35 },
+	boss = { box = "gold", chance = 1 },
+	bossMine = { box = "mythic", chance = 0.15 }, -- Wächter tief in der Mine: Chance auf Mythisch
+}
+
+----------------------------------------------------------------------
 -- Die Mine unter dem Schneefeld: Stufe für Stufe nach unten graben
 ----------------------------------------------------------------------
 export type OreDef = { id: string, name: string, short: string, color: Color3, material: Enum.Material, glow: boolean? }
@@ -453,6 +550,7 @@ export type MineLayer = {
 	enemies: { string },
 	maxEnemies: number,
 	boss: string?,
+	secrets: { { id: string, chance: number } }?,
 	light: Color3,
 	-- berechnet:
 	top: number?,
@@ -477,7 +575,7 @@ Config.Mine = {
 	min = Vector3.new(-64, 0, -152), -- X/Z-Grenzen (Vielfaches von 4 = Terrain-Raster)
 	max = Vector3.new(64, 0, -72),
 	voxel = 4,
-	reach = 14,
+	reach = 17,
 	digCooldown = 0.26,
 	oreHardness = 1.6, -- Erzadern sind zäher als Gestein
 	spill = 0.35, -- (alt)
@@ -499,19 +597,23 @@ Config.Mine = {
 		{ name = "Frostkruste", cavern = "Eiskeller", color = Color3.fromRGB(92, 74, 62), material = Enum.Material.Ground, topMaterial = Enum.Material.Snow,
 			hardness = 1, tier = 0, thickness = 24, cavernHeight = 20,
 			veins = { copper = 30, iron = 6, shard = 5 },
-			enemies = { "evil_elf", "haunted_snowman" }, maxEnemies = 5, light = Color3.fromRGB(150, 210, 255) },
+			enemies = { "evil_elf", "haunted_snowman", "bauble_mimic" }, maxEnemies = 5, boss = "frost_wraith",
+			secrets = { { id = "golden_elf", chance = 0.02 } }, light = Color3.fromRGB(150, 210, 255) },
 		{ name = "Schieferschicht", cavern = "Spinnweben-Stollen", color = Color3.fromRGB(70, 74, 86), material = Enum.Material.Slate,
 			hardness = 1.5, tier = 1, thickness = 24, cavernHeight = 20,
 			veins = { copper = 12, iron = 26, gold = 5, shard = 6 },
-			enemies = { "bauble_mimic", "gingerbread_ghoul", "nutcracker_zombie" }, maxEnemies = 6, light = Color3.fromRGB(255, 180, 110) },
+			enemies = { "bauble_mimic", "gingerbread_ghoul", "nutcracker_zombie" }, maxEnemies = 6, boss = "candy_witch",
+			secrets = { { id = "golden_elf", chance = 0.02 } }, light = Color3.fromRGB(255, 180, 110) },
 		{ name = "Glutbasalt", cavern = "Glockengruft", color = Color3.fromRGB(56, 40, 38), material = Enum.Material.Basalt,
 			hardness = 2.1, tier = 2, thickness = 24, cavernHeight = 20,
 			veins = { iron = 12, gold = 24, frost = 6, shard = 7 },
-			enemies = { "perchta", "krampus", "rotten_nikolaus" }, maxEnemies = 6, light = Color3.fromRGB(255, 120, 70) },
+			enemies = { "perchta", "krampus", "rotten_nikolaus" }, maxEnemies = 6, boss = "krampus_king",
+			secrets = { { id = "crystal_krampus", chance = 0.015 } }, light = Color3.fromRGB(255, 120, 70) },
 		{ name = "Frostkern", cavern = "Herz der Tiefe", color = Color3.fromRGB(70, 96, 140), material = Enum.Material.Glacier,
 			hardness = 2.8, tier = 3, thickness = 24, cavernHeight = 32,
 			veins = { gold = 12, frost = 24, shard = 9 },
-			enemies = { "shadow_reindeer", "krampus" }, maxEnemies = 4, boss = "deep_worm", light = Color3.fromRGB(160, 120, 255) },
+			enemies = { "shadow_reindeer", "krampus", "rotten_nikolaus" }, maxEnemies = 4, boss = "deep_worm",
+			secrets = { { id = "crystal_krampus", chance = 0.02 } }, light = Color3.fromRGB(160, 120, 255) },
 	} :: { MineLayer },
 }
 do
@@ -668,12 +770,18 @@ Config.Combat = {
 	eliteDamage = 1.4,
 	eliteReward = 3,
 	hitCooldown = 1.3,
-	windup = 0.5, -- Ausholen vor dem Angriff (sichtbar, man kann noch ausweichen)
+	windup = 0.65, -- Ausholen vor dem Angriff (sichtbar, man kann noch ausweichen)
 	strike = 0.28, -- Sprung nach vorn
 	strikeRange = 10, -- ab dieser Nähe holt ein Monster aus
 	strikeReach = 5.5, -- so weit trifft der Sprung
-	aggroRange = 22, -- in der Mine greifen Monster von selbst an
-	bossAggro = 30,
+	aggroRange = 12, -- in der Mine greifen Monster von selbst an (nur aus der Nähe)
+	bossAggro = 18,
+	maxHunters = 1, -- so viele Monster jagen dich gleichzeitig (ein Wächter darf einen dazu holen)
+	calmAfterHit = 4, -- Sekunden Ruhe nach einem Treffer oder Sieg: niemand greift neu an
+	calmAfterKill = 5,
+	damageMult = 0.8,
+	spawnAway = 34, -- Nachschub erscheint nur so weit weg von Spielern
+	refillDelay = 10, -- Sekunden zwischen zwei Nachschub-Monstern pro Gebiet
 	giveUpInLight = 2.5,
 }
 

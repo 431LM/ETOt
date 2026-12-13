@@ -339,6 +339,7 @@ local function hitNode(player: Player, data: any, node: Node, hitPos: Vector3)
 	ctx.Progress.Track(player, "dig", "any", 1)
 	node.respawnAt = os.clock() + M.node.respawn
 	node.model.Parent = nodeStorage
+	ctx.Boxes.Drop(player, "oreNode", "Im Erz gefunden")
 	ctx.MarkDirty(player)
 end
 
@@ -411,11 +412,25 @@ function MineService.Dig(player: Player, hitPos: any, normal: any, target: any)
 		return
 	end
 	local n = if typeof(normal) == "Vector3" and normal.Magnitude > 0.1 then normal.Unit else Vector3.yAxis
-	local q = hitPos - n * 0.8
-	if not inBounds(q, 0.2) then
+	-- das erste feste Stück entlang der Schlagrichtung suchen (nach dem ersten Schlag liegt die Delle tiefer)
+	local q: Vector3? = nil
+	local idx = Vector3.zero
+	for _, depth in { 0.8, 2.2, 3.6, 5.2, 7 } do
+		local p = hitPos - n * depth
+		local i = Vector3.new(math.floor(p.X / VOX), math.floor(p.Y / VOX), math.floor(p.Z / VOX))
+		local ok, m, o = pcall(function()
+			local mm, oo = terrain:ReadVoxels(Region3.new(i * VOX, (i + Vector3.one) * VOX), VOX)
+			return mm[1][1][1], oo[1][1][1]
+		end)
+		if ok and m ~= AIR and (o :: number) > 0.04 then
+			q, idx = p, i
+			break
+		end
+	end
+	if not q or not inBounds(q, 0.2) then
 		return
 	end
-	if (q - root.Position).Magnitude > reach then
+	if (q - root.Position).Magnitude > reach + 3 then
 		return
 	end
 	local k = Config.CrustAt(q.Y)
@@ -430,13 +445,14 @@ function MineService.Dig(player: Player, hitPos: any, normal: any, target: any)
 		ctx.FX(q, { kind = "dig", at = hitPos, color = layer.color, blocked = true, owner = player.UserId }, nil, 80)
 		return
 	end
-	local radius = M.digRadius + pick.tier * 0.4
-	local idx = Vector3.new(math.floor(q.X / VOX), math.floor(q.Y / VOX), math.floor(q.Z / VOX))
-	local region = Region3.new((idx - Vector3.new(2, 2, 2)) * VOX, (idx + Vector3.new(3, 3, 3)) * VOX)
+	-- Krater: das getroffene Stück voll, Nachbarn anteilig (Flächen > Kanten > Ecken), größere Spitzhacken greifen weiter
+	local region = Region3.new((idx - Vector3.one) * VOX, (idx + Vector3.new(2, 2, 2)) * VOX)
 	local mats, occs = terrain:ReadVoxels(region, VOX)
 	local size = mats.Size
 	local fast = ctx.Monetization.HasPass(player, "FastDig")
 	local sharpen = data.upgrades.pick or 0
+	local spread = 1 + pick.tier * 0.12
+	local WEIGHT = { [0] = 1, [1] = 0.55 * spread, [2] = 0.28 * spread, [3] = 0.12 * spread }
 	local cleared = 0
 	local changed = false
 	for x = 1, size.X do
@@ -447,10 +463,15 @@ function MineService.Dig(player: Player, hitPos: any, normal: any, target: any)
 				if occ <= 0 or mat == AIR then
 					continue
 				end
-				local vIdx = idx + Vector3.new(x - 3, y - 3, z - 3)
+				local off = Vector3.new(x - 2, y - 2, z - 2)
+				local vIdx = idx + off
 				local center = vIdx * VOX + Vector3.new(VOX / 2, VOX / 2, VOX / 2)
-				local w = math.clamp(1.4 - (center - q).Magnitude / radius, 0, 1)
-				if w < 0.04 then
+				local w = WEIGHT[math.abs(off.X) + math.abs(off.Y) + math.abs(off.Z)] or 0
+				-- nach oben (zur Luft hin) etwas mehr, damit sich die Grube öffnet statt nur ein Loch zu stanzen
+				if off.Y > 0 then
+					w *= 1.3
+				end
+				if w <= 0 then
 					continue
 				end
 				local vk = Config.CrustAt(center.Y)
@@ -464,7 +485,8 @@ function MineService.Dig(player: Player, hitPos: any, normal: any, target: any)
 				else
 					dug[key] = { idx = vIdx, mat = mat, t = now }
 				end
-				local left = occ - Config.DigAmount(pick.id, sharpen, vk, false, fast) * M.digStrength * w
+				local soft = if mat == Enum.Material.Snow then 1.7 else 1
+				local left = occ - Config.DigAmount(pick.id, sharpen, vk, false, fast) * M.digStrength * soft * math.min(w, 1)
 				if left <= 0.12 then
 					left = 0
 					mats[x][y][z] = AIR
@@ -479,11 +501,11 @@ function MineService.Dig(player: Player, hitPos: any, normal: any, target: any)
 		return
 	end
 	terrain:WriteVoxels(region, VOX, mats, occs)
-	ctx.FX(q, { kind = "dig", at = hitPos, color = if layer.topMaterial and q.Y > (layer.top :: number) - 4 then Color3.fromRGB(220, 228, 240) else layer.color, broke = cleared > 0, owner = player.UserId }, nil, 120)
+	ctx.FX(q :: Vector3, { kind = "dig", at = hitPos, color = if layer.topMaterial and (q :: Vector3).Y > (layer.top :: number) - 4 then Color3.fromRGB(220, 228, 240) else layer.color, broke = cleared > 0, owner = player.UserId }, nil, 120)
 	if cleared > 0 then
 		data.stats.dug = (data.stats.dug or 0) + cleared
 		ctx.Progress.Track(player, "dig", "any", cleared)
-		senseNodes(player, q)
+		senseNodes(player, q :: Vector3)
 		ctx.MarkDirty(player)
 	end
 end

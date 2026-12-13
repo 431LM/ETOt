@@ -62,8 +62,11 @@ local function bounds(root: Instance): (Vector3, number)
 end
 
 -- Monster: entdeckt in Farbe, unentdeckt als dunkle Silhouette mit glimmenden Augen
-function Preview.monster(vp: ViewportFrame, id: string, discovered: boolean)
+function Preview.monster(vp: ViewportFrame, id: string, discovered: boolean, mut: string?)
 	local model = Models.Build(id, 1)
+	if discovered and mut then
+		Models.ApplyMutation(model, mut)
+	end
 	local height = model:GetAttribute("Height") or 6
 	if not discovered then
 		for _, d in model:GetDescendants() do

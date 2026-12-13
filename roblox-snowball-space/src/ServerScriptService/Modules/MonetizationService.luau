@@ -108,7 +108,7 @@ local function grantProduct(player: Player, product: Shop.ProductDef)
 	if g.coinSack then
 		coins = (coins or 0) + Config.TierCoins(data.maxPlanet, g.coinSack) * math.max(1, data.level // 3)
 	end
-	ctx.Progress.Grant(player, { coins = coins, eggs = g.eggs, boost = g.boost }, "Danke für deinen Kauf: " .. product.name)
+	ctx.Progress.Grant(player, { coins = coins, eggs = g.eggs, boost = g.boost, boxes = g.boxes }, "Danke für deinen Kauf: " .. product.name)
 	ctx.Remotes.Banner:FireClient(player, string.upper(product.name), Color3.fromRGB(255, 215, 80))
 	ctx.Sound(player, "bank")
 end
