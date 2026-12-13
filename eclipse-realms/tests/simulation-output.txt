@@ -1,0 +1,84 @@
+SeatPart stub true
+MAIN top-level dead 2.6s
+Kreaturen: 29 Ressourcen: 367
+   troll 4
+   wolf 10
+   deer 10
+   thorn_fiend 5
+Char: true Pos <Vector3(-3.6900024, 17, -11.418579)>
+Data: true level 1 canSave true
+Vitals fired 15 State fired 2
+Baum bei <Vector3(70.451805, 15.437709, 16.324953)>
+DBG TryHit direkt: true 1 root <Vector3(74.45181, 18.97174, 16.324951)> look <Vector3(-1, -0, -0)>
+Holz nach 12 Faustschlägen: 13 Neue Aufgabe: Stein sammeln
+Beil/Hacke/Speer: 1 1 1 Steinbeil hergestellt. | Steinspitzhacke hergestellt. | Steinspeer hergestellt.
+Quest 2 0
+Holz mit Beil + 17 Held: stone_hatchet
+Bauplatz true -10 -31
+DBG Stein: 251 Holz: 376 Snapshot: 30
+DBG belegte Plätze 9
+F1 
+F2 
+F3 
+F4 
+F doppelt: Dieser Platz ist schon belegt.
+Wände gesetzt: 8 Teile: 12
+Tür 
+Decke frei schwebend: Decken brauchen eine tragende Wand darunter (oder eine getragene Nachbardecke).
+Truhe 
+Bett Hier wachst du nach einer Niederlage auf.
+Werkbank 
+Teile: 20 Bett: X:1001:2 BedSpawn: <Vector3(-70, 21.2, -242.5)>
+Quest 2 0
+Truhe put: Holz 44 -> 0 Truhe: 44
+Truhe take: Holz 44 Truhe leer: true
+Upgrade: stone 2400 Fundament ist jetzt aus Stein.
+Tür vorhanden true
+Nach Entladen: 0 Modelle: 0 Records: 20
+Nach Laden: 20 von 20 Deine Basis ist wieder da (20 Teile).
+Truheninhalt nach Laden: 44
+Abriss Wand: 19 
+Abriss Fundament: 15 3 Teile darüber sind mit eingestürzt.
+Schaden in Schutzzeit: 500 / 500
+Schaden nach Schutz: Teil weg? true Teile: 14
+Wolf true <Vector3(-201.98744, 10.089722, 100.58269)>
+Wolf Zustand: exhausted 14 Graufell-Wolf ist erschöpft! Füttere es mit Rohes Fleisch, um es zu zähmen – oder schlag weiter zu.
+Wolf Besitzer: true follow Zähmen: 33 % | Zähmen: 66 % | Graufell-Wolf ist jetzt dein Gefährte! Befehle im Menü „Kreaturen“.
+Pets: 1 data.creatures: 1
+stay: stay Graufell-Wolf von Tester wartet hier.
+follow: Abstand 4
+Reitet: true ridden
+DBG rideMove <Vector3(1, 0, 0)> SeatPart nil
+Ritt: bewegt 54 Studs
+Abgestiegen: true follow
+Troll: chase Spieler HP: 48 Kinds: 3 7 2
+DBG block true false true <Vector3(-1, -0, -0)> <Vector3(-0.73842424, -0.6743364, 0)> false
+Geblockt: Schaden 8 Ausdauer 74
+Ausweichen true Schaden in Iframes: 0
+Troll HP 255 -> 246
+Tod: Stein im Inventar 0 (vorher 211 ) Beutel: 1 tot: false
+Respawn: tot? false Pos <Vector3(9.815231, 17, -6.903717)>
+Hunger 74 -> 73 Durst 72 -> 71
+Speichern: true Teile gespeichert: 14 Kreaturen gespeichert: 1
+Quest am Ende 2 0 Level 5 XP 189
+Log: 27
+FX:aggro=2 FX:bagAt=1 FX:blocked=1 FX:collapse=4 FX:crafted=3 FX:cstrike=29 FX:cwindup=4 FX:death=1 FX:deplete=1 FX:dismounted=1 FX:dodged=1 FX:feed=3 FX:gather=19 FX:hit=26 FX:hurt=4 FX:mounted=1 FX:placed=20 FX:questDone=1 FX:structHit=1 FX:swing=19 FX:tamed=1 FX:upgraded=1 FX:ward=1
+===== CLIENT =====
+CLIENT top-level dead
+UI vorhanden: true Elemente: 235
+Fenster inventory true 
+Fenster craft true 
+Fenster build true 
+Fenster creatures true 
+Fenster character true 
+Truhe-Fenster true 
+CLIENT-> Chest
+Baumodus foundation true  Geist: true
+Baumodus wall true  Geist: true
+Baumodus ceiling true  Geist: true
+Baumodus door true  Geist: false
+Baumodus ramp true  Geist: true
+Baumodus campfire true  Geist: true
+Baumodus bed true  Geist: true
+Bearbeiten-Modus true 
+Client-Test fertig. Toasts: 1

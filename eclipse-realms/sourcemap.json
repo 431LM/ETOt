@@ -1,0 +1,263 @@
+{
+  "children": [
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Buildings.luau"
+              ],
+              "name": "Buildings"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Config.luau"
+              ],
+              "name": "Config"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Creatures.luau"
+              ],
+              "name": "Creatures"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Items.luau"
+              ],
+              "name": "Items"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Models.luau"
+              ],
+              "name": "Models"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Monetization.luau"
+              ],
+              "name": "Monetization"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Quests.luau"
+              ],
+              "name": "Quests"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Recipes.luau"
+              ],
+              "name": "Recipes"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Util.luau"
+              ],
+              "name": "Util"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ReplicatedStorage/Shared/Worlds.luau"
+              ],
+              "name": "Worlds"
+            }
+          ],
+          "className": "Folder",
+          "name": "Shared"
+        }
+      ],
+      "className": "ReplicatedStorage",
+      "name": "ReplicatedStorage"
+    },
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Data/DataService.luau"
+              ],
+              "name": "DataService"
+            }
+          ],
+          "className": "Folder",
+          "name": "Data"
+        },
+        {
+          "className": "Script",
+          "filePaths": [
+            "src/ServerScriptService/Main.server.luau"
+          ],
+          "name": "Main"
+        },
+        {
+          "children": [
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Security/Guard.luau"
+              ],
+              "name": "Guard"
+            }
+          ],
+          "className": "Folder",
+          "name": "Security"
+        },
+        {
+          "children": [
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Services/BuildService.luau"
+              ],
+              "name": "BuildService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Services/CombatService.luau"
+              ],
+              "name": "CombatService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Services/CraftingService.luau"
+              ],
+              "name": "CraftingService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Services/CreatureService.luau"
+              ],
+              "name": "CreatureService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Services/InventoryService.luau"
+              ],
+              "name": "InventoryService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Services/MonetizationService.luau"
+              ],
+              "name": "MonetizationService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Services/PlayerService.luau"
+              ],
+              "name": "PlayerService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Services/QuestService.luau"
+              ],
+              "name": "QuestService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Services/RealmService.luau"
+              ],
+              "name": "RealmService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Services/ResourceService.luau"
+              ],
+              "name": "ResourceService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/ServerScriptService/Services/WorldService.luau"
+              ],
+              "name": "WorldService"
+            }
+          ],
+          "className": "Folder",
+          "name": "Services"
+        }
+      ],
+      "className": "ServerScriptService",
+      "name": "ServerScriptService"
+    },
+    {
+      "children": [
+        {
+          "children": [
+            {
+              "className": "LocalScript",
+              "filePaths": [
+                "src/StarterPlayerScripts/Client.client.luau"
+              ],
+              "name": "Client"
+            },
+            {
+              "children": [
+                {
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/StarterPlayerScripts/Controllers/BuildMode.luau"
+                  ],
+                  "name": "BuildMode"
+                },
+                {
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/StarterPlayerScripts/Controllers/Effects.luau"
+                  ],
+                  "name": "Effects"
+                },
+                {
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/StarterPlayerScripts/Controllers/Theme.luau"
+                  ],
+                  "name": "Theme"
+                },
+                {
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/StarterPlayerScripts/Controllers/Windows.luau"
+                  ],
+                  "name": "Windows"
+                }
+              ],
+              "className": "Folder",
+              "name": "Controllers"
+            }
+          ],
+          "className": "StarterPlayerScripts",
+          "name": "StarterPlayerScripts"
+        }
+      ],
+      "className": "StarterPlayer",
+      "name": "StarterPlayer"
+    }
+  ],
+  "className": "DataModel",
+  "name": "Game"
+}

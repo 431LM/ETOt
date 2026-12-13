@@ -1,0 +1,2 @@
+-- Absichtlich leer: ersetzt die Standard-Lebensregeneration von Roblox.
+-- Eclipse regeneriert Leben serverseitig abhängig von Hunger und Durst (PlayerService).
