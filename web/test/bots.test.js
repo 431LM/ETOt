@@ -350,3 +350,14 @@ test("Multi-Markt-Bots: Research testet 1h und 15m – qualifiziert nur 15m, wec
   assert.equal(W.waitReason(b), null, "15m-Zeile qualifiziert → handelt");
   b.cfg.tf = tf0; b.s.tf = saved.tf; b.s.acct.positions = saved.pos; b.s.only = saved.only; W.setResearch(null);
 });
+
+test("Research-Ergebnis eines anderen Markts gilt nicht (Marktwechsel 13.12.: EUR/USD-Bot darf nicht mit altem Gold-Beleg handeln)", () => {
+  const W = require("../../server/worker.js"), b = W.bots.get("gold-trend");
+  assert.equal(b.cfg.market, "EURUSD");
+  const row = { strategy: b.s.only[0], qualified: true, params: { a: 1 } };
+  W.setResearch({ at: new Date().toISOString(), bots: { "gold-trend": { market: "GOLD", tf: b.cfg.tf, best: row, ranking: [row] } } });
+  assert.match(W.waitReason(b), /noch nicht vom Research geprüft/);
+  W.setResearch({ at: new Date().toISOString(), bots: { "gold-trend": { market: "EURUSD", tf: b.cfg.tf, best: row, ranking: [row] } } });
+  assert.equal(W.waitReason(b), null, "Beleg für denselben Markt/TF zählt");
+  W.setResearch(null);
+});

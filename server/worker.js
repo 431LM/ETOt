@@ -136,7 +136,8 @@ function applyReset(b, now) {
 }
 /** Kandidaten-Reihenfolge: Research-Rangliste (qualifizierte zuerst), sonst Konfiguration. */
 /** Research-Rangliste des Bots im aktuellen Zeitrahmen (das Research testet bei eToro-Märkten mehrere Zeitrahmen, Zeile.tf). */
-const rankFor = (b, rr) => (rr && rr.ranking ? rr.ranking.filter((r) => !r.tf || r.tf === b.cfg.tf) : []);
+/** Nur Ergebnisse für GENAU diesen Markt und Zeitrahmen zählen (nach einem Markt-/TF-Wechsel ist ein altes Ergebnis ungültig). */
+const rankFor = (b, rr) => (!rr || !rr.ranking || (rr.market && rr.market !== b.cfg.market) ? [] : rr.ranking.filter((r) => (r.tf ? r.tf === b.cfg.tf : !rr.tf || rr.tf === b.cfg.tf)));
 function candidateOrder(b) {
   const cfgList = [b.cfg.strategy].concat(b.cfg.candidates || []), rr = research && research.bots && research.bots[b.cfg.id];
   if (!rr) return cfgList;
@@ -495,7 +496,9 @@ if (require.main === module) {
   const lastR = research && research.at ? Date.parse(research.at) : 0, EVERY = 6 * 3600000;
   if (!research || !research.bots) research = null; // altes Format verwerfen
   else applyResearch(nowS()); // vorhandenes Ergebnis sofort übernehmen (Strategie/Feineinstellung)
-  setTimeout(() => { researchSpawn(); setInterval(researchSpawn, EVERY); }, !research || Date.now() - lastR > EVERY ? 180000 : EVERY - (Date.now() - lastR));
+  // Konfiguration geändert (anderer Markt je Bot) → altes Ergebnis passt nicht mehr: neuer Lauf nach 3 min
+  const stale = !research || !research.bots || [...bots.values()].some((b) => { const rr = research.bots[b.cfg.id]; return !rr || (rr.market && rr.market !== b.cfg.market); });
+  setTimeout(() => { researchSpawn(); setInterval(researchSpawn, EVERY); }, stale || Date.now() - lastR > EVERY ? 180000 : EVERY - (Date.now() - lastR));
   const stop = () => { for (const b of bots.values()) writeAtomic(b.file, MM.serialize(b.s)); writeAtomic(path.join(DATA, "worker.json"), worker); if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview()); log("beendet – Zustand gespeichert"); process.exit(0); };
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
   if (RUN_SECONDS > 0) setTimeout(() => { const wait = () => (busy ? setTimeout(wait, 500) : stop()); wait(); }, RUN_SECONDS * 1000);

@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.20.2 – 2026-12-13 (Fehlerbehebung: altes Research nach Marktwechsel)
+* Fehler: Nach dem Marktwechsel hat der EUR/USD-Bot das alte Research-Ergebnis vom Gold-Markt übernommen (RSI(2) war dort belegt) und hielt sich für freigegeben. Es gab keinen Trade, weil der Markt am Wochenende geschlossen war.
+* Behoben: Research-Ergebnisse zählen nur noch für genau den Markt und Zeitrahmen, auf dem der Bot handelt. Passt das gespeicherte Ergebnis nicht zur Konfiguration, startet der Server 3 Minuten nach dem Start einen neuen Research-Lauf.
 ## 4.20.1 – 2026-12-13 (15m-Kerzen mitspeichern, Research testet 1h und 15m)
 * Der Server speichert alle 5 Minuten die 15m- und 1h-Kerzen aller eToro-Märkte (EUR/USD, Öl, NASDAQ100, NVIDIA, Tesla, Apple) in `TOI_DATA/bars-<Markt>-<tf>.json`. Das passiert auch dann, wenn kein Bot auf diesem Zeitrahmen handelt. So wächst die Historie über die 1000-Kerzen-Grenze von eToro hinaus.
 * Das Research testet bei diesen Bots beide Zeitrahmen (`researchTfs: [900]` in `bots.json`). Besteht eine Strategie nur auf dem anderen Zeitrahmen den Test, wechselt der Bot dorthin, und zwar nur ohne offene Position und nicht bei fester Strategie. Der Wechsel bleibt über Neustarts erhalten (`TOI_DATA/tf-override.json`) und wird im Bot-Protokoll vermerkt.
