@@ -1,4 +1,4 @@
--- Preview: 3D-Vorschauen in der Oberfläche (Monster, Waffen, Schneeball-Skins, Eier, Planeten).
+-- Preview: 3D-Vorschauen in der Oberfläche (Monster, Kameras, Schneeball-Skins, Eier, Risse).
 -- Alle Modelle kommen aus Shared/Models – dieselben, die auch in der Welt stehen. Die Kamera kreist langsam;
 -- unsichtbare Vorschauen werden nicht bewegt (spart Leistung auf Tablets und Handys).
 local RunService = game:GetService("RunService")
@@ -88,8 +88,8 @@ function Preview.monster(vp: ViewportFrame, id: string, discovered: boolean)
 	setup(vp, model, Vector3.new(0, height * 0.5, 0), height * 2.6 + 2, height * 0.25, 0.5, true)
 end
 
-function Preview.weapon(vp: ViewportFrame, weaponId: string, skinId: string?)
-	local tool = Models.Weapon(weaponId, skinId)
+function Preview.camera(vp: ViewportFrame, cameraId: string)
+	local tool = Models.Camera(cameraId)
 	local model = Instance.new("Model")
 	for _, d in tool:GetChildren() do
 		d.Parent = model
@@ -136,28 +136,41 @@ function Preview.egg(vp: ViewportFrame, eggId: string)
 	setup(vp, model, Vector3.new(0, 2, 0), 11, 1, 0.8)
 end
 
+-- Ein Riss: zerklüfteter Spalt im Nichts über einem Stück Boden der Dimension
 function Preview.planet(vp: ViewportFrame, index: number)
 	local def = Config.Planets[index]
 	local model = Instance.new("Model")
-	local body = Instance.new("Part")
-	body.Anchored = true
-	body.Shape = Enum.PartType.Ball
-	body.Size = Vector3.new(6, 6, 6)
-	body.Color = def.planetColor
-	body.Material = def.groundMaterial
-	body.Parent = model
-	for i = 0, 35 do
-		local a = i / 36 * math.pi * 2
+	local ground = Instance.new("Part")
+	ground.Anchored = true
+	ground.Size = Vector3.new(10, 0.6, 6)
+	ground.CFrame = CFrame.new(0, -3.4, 0)
+	ground.Color = def.groundColor
+	ground.Material = def.groundMaterial
+	ground.Parent = model
+	local rng = Random.new(index)
+	local y = -3
+	local x = 0
+	for _ = 1, 9 do
+		local h = rng:NextNumber(0.6, 1)
+		local nx = rng:NextNumber(-0.5, 0.5)
 		local seg = Instance.new("Part")
 		seg.Anchored = true
-		seg.Size = Vector3.new(1.15, 0.12, 1.4)
-		seg.CFrame = CFrame.Angles(math.rad(18), 0, 0) * CFrame.Angles(0, -a, 0) * CFrame.new(0, 0, -5.2)
+		seg.Size = Vector3.new(0.35 + (1 - math.abs(y) / 4) * 0.9, 0.2, h + 0.15)
+		seg.CFrame = CFrame.lookAt(Vector3.new((x + nx) / 2, y + h / 2, 0), Vector3.new(nx, y + h, 0)) * CFrame.Angles(math.rad(90), 0, 0)
 		seg.Color = def.accentColor
 		seg.Material = Enum.Material.Neon
-		seg.Transparency = 0.35
 		seg.Parent = model
+		x, y = nx, y + h
 	end
-	setup(vp, model, Vector3.zero, 19, 3, 0.3)
+	local void = Instance.new("Part")
+	void.Anchored = true
+	void.Shape = Enum.PartType.Ball
+	void.Size = Vector3.new(2.4, 7, 0.4)
+	void.CFrame = CFrame.new(0, 0.3, 0.15)
+	void.Color = Color3.new(0, 0, 0)
+	void.Material = Enum.Material.SmoothPlastic
+	void.Parent = model
+	setup(vp, model, Vector3.new(0, 0, 0), 13, 1.5, 0.3, true)
 end
 
 -- Vorschau entfernen (z. B. beim Neuaufbau)

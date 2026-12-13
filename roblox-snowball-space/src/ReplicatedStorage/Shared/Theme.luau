@@ -12,37 +12,37 @@ local Theme = {}
 local rgb = Color3.fromRGB
 
 Theme.Palette = {
-	-- Grundflächen
-	Night = rgb(9, 13, 30), -- tiefstes Mitternachtsblau (Hintergründe)
-	Midnight = rgb(16, 24, 52), -- Panels
-	Dusk = rgb(28, 40, 78), -- erhöhte Flächen, Karten
-	Fir = rgb(16, 44, 38), -- dunkles Tannengrün
-	FirLight = rgb(34, 82, 64),
-	-- Licht
-	Ice = rgb(236, 246, 255), -- Eisweiß (Text, Schnee)
-	Frost = rgb(160, 190, 222), -- gedämpfter Text
-	Cyan = rgb(96, 232, 255), -- magisches Cyan (Fortschritt, Magie, Schnee)
-	CyanDeep = rgb(30, 150, 200),
+	-- Grundflächen: fast schwarz, kaum Farbe – die Nacht verschluckt alles
+	Night = rgb(5, 6, 10), -- tiefstes Schwarz (Hintergründe)
+	Midnight = rgb(10, 11, 17), -- Panels
+	Dusk = rgb(20, 21, 30), -- erhöhte Flächen, Karten
+	Fir = rgb(10, 24, 20), -- dunkles Tannengrün
+	FirLight = rgb(24, 52, 42),
+	-- Licht: knochenweiß statt strahlend
+	Ice = rgb(222, 220, 212), -- Text
+	Frost = rgb(128, 132, 146), -- gedämpfter Text
+	Cyan = rgb(120, 210, 225), -- kaltes Geisterlicht (Fortschritt, Schnee)
+	CyanDeep = rgb(40, 110, 130),
 	-- Wert & Gefahr
-	Gold = rgb(232, 196, 110), -- dezentes Gold (Münzen, Rahmen, Seltenheit)
-	GoldBright = rgb(255, 222, 140),
-	Red = rgb(214, 48, 64), -- gezielte rote Akzente (Gefahr, Krampus, Kauf)
-	RedDeep = rgb(120, 18, 34),
+	Gold = rgb(214, 160, 80), -- Kerzenlicht (Münzen, Belohnung)
+	GoldBright = rgb(246, 196, 110),
+	Red = rgb(190, 28, 40), -- Blut-Rot (Gefahr, Jagd)
+	RedDeep = rgb(70, 8, 16),
 	-- Kosmos
-	Void = rgb(4, 5, 14),
-	Aurora = rgb(120, 255, 200),
-	Nebula = rgb(150, 110, 255),
+	Void = rgb(1, 1, 4),
+	Aurora = rgb(110, 230, 170),
+	Nebula = rgb(130, 90, 220),
 }
 
 -- Jeder Bereich der Navigation hat eine eigene Signaturfarbe, aber dieselbe Formensprache.
 local P = Theme.Palette
 Theme.Sections = {
-	Shop = { accent = P.Gold, tint = rgb(46, 26, 30), title = "Schatzkammer", sub = "SHOP" },
-	Collection = { accent = P.Cyan, tint = rgb(14, 34, 54), title = "Bestiarium", sub = "SAMMLUNG" },
-	Planets = { accent = rgb(150, 170, 255), tint = rgb(12, 14, 40), title = "Sternenkarte", sub = "PLANETEN" },
-	Quests = { accent = rgb(130, 220, 160), tint = rgb(14, 36, 30), title = "Expeditionsbuch", sub = "QUESTS" },
-	Weapons = { accent = P.Red, tint = rgb(40, 16, 24), title = "Arsenal", sub = "WAFFEN" },
-	Base = { accent = P.GoldBright, tint = rgb(20, 30, 46), title = "Galerie", sub = "BASIS" },
+	Shop = { accent = P.Gold, tint = rgb(24, 12, 10), title = "Schatzkammer", sub = "SHOP" },
+	Collection = { accent = P.Cyan, tint = rgb(6, 14, 18), title = "Fotoalbum", sub = "SAMMLUNG" },
+	Planets = { accent = rgb(140, 120, 230), tint = rgb(8, 6, 20), title = "Die Risse", sub = "DIMENSIONEN" },
+	Quests = { accent = rgb(200, 180, 140), tint = rgb(16, 12, 8), title = "Opas Tagebuch", sub = "STORY & AUFTRÄGE" },
+	Weapons = { accent = rgb(235, 235, 220), tint = rgb(14, 14, 16), title = "Kameras", sub = "AUSRÜSTUNG" },
+	Base = { accent = P.Red, tint = rgb(20, 8, 8), title = "Spukscheune", sub = "BASIS" },
 }
 
 -- Typografie: zwei Stimmen.

@@ -53,7 +53,7 @@ function ProgressService.Grant(player: Player, reward: Quests.Reward, source: st
 	local lines = {}
 	if reward.coins and reward.coins > 0 then
 		data.coins += reward.coins
-		table.insert(lines, "💰 " .. Util.Format(reward.coins) .. " Münzen")
+		table.insert(lines, Util.Format(reward.coins) .. " Münzen")
 	end
 	local eggs = table.clone(reward.eggs or {})
 	if reward.planetEgg then
@@ -63,16 +63,16 @@ function ProgressService.Grant(player: Player, reward: Quests.Reward, source: st
 	for id, n in eggs do
 		if Config.Eggs[id] then
 			data.eggs[id] = (data.eggs[id] or 0) + n
-			table.insert(lines, Config.Eggs[id].icon .. " " .. n .. "× " .. Config.Eggs[id].name)
+			table.insert(lines, n .. "× " .. Config.Eggs[id].name)
 		end
 	end
 	if reward.boost then
 		ctx.AddBoost(player, reward.boost.kind, reward.boost.minutes)
-		table.insert(lines, "⏱️ Boost: " .. reward.boost.kind .. " " .. reward.boost.minutes .. " Min")
+		table.insert(lines, "Boost: " .. reward.boost.kind .. " " .. reward.boost.minutes .. " Min")
 	end
 	if reward.xp then
 		ProgressService.AddXp(player, reward.xp)
-		table.insert(lines, "⭐ " .. reward.xp .. " XP")
+		table.insert(lines, reward.xp .. " XP")
 	end
 	ctx.UpdateLeaderstats(player)
 	ctx.MarkDirty(player)
@@ -97,7 +97,7 @@ function ProgressService.AddXp(player: Player, amount: number)
 		data.coins += coins
 		ctx.Remotes.LevelUp:FireClient(player, data.level, coins)
 		if data.level == 10 then
-			ctx.Notify(player, "🎨 Neuer Schneeball-Skin freigeschaltet: Zuckerguss!", Color3.fromRGB(255, 150, 200))
+			ctx.Notify(player, "Neuer Schneeball-Skin freigeschaltet: Zuckerguss.", Color3.fromRGB(255, 150, 200))
 		end
 	end
 	if leveled then
@@ -117,7 +117,7 @@ local function matches(quest: any, kind: string, key: string): boolean
 	if quest.target == "any" or quest.target == key then
 		return true
 	end
-	if kind == "capture" and Config.RarityOrder[quest.target] then
+	if (kind == "photo" or kind == "boss") and Config.RarityOrder[quest.target] then
 		local def = Config.Enemies[key]
 		return def ~= nil and (Config.RarityOrder[def.rarity] or 0) >= Config.RarityOrder[quest.target]
 	end
@@ -127,7 +127,7 @@ end
 local function complete(player: Player, quest: any, label: string)
 	quest.done = true
 	quest.progress = quest.amount
-	ctx.Notify(player, "✅ " .. label .. " erledigt: " .. quest.text, Color3.fromRGB(120, 255, 160))
+	ctx.Notify(player, label .. " erledigt: " .. quest.text, Color3.fromRGB(150, 220, 170))
 	ctx.Sound(player, "quest")
 	ProgressService.Grant(player, quest.reward, label .. ": " .. quest.text)
 end
@@ -166,15 +166,33 @@ function ProgressService.CheckState(player: Player)
 				end
 			end
 			value = n
-		elseif mission.kind == "weapon" and data.weapons[mission.target] then
+		elseif mission.kind == "camera" and data.cameras[mission.target] then
 			value = 1
+		elseif mission.kind == "page" then
+			value = if data.pages[mission.target] then 1 else 0
 		end
 		if value then
 			data.missionProgress = math.min(value, mission.amount)
 			advanceMission(player, data)
 		end
 	end
-	-- Tutorial-Schritt "Startkraft 30"
+	-- Story: neues Kapitel, sobald ein Riss geöffnet oder der letzte Wächter fotografiert wurde
+	local chapter = math.clamp(data.maxPlanet, 0, 4)
+	if (data.monsters.dark_santa or 0) > 0 then
+		chapter = 5
+	end
+	if chapter > data.chapter then
+		data.chapter = chapter
+		local story = Quests.Story[chapter]
+		if story then
+			task.delay(if chapter == 0 then 2 else 4.5, function()
+				if player.Parent then
+					ctx.Remotes.Reward:FireClient(player, { kind = "chapter", index = chapter, title = story.title, text = story.text })
+				end
+			end)
+		end
+	end
+	-- Tutorial-Schritt "Torkraft"
 	if Tutorial.IsAt(player, "grow") then
 		local power = Config.LaunchPower(data.snow, data.upgrades.booster or 0)
 		if power >= Config.Planets[1].required or data.maxPlanet >= 1 then
@@ -200,21 +218,21 @@ function ProgressService.Track(player: Player, kind: string, key: string, amount
 		end
 	end
 	local mission = Quests.Missions[data.mission]
-	if mission and matches(mission, kind, key) and mission.kind ~= "reach" and mission.kind ~= "baselevel" and mission.kind ~= "collection" then
+	if mission and matches(mission, kind, key) and mission.kind ~= "reach" and mission.kind ~= "baselevel" and mission.kind ~= "collection" and mission.kind ~= "page" and mission.kind ~= "camera" then
 		data.missionProgress = math.min(mission.amount, data.missionProgress + amount)
 		advanceMission(player, data)
 	end
-	if kind == "kill" then
+	if kind == "photo" then
 		data.bounty.progress += amount
 		if data.bounty.progress >= Quests.BountyAmount then
 			data.bounty.progress = 0
 			data.bounty.completed += 1
-			ctx.Notify(player, "🎯 Kopfgeld #" .. data.bounty.completed .. " erfüllt!", Color3.fromRGB(255, 200, 90))
-			ProgressService.Grant(player, Quests.BountyReward(data.maxPlanet), "Kopfgeld")
+			ctx.Notify(player, "Fotojagd #" .. data.bounty.completed .. " erfüllt!", Color3.fromRGB(230, 180, 100))
+			ProgressService.Grant(player, Quests.BountyReward(data.maxPlanet), "Fotojagd")
 		end
 	end
 	Tutorial.OnEvent(player, kind, amount)
-	if kind == "capture" or kind == "upgrade" or kind == "weapon" then
+	if kind == "photo" or kind == "upgrade" or kind == "camera" or kind == "page" then
 		ProgressService.CheckState(player)
 	end
 	ctx.MarkDirty(player)
@@ -284,7 +302,7 @@ function Tutorial.Advance(player: Player)
 	ctx.Sound(player, "quest")
 	if data.tutorial > #Quests.Tutorial then
 		data.tutorial = 0
-		ctx.Remotes.Banner:FireClient(player, "🎉 TUTORIAL GESCHAFFT!", Color3.fromRGB(120, 255, 160))
+		ctx.Remotes.Banner:FireClient(player, "DU HAST DIE ERSTE NACHT ÜBERLEBT", Color3.fromRGB(230, 190, 120))
 		ProgressService.Grant(player, Quests.TutorialReward, "Tutorial-Belohnung")
 		-- Starterpaket genau jetzt einmal vorstellen (nur wenn es im Creator Hub eingerichtet ist)
 		task.delay(4, function()
@@ -303,7 +321,7 @@ function Tutorial.Skip(player: Player)
 	local data = ctx.Data.Get(player)
 	if data and data.tutorial > 0 then
 		data.tutorial = 0
-		ctx.Notify(player, "Tutorial übersprungen. Ziele findest du rechts unter „Missionen“.", Color3.fromRGB(200, 210, 240))
+		ctx.Notify(player, "Tutorial übersprungen. Deine Ziele stehen in „Opas Tagebuch“.", Color3.fromRGB(200, 210, 240))
 		ctx.MarkDirty(player)
 	end
 end
@@ -316,12 +334,12 @@ function Tutorial.OnEvent(player: Player, kind: string, amount: number)
 	local id = stepId(data)
 	if id == "flakes" and kind == "flake" then
 		tutorialCount[player] = (tutorialCount[player] or 0) + amount
-		if tutorialCount[player] >= 10 then
+		if tutorialCount[player] >= 8 then
 			Tutorial.Advance(player)
 		end
 	elseif (id == "grow" and kind == "flake") then
 		ProgressService.CheckState(player)
-	elseif (id == "launch" and kind == "launch") or (id == "kill" and kind == "kill") or (id == "capture" and kind == "capture")
+	elseif (id == "launch" and kind == "launch") or (id == "photo" and kind == "snap") or (id == "bank" and kind == "photo")
 		or (id == "vault" and kind == "vault") or (id == "upgrade" and kind == "upgrade") then
 		Tutorial.Advance(player)
 	elseif id == "ramp" and kind == "launch" then
@@ -346,9 +364,12 @@ function Tutorial.Target(player: Player): Vector3?
 		return (Config.SnowfieldMin + Config.SnowfieldMax) / 2 + Vector3.new(0, 3, 70)
 	elseif id == "ramp" or id == "launch" then
 		return Config.RampPosition + Vector3.new(0, 3, 0)
-	elseif id == "kill" or id == "capture" then
+	elseif id == "photo" then
 		local planet = ctx.World.planets[1]
 		return planet.center + Vector3.new(0, 3, 0)
+	elseif id == "bank" then
+		local planet = ctx.World.planets[1]
+		return planet.safe + Vector3.new(0, 3, 0)
 	elseif id == "home" then
 		return ctx.Bases.GetSpawn(player).Position
 	elseif id == "pedestal" then
@@ -394,7 +415,7 @@ function Tutorial.State(player: Player): any
 	local step = Quests.Tutorial[data.tutorial]
 	local text = step.text
 	if step.id == "flakes" then
-		text ..= string.format(" (%d/10)", math.min(10, tutorialCount[player] or 0))
+		text ..= string.format(" (%d/8)", math.min(8, tutorialCount[player] or 0))
 	end
 	return { step = data.tutorial, total = #Quests.Tutorial, text = text, hint = step.hint, target = Tutorial.Target(player) }
 end

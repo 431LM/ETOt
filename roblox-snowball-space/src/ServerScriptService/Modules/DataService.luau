@@ -15,20 +15,20 @@ export type PlayerData = {
 	vault: number,
 	lastIncome: number,
 	lastOnline: number,
-	totalCaptured: number,
-	totalKills: number,
+	totalCaptured: number, -- Fotos, die sicher heimgebracht wurden
+	totalPhotos: number, -- alle geblitzten Monster (auch verlorene Fotos)
 	-- seit dem großen Update
 	xp: number,
 	level: number,
-	weapons: { [string]: boolean },
-	equippedWeapon: string,
+	cameras: { [string]: boolean },
+	equippedCamera: string,
 	ballSkins: { [string]: boolean },
 	equippedBall: string,
-	weaponSkins: { [string]: boolean },
-	equippedWeaponSkin: string,
+	pages: { [string]: boolean }, -- gefundene Tagebuchseiten
+	chapter: number, -- höchstes gesehenes Story-Kapitel (Karten nur einmal zeigen)
 	eggs: { [string]: number },
 	boosts: { [string]: number }, -- Ablauf als os.time()
-	discovered: { [string]: boolean }, -- im Bestiarium gesehen (besiegt)
+	discovered: { [string]: boolean }, -- im Fotoalbum (fotografiert und heimgebracht)
 	tutorial: number, -- nächster Schritt (1..10), 0 = fertig/übersprungen
 	mission: number,
 	missionProgress: number,
@@ -75,15 +75,15 @@ local function defaultData(): PlayerData
 		lastIncome = 0,
 		lastOnline = os.time(),
 		totalCaptured = 0,
-		totalKills = 0,
+		totalPhotos = 0,
 		xp = 0,
 		level = 1,
-		weapons = { candy_cane = true },
-		equippedWeapon = "candy_cane",
+		cameras = { box = true },
+		equippedCamera = "box",
 		ballSkins = { snow = true },
 		equippedBall = "snow",
-		weaponSkins = { none = true },
-		equippedWeaponSkin = "none",
+		pages = {},
+		chapter = -1,
 		eggs = {},
 		boosts = {},
 		discovered = {},
@@ -98,7 +98,7 @@ local function defaultData(): PlayerData
 		purchases = {},
 		receipts = {},
 		title = "",
-		stats = { goldenFlakes = 0, chests = 0, launches = 0, bossKills = 0, hatched = 0 },
+		stats = { goldenFlakes = 0, chests = 0, launches = 0, bossKills = 0, hatched = 0, caught = 0, escapes = 0 },
 		treasureDay = -1,
 		treasures = {},
 	}

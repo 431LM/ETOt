@@ -1,15 +1,16 @@
--- WorldBuilder: erzeugt die komplette Map per Skript (Erde, Schneefeld, Sternenport, Galerie-Grundstücke, Planeten).
--- Art Direction „Cosmic Christmas Nightmare“: eine stille Winternacht unter Polarlicht, warme Laternen gegen kalte
--- Magie, dunkler polierter Stein mit Goldintarsien. Farben kommen aus Shared/Theme.
+-- WorldBuilder: erzeugt die komplette Map per Skript.
+--   Frosthain: ein kleines, verschneites Dorf in ewiger Nacht – Schneefeld, das steinerne Tor, Scheunen, Kirchenruine.
+--   Dimensionen: flache, abgeschlossene Welten weit weg vom Dorf (man sieht sie nie, man kommt nur durch das Tor hinein).
+-- Stimmung: dunkel, neblig, gruselig – aber nie blutig. Warmes, schwaches Kerzenlicht gegen kalte Schwärze.
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Config = require(ReplicatedStorage.Shared.Config)
+local Quests = require(ReplicatedStorage.Shared.Quests)
 local Theme = require(ReplicatedStorage.Shared.Theme)
 
 local WorldBuilder = {}
 local PAL = Theme.Palette
-local W = Theme.World
 
 export type PlanetInfo = {
 	index: number,
@@ -18,9 +19,11 @@ export type PlanetInfo = {
 	center: Vector3,
 	radius: number,
 	landing: CFrame,
+	safe: Vector3, -- Mitte des Lichtkreises
 	portalPrompt: ProximityPrompt,
-	arena: Vector3,
+	arena: Vector3, -- Wächter-Lager
 	treasure: Vector3,
+	page: Vector3,
 }
 
 export type World = {
@@ -29,6 +32,8 @@ export type World = {
 	rampTop: Vector3,
 	plotOrigins: { CFrame },
 	hubSpawn: CFrame,
+	hubSafe: Vector3,
+	hubPage: Vector3,
 	map: Folder,
 }
 
@@ -95,619 +100,688 @@ local function billboard(adornee: BasePart, text: string, color: Color3, size: U
 	label.TextScaled = true
 	label.Font = if display then Theme.Fonts.Display else Theme.Fonts.Label
 	label.TextStrokeColor3 = PAL.Night
-	label.TextStrokeTransparency = 0.35
+	label.TextStrokeTransparency = 0.2
 	label.Parent = gui
 	return label
 end
 
 WorldBuilder.Billboard = billboard
 
+
+local rgb = Color3.fromRGB
+local WOOD_DARK = rgb(42, 30, 24)
+local WOOD = rgb(66, 46, 34)
+local STONE = rgb(56, 56, 62)
+local SNOW = rgb(150, 156, 170)
+local CANDLE = rgb(255, 170, 90)
+
 ----------------------------------------------------------------------
--- Licht: Grundstimmung der Erde (der Client blendet je Ort weich um, siehe Config.EarthLook / planet.look)
+-- Licht: Grundstimmung des Dorfes (der Client blendet je Ort weich um)
 ----------------------------------------------------------------------
 local function setupLighting()
 	local look = Config.EarthLook
+	Lighting.Technology = Enum.Technology.Future
 	Lighting.ClockTime = look.clock
 	Lighting.Brightness = look.brightness
 	Lighting.Ambient = look.ambient
 	Lighting.OutdoorAmbient = look.outdoor
 	Lighting.GlobalShadows = true
-	Lighting.EnvironmentDiffuseScale = 0.5
-	Lighting.EnvironmentSpecularScale = 1
-	Lighting.ExposureCompensation = 0.15
+	Lighting.EnvironmentDiffuseScale = 0.25
+	Lighting.EnvironmentSpecularScale = 0.6
+	Lighting.ExposureCompensation = -0.2
 	local sky = Instance.new("Sky")
-	sky.StarCount = 6000
+	sky.StarCount = 5000
 	sky.CelestialBodiesShown = true
-	sky.MoonAngularSize = 22
-	sky.SunAngularSize = 8
+	sky.MoonAngularSize = 14
+	sky.SunAngularSize = 4
 	sky.Parent = Lighting
 	local bloom = Instance.new("BloomEffect")
-	bloom.Intensity = 0.9
-	bloom.Size = 28
-	bloom.Threshold = 1.25
+	bloom.Intensity = 1
+	bloom.Size = 30
+	bloom.Threshold = 1.1
 	bloom.Parent = Lighting
 	local cc = Instance.new("ColorCorrectionEffect")
-	cc.Saturation = -0.04
-	cc.Contrast = 0.12
-	cc.Brightness = 0.02
+	cc.Saturation = -0.25
+	cc.Contrast = 0.18
+	cc.Brightness = -0.02
 	cc.TintColor = look.tint
 	cc.Parent = Lighting
 	local atmosphere = Instance.new("Atmosphere")
 	atmosphere.Density = look.density
-	atmosphere.Offset = 0.25
+	atmosphere.Offset = 0.1
 	atmosphere.Color = look.atmos
 	atmosphere.Decay = look.decay
 	atmosphere.Glare = look.glare
 	atmosphere.Haze = look.haze
 	atmosphere.Parent = Lighting
-	local sunRays = Instance.new("SunRaysEffect")
-	sunRays.Intensity = 0.03
-	sunRays.Spread = 0.5
-	sunRays.Parent = Lighting
 end
 
--- Polarlicht: riesige, halbtransparente Lichtvorhänge am Himmel (Richtung Startrampe = Richtung All)
-local AURORA_COLORS = { PAL.Aurora, PAL.Cyan, Color3.fromRGB(110, 160, 255), PAL.Nebula }
-local function aurora(parent: Instance, center: Vector3, width: number, height: number, segments: number, seed: number, name: string?)
-	local folder = Instance.new("Folder")
-	folder.Name = name or "Aurora"
-	folder.Parent = parent
-	local rng = Random.new(seed)
-	local segW = width / segments
-	for i = 0, segments - 1 do
-		local t = i / (segments - 1)
-		local x = (t - 0.5) * width
-		local z = math.sin(t * math.pi * 2.3 + seed) * width * 0.08
-		local y = math.sin(t * math.pi * 3.1) * height * 0.12
-		local c = AURORA_COLORS[(i // 3) % #AURORA_COLORS + 1]:Lerp(AURORA_COLORS[((i // 3) + 1) % #AURORA_COLORS + 1], (i % 3) / 3)
-		local seg = deco(folder, {
-			Name = "Curtain",
-			Size = Vector3.new(segW * 1.15, height * rng:NextNumber(0.75, 1.1), 0.4),
-			CFrame = CFrame.new(center + Vector3.new(x, y, z)) * CFrame.Angles(rad(rng:NextNumber(-6, 6)), rad(math.cos(t * math.pi * 2.3 + seed) * 25), 0),
-			Color = c,
-			Material = Enum.Material.Neon,
-			Transparency = 0.84,
-			CanCollide = false,
-			CastShadow = false,
-		})
-		seg:SetAttribute("Phase", t * 6.28)
+----------------------------------------------------------------------
+-- Bausteine
+----------------------------------------------------------------------
+local function cyl(parent: Instance, pos: Vector3, height: number, diameter: number, color: Color3, material: Enum.Material, props: { [string]: any }?): Part
+	local t: { [string]: any } = { Shape = Enum.PartType.Cylinder, Size = Vector3.new(height, diameter, diameter), CFrame = CFrame.new(pos) * CFrame.Angles(0, 0, rad(90)), Color = color, Material = material }
+	for k, v in (props or {}) :: { [string]: any } do
+		t[k] = v
 	end
-	return folder
+	return part(parent, t)
 end
 
-local function buildEarthTerrain(rng: Random)
-	local terrain = workspace.Terrain
-	terrain:SetMaterialColor(Enum.Material.Snow, Color3.fromRGB(240, 246, 255))
-	terrain:SetMaterialColor(Enum.Material.Glacier, Color3.fromRGB(170, 215, 245))
-	terrain:FillBlock(CFrame.new(0, -6, 0), Vector3.new(2400, 8, 2400), Enum.Material.Snow)
-
-	local lake = Vector3.new(520, 0, -320)
-	local function hill(x: number, z: number, radius: number)
-		if (Vector3.new(x, 0, z) - lake).Magnitude < 75 + radius then
-			return
-		end
-		terrain:FillBall(Vector3.new(x, -radius * 0.55, z), radius, Enum.Material.Snow)
-	end
-	for _ = 1, 38 do
-		local side = if rng:NextNumber() < 0.5 then -1 else 1
-		hill(side * rng:NextNumber(400, 660), rng:NextNumber(-650, 120), rng:NextNumber(25, 60))
-	end
-	for _ = 1, 16 do
-		hill(rng:NextNumber(-650, 650), rng:NextNumber(450, 660), rng:NextNumber(25, 60))
-	end
-	for _ = 1, 8 do
-		hill(rng:NextNumber(-380, 380), rng:NextNumber(-690, -630), rng:NextNumber(20, 45))
-	end
-
-	-- Bergkette rundherum
-	for i = 0, 23 do
-		local a = i / 24 * math.pi * 2 + rng:NextNumber(-0.08, 0.08)
-		local d = rng:NextNumber(780, 880)
-		local radius = rng:NextNumber(90, 140)
-		local base = Vector3.new(math.cos(a) * d, -radius * 0.3, math.sin(a) * d)
-		terrain:FillBall(base, radius, Enum.Material.Rock)
-		terrain:FillBall(base + Vector3.new(0, radius * 0.55, 0), radius * 0.62, Enum.Material.Snow)
-		terrain:FillBall(base + Vector3.new(0, radius * 0.95, 0), radius * 0.35, Enum.Material.Snow)
-	end
-
-	-- zugefrorener See
-	terrain:FillCylinder(CFrame.new(lake + Vector3.new(0, 20, 0)), 44, 70, Enum.Material.Air)
-	terrain:FillCylinder(CFrame.new(lake + Vector3.new(0, -2.5, 0)), 3, 65, Enum.Material.Glacier)
+local function stick(parent: Instance, a: Vector3, b: Vector3, t: number, color: Color3, material: Enum.Material?): Part
+	return deco(parent, { Size = Vector3.new(t, t, (b - a).Magnitude), CFrame = CFrame.lookAt((a + b) / 2, b), Color = color, Material = material or Enum.Material.Wood })
 end
 
--- Tanne: drei Ebenen aus je vier Keilen (spitze Pyramiden statt Klötze), Schneekappen, dunkles Tannengrün
-local function pineTree(parent: Instance, pos: Vector3, height: number, rng: Random)
+-- dunkle Tanne: Stamm + drei gekreuzte Pyramiden-Ebenen (wenige Teile, große Silhouette)
+local function darkPine(parent: Instance, pos: Vector3, h: number, rng: Random)
+	part(parent, { Size = Vector3.new(h * 0.06, h * 0.35, h * 0.06), Position = pos + Vector3.new(0, h * 0.17, 0), Color = rgb(28, 20, 16), Material = Enum.Material.Wood, CanQuery = false })
 	local yaw = rng:NextNumber(0, 90)
-	part(parent, {
-		Size = Vector3.new(height * 0.07, height * 0.3, height * 0.07),
-		Position = pos + Vector3.new(0, height * 0.15, 0),
-		Color = W.Bark,
-		Material = Enum.Material.Wood,
-		CanQuery = false,
-	})
 	for tier = 0, 2 do
-		local w = height * (0.56 - tier * 0.14)
-		local h = height * (0.36 - tier * 0.04)
-		local y = height * (0.22 + tier * 0.24)
-		local needle = W.FirNeedle:Lerp(PAL.FirLight, tier * 0.12)
-		for k = 0, 3 do
-			local cf = CFrame.new(pos + Vector3.new(0, y + h / 2, 0)) * CFrame.Angles(0, rad(yaw + k * 90), 0)
-			wedge(parent, {
-				Size = Vector3.new(w, h, w / 2),
-				CFrame = cf * CFrame.new(0, 0, -w / 4) * CFrame.Angles(0, rad(180), 0),
-				Color = needle,
-				Material = Enum.Material.Grass,
-				CanQuery = false,
-				CanTouch = false,
-			})
-			-- Schneekappe auf der oberen Hälfte jeder Ebene
-			wedge(parent, {
-				Size = Vector3.new(w * 0.52, h * 0.5, w * 0.27),
-				CFrame = cf * CFrame.new(0, h * 0.27, -w * 0.13) * CFrame.Angles(0, rad(180), 0),
-				Color = W.Snow,
-				Material = Enum.Material.Snow,
-				CanQuery = false,
-				CanTouch = false,
-				CanCollide = false,
-			})
+		local w = h * (0.5 - tier * 0.13)
+		local th = h * (0.38 - tier * 0.05)
+		local y = h * (0.22 + tier * 0.24)
+		for k = 0, 1 do
+			local cf = CFrame.new(pos + Vector3.new(0, y + th / 2, 0)) * CFrame.Angles(0, rad(yaw + k * 90), 0)
+			for side = 0, 1 do
+				wedge(parent, { Size = Vector3.new(w * 0.2, th, w / 2), CFrame = cf * CFrame.Angles(0, rad(side * 180), 0) * CFrame.new(0, 0, -w / 4), Color = rgb(12, 26, 22):Lerp(rgb(26, 40, 34), tier * 0.3), Material = Enum.Material.Grass, CanQuery = false, CanTouch = false })
+			end
 		end
 	end
 end
 
--- Laterne: warmes Licht als Gegenpol zur kalten Nacht
-local function lantern(parent: Instance, pos: Vector3, color: Color3?, height: number?)
-	local h = height or 9
-	local c = color or W.Lantern
-	deco(parent, { Size = Vector3.new(0.7, h, 0.7), Position = pos + Vector3.new(0, h / 2, 0), Color = PAL.Night, Material = Enum.Material.Metal })
-	deco(parent, { Size = Vector3.new(2.2, 0.4, 2.2), Position = pos + Vector3.new(0, h + 0.2, 0), Color = PAL.Night, Material = Enum.Material.Metal })
-	local glass = deco(parent, { Size = Vector3.new(1.5, 1.9, 1.5), Position = pos + Vector3.new(0, h + 1.35, 0), Color = c, Material = Enum.Material.Neon, Transparency = 0.15, CanCollide = false })
-	deco(parent, { Size = Vector3.new(2.2, 0.4, 2.2), Position = pos + Vector3.new(0, h + 2.5, 0), Color = PAL.Night, Material = Enum.Material.Metal })
-	deco(parent, { Size = Vector3.new(1, 0.6, 1), Position = pos + Vector3.new(0, h + 2.95, 0), Color = PAL.Gold, Material = Enum.Material.Foil })
-	light(glass, c, 20, 1.4)
+-- toter Baum: krummer Stamm mit kahlen, kratzigen Ästen
+local function deadTree(parent: Instance, pos: Vector3, h: number, rng: Random)
+	local top = pos + Vector3.new(rng:NextNumber(-1.5, 1.5), h, rng:NextNumber(-1.5, 1.5))
+	stick(parent, pos, top, h * 0.07, rgb(34, 28, 26))
+	for i = 1, 5 do
+		local from = pos:Lerp(top, 0.45 + i * 0.1)
+		local a = rng:NextNumber(0, math.pi * 2)
+		local len = h * rng:NextNumber(0.2, 0.38)
+		local to = from + Vector3.new(math.cos(a) * len, len * rng:NextNumber(0.2, 0.7), math.sin(a) * len)
+		stick(parent, from, to, h * 0.025, rgb(34, 28, 26))
+	end
 end
 
--- Eiskristall-Gruppe: magisches Cyan, leicht durchscheinend
+-- Laterne: schwaches, warmes Licht. Manche flackern (Client).
+local function lantern(parent: Instance, pos: Vector3, color: Color3?, height: number?, flicker: boolean?)
+	local h = height or 8
+	local c = color or CANDLE
+	deco(parent, { Size = Vector3.new(0.5, h, 0.5), Position = pos + Vector3.new(0, h / 2, 0), Color = rgb(18, 18, 20), Material = Enum.Material.Metal })
+	deco(parent, { Size = Vector3.new(1.6, 0.3, 1.6), Position = pos + Vector3.new(0, h + 0.1, 0), Color = rgb(18, 18, 20), Material = Enum.Material.Metal })
+	local glass = deco(parent, { Name = "LanternGlass", Size = Vector3.new(1, 1.4, 1), Position = pos + Vector3.new(0, h + 0.95, 0), Color = c, Material = Enum.Material.Neon, Transparency = 0.3, CanCollide = false })
+	deco(parent, { Size = Vector3.new(1.6, 0.3, 1.6), Position = pos + Vector3.new(0, h + 1.8, 0), Color = rgb(18, 18, 20), Material = Enum.Material.Metal })
+	local l = light(glass, c, 16, 0.9)
+	l.Shadows = true
+	if flicker then
+		glass:SetAttribute("Flicker", true)
+	end
+end
+
 local function crystalCluster(parent: Instance, pos: Vector3, scale: number, rng: Random, color: Color3?, withLight: boolean?)
-	local c = color or W.IceCrystal
-	for k = 1, rng:NextInteger(3, 5) do
+	local c = color or rgb(120, 190, 220)
+	for _ = 1, rng:NextInteger(3, 5) do
 		local h = scale * rng:NextNumber(0.5, 1)
 		local w = h * rng:NextNumber(0.18, 0.28)
 		deco(parent, {
 			Size = Vector3.new(w, h, w),
-			CFrame = CFrame.new(pos + Vector3.new(rng:NextNumber(-1, 1) * scale * 0.25, h * 0.4, rng:NextNumber(-1, 1) * scale * 0.25))
-				* CFrame.Angles(rad(rng:NextNumber(-25, 25)), rad(rng:NextNumber(0, 90)), rad(rng:NextNumber(-25, 25))),
+			CFrame = CFrame.new(pos + Vector3.new(rng:NextNumber(-1, 1) * scale * 0.25, h * 0.4, rng:NextNumber(-1, 1) * scale * 0.25)) * CFrame.Angles(rad(rng:NextNumber(-25, 25)), rad(rng:NextNumber(0, 90)), rad(rng:NextNumber(-25, 25))),
 			Color = c,
 			Material = Enum.Material.Glass,
-			Transparency = 0.25,
-			Reflectance = 0.15,
+			Transparency = 0.3,
+			Reflectance = 0.1,
 		})
-		if k == 1 then
-			-- leuchtender Kern
-			deco(parent, {
-				Size = Vector3.new(w * 0.4, h * 0.7, w * 0.4),
-				CFrame = CFrame.new(pos + Vector3.new(0, h * 0.4, 0)),
-				Color = c,
-				Material = Enum.Material.Neon,
-				Transparency = 0.3,
-				CanCollide = false,
-			})
-		end
 	end
 	if withLight then
 		local anchor = deco(parent, { Size = Vector3.new(1, 1, 1), Position = pos + Vector3.new(0, scale * 0.5, 0), Transparency = 1, CanCollide = false })
-		light(anchor, c, scale * 1.8, 1.1)
+		light(anchor, c, scale * 1.6, 0.8)
 	end
 end
 
-local function christmasTree(parent: Instance, pos: Vector3)
+-- Nebel, der über den Boden kriecht
+local function groundMist(parent: Instance, pos: Vector3, size: number, color: Color3, rate: number?)
+	local anchor = deco(parent, { Name = "Mist", Size = Vector3.new(size, 1, size), Position = pos + Vector3.new(0, 1, 0), Transparency = 1, CanCollide = false })
+	local e = Instance.new("ParticleEmitter")
+	e.Texture = "rbxasset://textures/particles/smoke_main.dds"
+	e.Color = ColorSequence.new(color)
+	e.LightInfluence = 1
+	e.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 10), NumberSequenceKeypoint.new(1, 22) })
+	e.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.4, 0.82), NumberSequenceKeypoint.new(1, 1) })
+	e.Rate = rate or 2.5
+	e.Lifetime = NumberRange.new(12, 18)
+	e.Speed = NumberRange.new(0.5, 1.5)
+	e.SpreadAngle = Vector2.new(180, 10)
+	e.Rotation = NumberRange.new(0, 360)
+	e.RotSpeed = NumberRange.new(-8, 8)
+	e.Parent = anchor
+end
+
+-- Rabe: schwarze Silhouette auf Zäunen und Dächern
+local function crow(parent: Instance, pos: Vector3, yaw: number)
+	local cf = CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
+	deco(parent, { Shape = Enum.PartType.Ball, Size = Vector3.new(0.9, 0.9, 1.2), CFrame = cf * CFrame.new(0, 0.45, 0), Color = rgb(8, 8, 10), Material = Enum.Material.Fabric, CanCollide = false })
+	deco(parent, { Shape = Enum.PartType.Ball, Size = Vector3.new(0.55, 0.55, 0.55), CFrame = cf * CFrame.new(0, 1.0, -0.45), Color = rgb(8, 8, 10), Material = Enum.Material.Fabric, CanCollide = false })
+	wedge(parent, { Size = Vector3.new(0.15, 0.2, 0.45), CFrame = cf * CFrame.new(0, 0.95, -0.85) * CFrame.Angles(0, rad(180), 0), Color = rgb(40, 36, 30), CanCollide = false, CanQuery = false })
+	deco(parent, { Size = Vector3.new(0.12, 0.12, 0.12), CFrame = cf * CFrame.new(0.18, 1.08, -0.65), Color = rgb(200, 30, 30), Material = Enum.Material.Neon, CanCollide = false })
+end
+
+-- Vogelscheuche
+local function scarecrow(parent: Instance, pos: Vector3, yaw: number)
+	local cf = CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
+	deco(parent, { Size = Vector3.new(0.5, 9, 0.5), CFrame = cf * CFrame.new(0, 4.5, 0), Color = WOOD_DARK, Material = Enum.Material.Wood })
+	deco(parent, { Size = Vector3.new(6, 0.4, 0.4), CFrame = cf * CFrame.new(0, 6.8, 0) * CFrame.Angles(0, 0, rad(6)), Color = WOOD_DARK, Material = Enum.Material.Wood })
+	deco(parent, { Size = Vector3.new(2.4, 3, 1.2), CFrame = cf * CFrame.new(0, 6.2, 0), Color = rgb(60, 40, 30), Material = Enum.Material.Fabric })
+	for i = -2, 2 do
+		deco(parent, { Size = Vector3.new(0.5, 1.4, 0.1), CFrame = cf * CFrame.new(i * 0.45, 4.2, -0.55) * CFrame.Angles(0, 0, rad(i * 6)), Color = rgb(70, 48, 34), Material = Enum.Material.Fabric })
+	end
+	deco(parent, { Shape = Enum.PartType.Ball, Size = Vector3.new(2, 2, 2), CFrame = cf * CFrame.new(0, 8.6, 0), Color = rgb(150, 120, 70), Material = Enum.Material.Fabric })
+	for _, s in { -1, 1 } do
+		deco(parent, { Size = Vector3.new(0.4, 0.4, 0.1), CFrame = cf * CFrame.new(s * 0.4, 8.8, -0.98), Color = rgb(255, 120, 20), Material = Enum.Material.Neon, CanCollide = false })
+	end
+	deco(parent, { Size = Vector3.new(1.0, 0.15, 0.1), CFrame = cf * CFrame.new(0, 8.2, -0.98), Color = rgb(10, 6, 4) })
+	deco(parent, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 3.4, 3.4), CFrame = cf * CFrame.new(0, 9.5, 0) * CFrame.Angles(0, 0, rad(90)), Color = rgb(40, 30, 22), Material = Enum.Material.Fabric })
+	wedge(parent, { Size = Vector3.new(1.6, 1.8, 1.6), CFrame = cf * CFrame.new(0, 10.4, 0) * CFrame.Angles(0, 0, rad(12)), Color = rgb(40, 30, 22), Material = Enum.Material.Fabric, CanQuery = false })
+end
+
+-- schiefes Haus mit schwach erleuchtetem Fenster
+local function house(parent: Instance, pos: Vector3, yaw: number, rng: Random)
+	local cf = CFrame.new(pos) * CFrame.Angles(0, yaw, rad(rng:NextNumber(-2, 2)))
+	local w, d, h = 18, 14, 12
+	part(parent, { Size = Vector3.new(w, h, d), CFrame = cf * CFrame.new(0, h / 2, 0), Color = rgb(48, 40, 36), Material = Enum.Material.WoodPlanks })
+	for _, s in { -1, 1 } do
+		wedge(parent, { Size = Vector3.new(w + 1.5, 8, d / 2 + 0.8), CFrame = cf * CFrame.new(0, h + 4, s * (d / 4 + 0.2)) * CFrame.Angles(0, if s > 0 then rad(180) else 0, 0), Color = rgb(30, 26, 28), Material = Enum.Material.Slate })
+	end
+	deco(parent, { Size = Vector3.new(2.4, 7, 2.4), CFrame = cf * CFrame.new(w * 0.3, h + 5, 2), Color = STONE, Material = Enum.Material.Brick })
+	deco(parent, { Size = Vector3.new(3.4, 6, 0.3), CFrame = cf * CFrame.new(-3, 3, -d / 2 - 0.1), Color = rgb(24, 16, 12), Material = Enum.Material.Wood })
+	local lit = rng:NextNumber() < 0.6
+	for _, x in { 3.5, -w / 2 + 2.5 } do
+		local win = deco(parent, { Name = "Window", Size = Vector3.new(2.6, 2.8, 0.2), CFrame = cf * CFrame.new(x, h * 0.62, -d / 2 - 0.1), Color = if lit then rgb(255, 150, 70) else rgb(10, 10, 14), Material = if lit then Enum.Material.Neon else Enum.Material.Glass, Transparency = if lit then 0.25 else 0 })
+		deco(parent, { Size = Vector3.new(0.25, 2.8, 0.25), CFrame = cf * CFrame.new(x, h * 0.62, -d / 2 - 0.25), Color = rgb(20, 14, 10) })
+		deco(parent, { Size = Vector3.new(2.6, 0.25, 0.25), CFrame = cf * CFrame.new(x, h * 0.62, -d / 2 - 0.25), Color = rgb(20, 14, 10) })
+		if lit then
+			light(win, rgb(255, 140, 60), 12, 0.6)
+			win:SetAttribute("Flicker", true)
+		end
+	end
+	crow(parent, (cf * CFrame.new(rng:NextNumber(-6, 6), h + 7.6, 0)).Position, yaw + rng:NextNumber(-1, 1))
+end
+
+-- Grabstein
+local function grave(parent: Instance, pos: Vector3, yaw: number, rng: Random)
+	local tilt = CFrame.Angles(rad(rng:NextNumber(-12, 12)), yaw, rad(rng:NextNumber(-10, 10)))
+	local h = rng:NextNumber(2.4, 4)
+	part(parent, { Size = Vector3.new(2.4, h, 0.6), CFrame = CFrame.new(pos + Vector3.new(0, h / 2 - 0.3, 0)) * tilt, Color = rgb(70, 70, 76), Material = Enum.Material.Slate })
+	if rng:NextNumber() < 0.5 then
+		deco(parent, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.6, 2.4, 2.4), CFrame = CFrame.new(pos + Vector3.new(0, h - 0.3, 0)) * tilt * CFrame.Angles(0, rad(90), 0), Color = rgb(70, 70, 76), Material = Enum.Material.Slate })
+	end
+end
+
+-- Tagebuchseite: schwebendes, schwach leuchtendes Papier
+local function pageSpot(parent: Instance, pos: Vector3, pageId: string)
+	local paper = deco(parent, { Name = "DiaryPage", Size = Vector3.new(1.6, 2.1, 0.08), CFrame = CFrame.new(pos + Vector3.new(0, 3, 0)) * CFrame.Angles(rad(10), 0, rad(8)), Color = rgb(210, 196, 160), Material = Enum.Material.Fabric, CanCollide = false })
+	paper:SetAttribute("PageId", pageId)
+	light(paper, rgb(255, 220, 160), 10, 0.8)
+	local sparkle = Instance.new("ParticleEmitter")
+	sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparkle.Color = ColorSequence.new(rgb(255, 220, 160))
+	sparkle.LightEmission = 1
+	sparkle.Size = NumberSequence.new(0.25, 0)
+	sparkle.Rate = 5
+	sparkle.Lifetime = NumberRange.new(1, 2)
+	sparkle.Speed = NumberRange.new(0.3, 1)
+	sparkle.Parent = paper
+	return paper
+end
+
+-- Lichtkreis: sicherer Ort, an dem Monster aufgeben
+local function lightCircle(parent: Instance, center: Vector3, radius: number, color: Color3)
+	local folder = Instance.new("Folder")
+	folder.Name = "Lichtkreis"
+	folder.Parent = parent
+	local n = 36
+	for i = 0, n - 1 do
+		local a = i / n * math.pi * 2
+		local seg = deco(folder, { Size = Vector3.new(radius * 2 * math.pi / n + 0.3, 0.25, 0.8), CFrame = CFrame.new(center + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, -a, 0) * CFrame.new(0, 0, -radius), Color = color, Material = Enum.Material.Neon, CanCollide = false })
+		seg.CastShadow = false
+	end
+	for i = 0, 5 do
+		local a = i / 6 * math.pi * 2
+		local p = center + Vector3.new(math.cos(a) * (radius + 1.5), 0, math.sin(a) * (radius + 1.5))
+		deco(folder, { Size = Vector3.new(0.8, 2.4, 0.8), Position = p + Vector3.new(0, 1.2, 0), Color = rgb(30, 28, 26), Material = Enum.Material.Slate })
+		local flame = deco(folder, { Name = "Candle", Size = Vector3.new(0.5, 0.8, 0.5), Position = p + Vector3.new(0, 2.8, 0), Color = color, Material = Enum.Material.Neon, CanCollide = false })
+		flame:SetAttribute("Flicker", true)
+		light(flame, color, 14, 0.9)
+	end
+	local glow = deco(folder, { Size = Vector3.new(1, 1, 1), Position = center + Vector3.new(0, 6, 0), Transparency = 1, CanCollide = false })
+	light(glow, color, radius * 1.6, 0.8)
+	return folder
+end
+
+-- Ring aus unsichtbaren Wänden: die Welt ist eine abgeschlossene Fläche
+local function walls(parent: Instance, center: Vector3, half: number, height: number)
+	for _, d in { Vector3.xAxis, -Vector3.xAxis, Vector3.zAxis, -Vector3.zAxis } do
+		part(parent, {
+			Name = "Boundary",
+			Size = if d.X ~= 0 then Vector3.new(4, height, half * 2 + 8) else Vector3.new(half * 2 + 8, height, 4),
+			Position = center + d * (half + 2) + Vector3.new(0, height / 2, 0),
+			Transparency = 1,
+			CanQuery = false,
+			CanTouch = false,
+		})
+	end
+end
+
+----------------------------------------------------------------------
+-- Frosthain
+----------------------------------------------------------------------
+local HUB_HALF = 180
+
+local function deadChristmasTree(parent: Instance, pos: Vector3)
 	local rng = Random.new(7)
-	pineTree(parent, pos, 40, rng)
-	-- warme Goldlichter, wenige rote Akzente, ein paar kalte Cyan-Funken
-	local colors = { PAL.GoldBright, PAL.GoldBright, PAL.Red, PAL.Cyan }
-	for i = 1, 46 do
-		local h = rng:NextNumber(9, 34)
-		local r = (40 - h) * 0.27 + 0.6
+	darkPine(parent, pos, 34, rng)
+	-- nur noch wenige Lichter brennen, manche flackern
+	local colors = { CANDLE, CANDLE, rgb(170, 30, 40), rgb(110, 190, 210) }
+	for i = 1, 22 do
+		local h = rng:NextNumber(8, 28)
+		local r = (34 - h) * 0.26 + 0.8
 		local a = i * 2.4
-		local bulb = deco(parent, {
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(0.9, 0.9, 0.9),
-			Position = pos + Vector3.new(math.cos(a) * r, h, math.sin(a) * r),
-			Color = colors[(i % #colors) + 1],
-			Material = Enum.Material.Neon,
-			CanCollide = false,
-		})
-		bulb.Name = "Light"
+		local bulb = deco(parent, { Shape = Enum.PartType.Ball, Size = Vector3.new(0.8, 0.8, 0.8), Position = pos + Vector3.new(math.cos(a) * r, h, math.sin(a) * r), Color = colors[(i % #colors) + 1], Material = if i % 3 == 0 then Enum.Material.Glass else Enum.Material.Neon, CanCollide = false })
+		if i % 4 == 0 then
+			bulb:SetAttribute("Flicker", true)
+		end
 	end
-	-- Stern: zwei gekreuzte, gedrehte Platten in Gold
-	for k = 0, 1 do
-		deco(parent, {
-			Name = "Star",
-			Size = Vector3.new(3.4, 3.4, 0.5),
-			CFrame = CFrame.new(pos + Vector3.new(0, 42, 0)) * CFrame.Angles(0, rad(k * 90), rad(45)),
-			Color = PAL.GoldBright,
-			Material = Enum.Material.Neon,
-		})
-	end
-	local starAnchor = deco(parent, { Size = Vector3.new(1, 1, 1), Position = pos + Vector3.new(0, 42, 0), Transparency = 1, CanCollide = false })
-	light(starAnchor, PAL.GoldBright, 40, 2)
+	-- zerbrochener Stern, hängt schief
+	deco(parent, { Name = "Star", Size = Vector3.new(2.8, 2.8, 0.4), CFrame = CFrame.new(pos + Vector3.new(0.6, 35, 0)) * CFrame.Angles(0, 0, rad(70)), Color = rgb(150, 120, 60), Material = Enum.Material.Foil })
 end
 
--- Wegstein: dunkler Obelisk mit goldener Gravur statt Holzschild
+-- Wegstein: verwitterter Obelisk mit Leuchtrune
 local function waystone(parent: Instance, pos: Vector3, text: string, color: Color3)
-	local stone = part(parent, { Size = Vector3.new(2.4, 9, 1.2), Position = pos + Vector3.new(0, 4.5, 0), Color = W.Obsidian, Material = Enum.Material.Slate })
+	local stone = part(parent, { Size = Vector3.new(2.4, 9, 1.2), Position = pos + Vector3.new(0, 4.5, 0), Color = Color3.fromRGB(34, 34, 40), Material = Enum.Material.Slate })
 	deco(parent, { Size = Vector3.new(1.6, 1.6, 1.3), CFrame = CFrame.new(pos + Vector3.new(0, 9.6, 0)) * CFrame.Angles(0, 0, rad(45)), Color = color, Material = Enum.Material.Neon })
-	deco(parent, { Size = Vector3.new(2.5, 0.2, 1.3), Position = pos + Vector3.new(0, 7.6, 0), Color = PAL.Gold, Material = Enum.Material.Foil })
+	deco(parent, { Size = Vector3.new(2.5, 0.2, 1.3), Position = pos + Vector3.new(0, 7.6, 0), Color = Color3.fromRGB(120, 100, 70), Material = Enum.Material.Metal })
 	billboard(stone, text, color, UDim2.fromScale(18, 2.2), 7.5, 300)
 end
 
-local function buildEarth(map: Folder): (CFrame, ProximityPrompt, Vector3)
-	local earth = Instance.new("Folder")
-	earth.Name = "Earth"
-	earth.Parent = map
-	local rng = Random.new(42)
 
-	part(earth, {
-		Name = "Ground",
-		Size = Vector3.new(1400, 4, 1400),
-		Position = Vector3.new(0, -2, 0),
-		Color = W.Snow,
-		Material = Enum.Material.Snow,
-	})
-
-	-- Platz in der Mitte: dunkler Stein, Goldring, großer Baum
-	part(earth, {
-		Name = "Plaza",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.6, 90, 90),
-		CFrame = CFrame.new(0, 0.3, 0) * CFrame.Angles(0, 0, rad(90)),
-		Color = Color3.fromRGB(60, 68, 90),
-		Material = Enum.Material.Slate,
-	})
-	for i = 0, 47 do
-		local a = i / 48 * math.pi * 2
-		deco(earth, {
-			Size = Vector3.new(90 * math.pi / 48 + 0.3, 0.12, 0.7),
-			CFrame = CFrame.new(0, 0.62, 0) * CFrame.Angles(0, -a, 0) * CFrame.new(0, 0, -41),
-			Color = PAL.Gold,
-			Material = Enum.Material.Foil,
-			CanCollide = false,
-		})
+local function buildPortal(parent: Instance): (ProximityPrompt, Vector3)
+	local p = Config.PortalPosition
+	-- Stufen
+	for i = 0, 2 do
+		part(parent, { Size = Vector3.new(34 - i * 6, 1, 18 - i * 3), Position = p + Vector3.new(0, 0.5 + i, 4 - i), Color = STONE:Lerp(rgb(0, 0, 0), i * 0.15), Material = Enum.Material.Slate })
 	end
-	christmasTree(earth, Vector3.new(0, 0.6, 0))
-	for i = 0, 7 do
-		local a = i / 8 * math.pi * 2 + 0.2
-		lantern(earth, Vector3.new(math.cos(a) * 38, 0.6, math.sin(a) * 38))
-	end
-
-	local spawn = Instance.new("SpawnLocation")
-	spawn.Name = "HubSpawn"
-	spawn.Anchored = true
-	spawn.Neutral = true
-	spawn.Size = Vector3.new(14, 1, 14)
-	spawn.Position = Vector3.new(0, 0.6, 30)
-	spawn.Color = Color3.fromRGB(60, 68, 90)
-	spawn.Material = Enum.Material.Slate
-	spawn.Duration = 0
-	spawn.Parent = earth
-	-- Spawn-Siegel: Ring in Cyan
-	for i = 0, 23 do
-		local a = i / 24 * math.pi * 2
-		deco(earth, {
-			Size = Vector3.new(14 * math.pi / 24 + 0.2, 0.1, 0.35),
-			CFrame = CFrame.new(0, 1.12, 30) * CFrame.Angles(0, -a, 0) * CFrame.new(0, 0, -6.2),
-			Color = PAL.Cyan,
-			Material = Enum.Material.Neon,
-			CanCollide = false,
-		})
-	end
-
-	waystone(earth, Vector3.new(-6, 0, -52), "SCHNEEFELD · STARTRAMPE", PAL.Cyan)
-	waystone(earth, Vector3.new(6, 0, 72), "GALERIEN", PAL.GoldBright)
-
-	-- Laternenwege: Platz → Schneefeld und Platz → Galerien
-	for z = -60, -100, -20 do
-		lantern(earth, Vector3.new(-12, 0, z))
-		lantern(earth, Vector3.new(12, 0, z - 10))
-	end
-	for z = 90, 190, 25 do
-		lantern(earth, Vector3.new(-14, 0, z))
-		lantern(earth, Vector3.new(14, 0, z + 12))
-	end
-
-	-- Schneefeld: leicht bläulicher, frischer Pulverschnee, gerahmt von Eiskristallen
-	local fieldMin, fieldMax = Config.SnowfieldMin, Config.SnowfieldMax
-	local fieldSize = fieldMax - fieldMin
-	part(earth, {
-		Name = "Snowfield",
-		Size = Vector3.new(fieldSize.X, 0.4, fieldSize.Z),
-		Position = (fieldMin + fieldMax) / 2 + Vector3.new(0, 0.2, 0),
-		Color = Color3.fromRGB(214, 232, 252),
-		Material = Enum.Material.Snow,
-	})
-	for i = 0, 13 do
-		local t = i / 13
-		for _, side in { -1, 1 } do
-			local x = if side < 0 then fieldMin.X - 6 else fieldMax.X + 6
-			crystalCluster(earth, Vector3.new(x, 0, fieldMin.Z + fieldSize.Z * t), rng:NextNumber(5, 10), rng, nil, i % 4 == 0)
-		end
-	end
-	for _ = 1, 26 do
-		local side = if rng:NextNumber() < 0.5 then -1 else 1
-		local x = side * rng:NextNumber(fieldMax.X + 18, fieldMax.X + 120)
-		local z = rng:NextNumber(fieldMin.Z, fieldMax.Z)
-		pineTree(earth, Vector3.new(x, 0, z), rng:NextNumber(20, 38), rng)
-	end
-	for _ = 1, 34 do
-		local a = rng:NextNumber(0, math.pi * 2)
-		local r = rng:NextNumber(520, 660)
-		pineTree(earth, Vector3.new(math.cos(a) * r, 0, math.sin(a) * r), rng:NextNumber(28, 56), rng)
-	end
-
-	-- Sternenport: dunkler Stahl, Cyan-Leitlinien, Goldkanten und ein Beschleuniger-Bogen aus Lichtringen
-	local rampBase = Config.RampPosition
-	local rampWidth, rampHeight, rampLength = 26, 32, 70
-	wedge(earth, {
-		Name = "Ramp",
-		Size = Vector3.new(rampWidth, rampHeight, rampLength),
-		CFrame = CFrame.new(rampBase.X, rampHeight / 2, rampBase.Z - 15 - rampLength / 2) * CFrame.Angles(0, rad(180), 0),
-		Color = Color3.fromRGB(34, 42, 70),
-		Material = Enum.Material.DiamondPlate,
-	})
-	local slope = math.atan2(rampHeight, rampLength)
-	local slopeLen = math.sqrt(rampHeight ^ 2 + rampLength ^ 2)
-	for _, x in { -rampWidth / 2 + 1.5, -3, 3, rampWidth / 2 - 1.5 } do
-		local isEdge = math.abs(x) > 5
-		deco(earth, {
-			Name = "RampLine",
-			Size = Vector3.new(if isEdge then 0.8 else 0.4, 0.25, slopeLen),
-			CFrame = CFrame.new(rampBase.X + x, rampHeight / 2 + 0.2, rampBase.Z - 15 - rampLength / 2) * CFrame.Angles(slope, 0, 0),
-			Color = if isEdge then PAL.Gold else PAL.Cyan,
-			Material = if isEdge then Enum.Material.Foil else Enum.Material.Neon,
-			CanCollide = false,
-		})
-	end
-	local rampTop = Vector3.new(rampBase.X, rampHeight + 4, rampBase.Z - 15 - rampLength)
-	-- Beschleuniger-Ringe entlang der Flugbahn (werden vom Client sanft pulsierend animiert)
-	local rings = Instance.new("Folder")
-	rings.Name = "LaunchRings"
-	rings.Parent = earth
-	for k = 0, 3 do
-		local center = rampTop + Vector3.new(0, 10 + k * 14, -12 - k * 16)
-		local radius = 16 - k * 1.5
-		for i = 0, 23 do
-			local a = i / 24 * math.pi * 2
-			deco(rings, {
-				Name = "Ring" .. k,
-				Size = Vector3.new(radius * math.pi / 12 + 0.3, 1, 1),
-				CFrame = CFrame.new(center) * CFrame.Angles(rad(35), 0, 0) * CFrame.Angles(0, 0, a) * CFrame.new(0, radius, 0),
-				Color = if k % 2 == 0 then PAL.Cyan else PAL.Ice,
-				Material = Enum.Material.Neon,
-				Transparency = 0.25,
-				CanCollide = false,
-			})
-		end
-	end
+	local base = p + Vector3.new(0, 3, 0)
 	for _, s in { -1, 1 } do
-		-- Pylone am Fuß der Rampe
-		part(earth, { Size = Vector3.new(3, 22, 3), Position = rampBase + Vector3.new(s * 17, 11, -6), Color = PAL.Night, Material = Enum.Material.Metal })
-		local tip = deco(earth, { Size = Vector3.new(2, 2, 2), CFrame = CFrame.new(rampBase + Vector3.new(s * 17, 23, -6)) * CFrame.Angles(0, rad(45), rad(45)), Color = PAL.Cyan, Material = Enum.Material.Neon })
-		light(tip, PAL.Cyan, 30, 1.6)
+		part(parent, { Size = Vector3.new(5, 26, 5), Position = base + Vector3.new(s * 11, 13, 0), Color = rgb(40, 40, 46), Material = Enum.Material.Slate })
+		deco(parent, { Size = Vector3.new(6, 2, 6), Position = base + Vector3.new(s * 11, 1, 0), Color = rgb(30, 30, 34), Material = Enum.Material.Slate })
+		for k = 0, 4 do
+			deco(parent, { Size = Vector3.new(0.3, 1.4, 1.4), CFrame = CFrame.new(base + Vector3.new(s * 13.6, 5 + k * 4, 0)) * CFrame.Angles(rad(45), 0, 0), Color = rgb(150, 90, 255), Material = Enum.Material.Neon, CanCollide = false })
+		end
 	end
-
-	-- Startsiegel: Kreis aus Licht statt Neon-Matte
-	local pad = part(earth, {
-		Name = "LaunchPad",
-		Size = Vector3.new(26, 1, 14),
-		Position = rampBase + Vector3.new(0, 0.5, 0),
-		Color = Color3.fromRGB(34, 42, 70),
-		Material = Enum.Material.Metal,
-	})
-	for i = 0, 31 do
-		local a = i / 32 * math.pi * 2
-		deco(earth, {
-			Size = Vector3.new(12 * math.pi / 16 + 0.2, 0.15, 0.5),
-			CFrame = CFrame.new(rampBase + Vector3.new(0, 1.05, 0)) * CFrame.Angles(0, -a, 0) * CFrame.new(0, 0, -6),
-			Color = PAL.Cyan,
-			Material = Enum.Material.Neon,
-			CanCollide = false,
-		})
-	end
-	billboard(pad, "STERNENPORT", PAL.Ice, UDim2.fromScale(24, 3), 14, 600)
+	part(parent, { Size = Vector3.new(30, 4, 6), Position = base + Vector3.new(0, 28, 0), Color = rgb(40, 40, 46), Material = Enum.Material.Slate })
+	wedge(parent, { Size = Vector3.new(6, 6, 15), CFrame = CFrame.new(base + Vector3.new(7.5, 33, 0)) * CFrame.Angles(0, rad(-90), 0), Color = rgb(36, 36, 40), Material = Enum.Material.Slate })
+	wedge(parent, { Size = Vector3.new(6, 6, 15), CFrame = CFrame.new(base + Vector3.new(-7.5, 33, 0)) * CFrame.Angles(0, rad(90), 0), Color = rgb(36, 36, 40), Material = Enum.Material.Slate })
+	-- der Riss selbst
+	local rift = deco(parent, { Name = "Rift", Size = Vector3.new(16, 24, 0.6), Position = base + Vector3.new(0, 13, 0), Color = rgb(40, 10, 70), Material = Enum.Material.Neon, Transparency = 0.25, CanCollide = false })
+	deco(parent, { Name = "RiftCore", Size = Vector3.new(10, 18, 0.8), Position = base + Vector3.new(0, 13, 0), Color = rgb(4, 0, 10), Material = Enum.Material.SmoothPlastic, CanCollide = false })
+	light(rift, rgb(150, 80, 255), 40, 1.6)
+	local swirl = Instance.new("ParticleEmitter")
+	swirl.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	swirl.Color = ColorSequence.new(rgb(170, 110, 255), rgb(80, 220, 255))
+	swirl.LightEmission = 1
+	swirl.Size = NumberSequence.new(0.6, 0)
+	swirl.Rate = 30
+	swirl.Lifetime = NumberRange.new(1.5, 2.5)
+	swirl.Speed = NumberRange.new(1, 3)
+	swirl.SpreadAngle = Vector2.new(180, 180)
+	swirl.Acceleration = Vector3.new(0, 0, 3)
+	swirl.Parent = rift
+	billboard(rift, "DAS TOR", rgb(200, 170, 255), UDim2.fromScale(16, 2.2), 15, 260)
 	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Schneeball starten"
-	prompt.ObjectText = "Sternenport"
-	prompt.HoldDuration = 0.3
-	prompt.MaxActivationDistance = 16
+	prompt.ActionText = "Riss öffnen"
+	prompt.ObjectText = "Das Tor"
+	prompt.HoldDuration = 0.6
+	prompt.MaxActivationDistance = 22
 	prompt.RequiresLineOfSight = false
-	prompt.KeyboardKeyCode = Enum.KeyCode.E
-	prompt.Parent = pad
-
-	-- Polarlicht über dem Sternenport und ein zweites, fernes Band hinter den Galerien
-	aurora(earth, Vector3.new(0, 520, -1150), 1700, 340, 36, 1, "Aurora")
-	aurora(earth, Vector3.new(200, 460, 1050), 1300, 260, 26, 4, "Aurora2")
-
-	return spawn.CFrame + Vector3.new(0, 3, 0), prompt, rampTop
+	prompt.Parent = rift
+	-- Lichter und Raben auf dem Torbogen
+	crow(parent, base + Vector3.new(-6, 30, 0), rad(10))
+	crow(parent, base + Vector3.new(9, 30, 1), rad(-30))
+	return prompt, base + Vector3.new(0, 13, 0)
 end
 
+local function buildChurch(parent: Instance, rng: Random): Vector3
+	local c = Vector3.new(0, 0, 138)
+	-- Ruine: Mauern mit Lücken, ein halber Glockenturm
+	part(parent, { Size = Vector3.new(30, 16, 2), Position = c + Vector3.new(0, 8, 16), Color = STONE, Material = Enum.Material.Brick })
+	part(parent, { Size = Vector3.new(2, 14, 32), Position = c + Vector3.new(-15, 7, 0), Color = STONE, Material = Enum.Material.Brick })
+	part(parent, { Size = Vector3.new(2, 9, 20), Position = c + Vector3.new(15, 4.5, 6), Color = STONE, Material = Enum.Material.Brick })
+	part(parent, { Size = Vector3.new(9, 12, 2), Position = c + Vector3.new(-10, 6, -16), Color = STONE, Material = Enum.Material.Brick })
+	part(parent, { Size = Vector3.new(6, 7, 2), Position = c + Vector3.new(11, 3.5, -16), Color = STONE, Material = Enum.Material.Brick })
+	part(parent, { Size = Vector3.new(8, 30, 8), Position = c + Vector3.new(-11, 15, 12), Color = rgb(48, 48, 54), Material = Enum.Material.Brick })
+	wedge(parent, { Size = Vector3.new(8, 8, 8), CFrame = CFrame.new(c + Vector3.new(-11, 34, 12)) * CFrame.Angles(0, 0, rad(8)), Color = rgb(30, 28, 32), Material = Enum.Material.Slate })
+	local bell = deco(parent, { Shape = Enum.PartType.Ball, Size = Vector3.new(3, 3, 3), Position = c + Vector3.new(-11, 25, 7.6), Color = rgb(90, 80, 50), Material = Enum.Material.CorrodedMetal })
+	light(bell, rgb(255, 120, 60), 10, 0.4)
+	-- Bleiglasfenster, nur noch ein Rest leuchtet
+	deco(parent, { Size = Vector3.new(4, 8, 0.3), Position = c + Vector3.new(0, 9, 16.9), Color = rgb(170, 30, 40), Material = Enum.Material.Neon, Transparency = 0.4 })
+	for i = 1, 6 do
+		deco(parent, { Size = Vector3.new(rng:NextNumber(2, 4), rng:NextNumber(1, 2), rng:NextNumber(2, 4)), CFrame = CFrame.new(c + Vector3.new(rng:NextNumber(-12, 12), 0.6, rng:NextNumber(-12, 12))) * CFrame.Angles(rng:NextNumber(0, 1), rng:NextNumber(0, 3), 0), Color = STONE, Material = Enum.Material.Brick })
+	end
+	-- Friedhof davor
+	for x = -3, 3 do
+		for z = 0, 2 do
+			if not (x == 0) then
+				grave(parent, Vector3.new(x * 6 + rng:NextNumber(-1, 1), 0, 92 + z * 7 + rng:NextNumber(-1, 1)), rng:NextNumber(-0.3, 0.3), rng)
+			end
+		end
+	end
+	for i = 0, 14 do
+		local x = -24 + i * 3.4
+		deco(parent, { Size = Vector3.new(0.3, 4 + (i % 2) * 0.6, 0.3), Position = Vector3.new(x, 2, 86), Color = rgb(20, 20, 22), Material = Enum.Material.Metal })
+	end
+	deco(parent, { Size = Vector3.new(48, 0.3, 0.3), Position = Vector3.new(0, 3.6, 86), Color = rgb(20, 20, 22), Material = Enum.Material.Metal })
+	groundMist(parent, Vector3.new(0, 0, 105), 50, rgb(80, 86, 100), 4)
+	return c + Vector3.new(9, 0, 4)
+end
+
+local function buildHub(map: Folder): (CFrame, ProximityPrompt, Vector3, Vector3, Vector3)
+	local hub = Instance.new("Folder")
+	hub.Name = "Earth"
+	hub.Parent = map
+	local rng = Random.new(42)
+
+	part(hub, { Name = "Ground", Size = Vector3.new(HUB_HALF * 2 + 160, 4, HUB_HALF * 2 + 160), Position = Vector3.new(0, -2, 0), Color = SNOW, Material = Enum.Material.Snow })
+	walls(hub, Vector3.zero, HUB_HALF, 80)
+
+	-- Wege aus festgetretenem Schnee
+	part(hub, { Size = Vector3.new(10, 0.2, 240), Position = Vector3.new(0, 0.05, -40), Color = rgb(96, 96, 104), Material = Enum.Material.Slate, CanCollide = false })
+	part(hub, { Size = Vector3.new(240, 0.2, 10), Position = Vector3.new(0, 0.05, 0), Color = rgb(96, 96, 104), Material = Enum.Material.Slate, CanCollide = false })
+	part(hub, { Size = Vector3.new(8, 0.2, 280), Position = Vector3.new(-90, 0.05, 0), Color = rgb(96, 96, 104), Material = Enum.Material.Slate, CanCollide = false })
+	part(hub, { Size = Vector3.new(8, 0.2, 280), Position = Vector3.new(90, 0.05, 0), Color = rgb(96, 96, 104), Material = Enum.Material.Slate, CanCollide = false })
+
+	-- Dorfplatz mit totem Weihnachtsbaum und Lichtkreis
+	cyl(hub, Vector3.new(0, 0.15, 0), 0.3, 56, rgb(50, 50, 56), Enum.Material.Cobblestone, { CanCollide = false })
+	deadChristmasTree(hub, Vector3.new(0, 0, 0))
+	lightCircle(hub, Vector3.new(0, 0, 0), Config.HubSafeRadius, CANDLE)
+	local spawn = Instance.new("SpawnLocation")
+	spawn.Anchored = true
+	spawn.Size = Vector3.new(8, 0.4, 8)
+	spawn.CFrame = CFrame.new(0, 0.2, 26)
+	spawn.Transparency = 1
+	spawn.CanCollide = false
+	spawn.Neutral = true
+	spawn.Duration = 0
+	spawn.Parent = hub
+	waystone(hub, Vector3.new(9, 0, -24), "SCHNEEFELD · TOR", rgb(170, 150, 230))
+	waystone(hub, Vector3.new(-9, 0, 24), "SCHEUNEN · KIRCHE", rgb(200, 150, 110))
+
+	-- Häuser rund um den Platz
+	house(hub, Vector3.new(-46, 0, -40), rad(35), rng)
+	house(hub, Vector3.new(46, 0, -40), rad(-35), rng)
+	house(hub, Vector3.new(-48, 0, 44), rad(150), rng)
+	house(hub, Vector3.new(48, 0, 44), rad(-150), rng)
+
+	-- Schneefeld: klar begrenzt durch einen alten Zaun, etwas heller als der Rest
+	local fmin, fmax = Config.SnowfieldMin, Config.SnowfieldMax
+	local fc = (fmin + fmax) / 2
+	part(hub, { Name = "Snowfield", Size = Vector3.new(fmax.X - fmin.X, 0.3, fmax.Z - fmin.Z), Position = fc + Vector3.new(0, 0.1, 0), Color = rgb(186, 192, 206), Material = Enum.Material.Snow, CanCollide = false })
+	local function fenceLine(a: Vector3, b: Vector3)
+		local n = math.floor((b - a).Magnitude / 6)
+		for i = 0, n do
+			local pt = a:Lerp(b, i / n)
+			if rng:NextNumber() < 0.85 then
+				deco(hub, { Size = Vector3.new(0.6, 3.6, 0.6), CFrame = CFrame.new(pt + Vector3.new(0, 1.6, 0)) * CFrame.Angles(rad(rng:NextNumber(-8, 8)), 0, rad(rng:NextNumber(-8, 8))), Color = WOOD_DARK, Material = Enum.Material.Wood })
+			end
+			if i < n and rng:NextNumber() < 0.75 then
+				stick(hub, pt + Vector3.new(0, 2.6, 0), a:Lerp(b, (i + 1) / n) + Vector3.new(0, 2.4 + rng:NextNumber(-0.4, 0.4), 0), 0.35, WOOD)
+			end
+			if rng:NextNumber() < 0.06 then
+				crow(hub, pt + Vector3.new(0, 3.4, 0), rng:NextNumber(0, 6))
+			end
+		end
+	end
+	fenceLine(Vector3.new(fmin.X, 0, fmin.Z), Vector3.new(fmin.X, 0, fmax.Z))
+	fenceLine(Vector3.new(fmax.X, 0, fmin.Z), Vector3.new(fmax.X, 0, fmax.Z))
+	fenceLine(Vector3.new(fmin.X, 0, fmax.Z), Vector3.new(-8, 0, fmax.Z))
+	fenceLine(Vector3.new(8, 0, fmax.Z), Vector3.new(fmax.X, 0, fmax.Z))
+	fenceLine(Vector3.new(fmin.X, 0, fmin.Z), Vector3.new(-12, 0, fmin.Z))
+	fenceLine(Vector3.new(12, 0, fmin.Z), Vector3.new(fmax.X, 0, fmin.Z))
+	scarecrow(hub, fc + Vector3.new(-30, 0, 10), rad(20))
+	scarecrow(hub, fc + Vector3.new(34, 0, -18), rad(-30))
+	for _, pt in { Vector3.new(-8, 0, fmax.Z + 4), Vector3.new(8, 0, fmax.Z + 4), Vector3.new(-12, 0, fmin.Z - 4), Vector3.new(12, 0, fmin.Z - 4) } do
+		lantern(hub, pt, CANDLE, 8, true)
+	end
+	groundMist(hub, fc, 110, rgb(90, 96, 112), 3)
+
+	local rampPrompt, rampTop = buildPortal(hub)
+	local hubPage = buildChurch(hub, rng)
+	pageSpot(hub, hubPage, Quests.Pages[1].id)
+
+	-- Laternen entlang der Wege
+	for z = -50, 60, 22 do
+		lantern(hub, Vector3.new(7, 0, z), CANDLE, 8, z % 3 == 0)
+	end
+	for x = -80, 80, 32 do
+		if math.abs(x) > 20 then
+			lantern(hub, Vector3.new(x, 0, -7), CANDLE, 8, false)
+		end
+	end
+
+	-- dichter, schwarzer Wald rundherum: hier endet die Welt
+	for i = 1, 110 do
+		local side = rng:NextInteger(1, 4)
+		local t = rng:NextNumber(-HUB_HALF - 30, HUB_HALF + 30)
+		local depth = rng:NextNumber(HUB_HALF - 8, HUB_HALF + 50)
+		local pos = if side == 1 then Vector3.new(t, 0, -depth) elseif side == 2 then Vector3.new(t, 0, depth) elseif side == 3 then Vector3.new(-depth, 0, t) else Vector3.new(depth, 0, t)
+		if (pos - Config.PortalPosition).Magnitude > 26 then
+			if i % 3 == 0 then
+				deadTree(hub, pos, rng:NextNumber(16, 30), rng)
+			else
+				darkPine(hub, pos, rng:NextNumber(26, 46), rng)
+			end
+		end
+	end
+	for _ = 1, 22 do
+		local pos = Vector3.new(rng:NextNumber(-150, 150), 0, rng:NextNumber(-160, 160))
+		local nearStuff = math.abs(pos.X) < 70 and pos.Z > -160 and pos.Z < 60 or math.abs(math.abs(pos.X) - 128) < 34
+		if not nearStuff then
+			deadTree(hub, pos, rng:NextNumber(10, 20), rng)
+		end
+	end
+	for _, pos in { Vector3.new(-100, 0, -150), Vector3.new(100, 0, -150), Vector3.new(0, 0, 60), Vector3.new(-90, 0, 120), Vector3.new(90, 0, 120) } do
+		groundMist(hub, pos, 80, rgb(70, 76, 92), 2)
+	end
+
+	-- Ankerpunkt für das Schwarze Loch (die Erscheinung baut der Client)
+	deco(hub, { Name = "BlackHoleAnchor", Size = Vector3.new(1, 1, 1), Position = Config.BlackHole.position, Transparency = 1, CanCollide = false })
+
+	return CFrame.new(0, 4, 26) * CFrame.Angles(0, 0, 0), rampPrompt, rampTop, Vector3.new(0, 0, 0), hubPage
+end
+
+-- Scheunen-Grundstücke: vier links, vier rechts vom Dorf. -Z des CFrames zeigt zum Weg.
 local function buildPlots(map: Folder): { CFrame }
-	local folder = Instance.new("Folder")
-	folder.Name = "Plots"
-	folder.Parent = map
 	local origins = {}
-	local xs = { -330, -198, -66, 66, 198, 330 }
-	local zs = { 220, 345 }
-	for _, z in zs do
-		for _, x in xs do
-			local origin = CFrame.new(x, 0, z)
-			table.insert(origins, origin)
-			part(folder, {
-				Name = "PlotFloor" .. #origins,
-				Size = Vector3.new(Config.PlotSize, 1, Config.PlotSize),
-				CFrame = origin * CFrame.new(0, 0.5, 0),
-				Color = W.Obsidian,
-				Material = Enum.Material.Slate,
-			})
+	for _, x in { -128, 128 } do
+		for _, z in { -84, -28, 28, 84 } do
+			local pos = Vector3.new(x, 0, z)
+			table.insert(origins, CFrame.lookAt(pos, Vector3.new(0, 0, z)))
 		end
 	end
 	return origins
 end
 
 ----------------------------------------------------------------------
--- Planeten-Themen
+-- Dimensionen
 ----------------------------------------------------------------------
+-- zufälliger Punkt auf der Fläche, nicht im Lichtkreis, nicht im Wächter-Lager
 local function scatter(c: Vector3, r: number, rng: Random, minD: number?): Vector3
-	-- zufälliger Punkt auf der Spielfläche, aber nicht auf Landeplatz (vorne) oder Arena (hinten)
-	for _ = 1, 12 do
-		local a = rng:NextNumber(0, math.pi * 2)
-		local d = rng:NextNumber(minD or 25, r - 14)
-		local p = c + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d)
-		local nearLanding = (p - (c + Vector3.new(0, 0, r * 0.55))).Magnitude < 26
-		local nearPortal = (p - (c + Vector3.new(0, 0, r * 0.8))).Magnitude < 16
-		local nearArena = (p - (c + Vector3.new(0, 0, -r * 0.45))).Magnitude < 42
-		if not nearLanding and not nearArena and not nearPortal then
+	for _ = 1, 20 do
+		local p = c + Vector3.new(rng:NextNumber(-r + 14, r - 14), 0, rng:NextNumber(-r + 14, r - 14))
+		local nearSafe = (p - (c + Vector3.new(0, 0, r * 0.78))).Magnitude < 34
+		local nearLair = (p - (c + Vector3.new(0, 0, -r * 0.55))).Magnitude < 30
+		if not nearSafe and not nearLair and (p - c).Magnitude >= (minD or 0) then
 			return p
 		end
 	end
-	return c + Vector3.new(r * 0.6, 0, 0)
+	return c + Vector3.new(r * 0.5, 0, 0)
 end
 
-local PLANET_THEMES: { (Folder, Vector3, number, Random, any) -> () } = {
-	-- 1 · Frostmond: magische, gefrorene Stille. Eisnadeln, gefrorene Bögen, schwebende Splitter.
-	function(folder, c, r, rng, def)
-		for i = 1, 14 do
-			crystalCluster(folder, scatter(c, r, rng), rng:NextNumber(8, 20), rng, nil, i % 3 == 0)
-		end
-		-- riesige Eisnadeln am Horizont des Mondes
-		for i = 0, 9 do
-			local a = i / 10 * math.pi * 2 + rng:NextNumber(-0.15, 0.15)
-			local p = c + Vector3.new(math.cos(a) * (r - 10), 0, math.sin(a) * (r - 10))
-			if (p - (c + Vector3.new(0, 0, r * 0.8))).Magnitude > 30 then
-				local h = rng:NextNumber(30, 55)
-				deco(folder, { Size = Vector3.new(5, h, 5), CFrame = CFrame.new(p + Vector3.new(0, h * 0.45, 0)) * CFrame.Angles(rad(rng:NextNumber(-12, 12)), rad(45), rad(rng:NextNumber(-12, 12))), Color = W.IceCrystal, Material = Enum.Material.Glass, Transparency = 0.3, Reflectance = 0.2 })
-			end
-		end
-		-- gefrorene Bögen
-		for _ = 1, 3 do
-			local p = scatter(c, r, rng, 40)
-			local yaw = rng:NextNumber(0, math.pi)
-			for k = 0, 8 do
-				local t = k / 8 * math.pi
-				deco(folder, { Size = Vector3.new(2.6, 4.2, 2.6), CFrame = CFrame.new(p) * CFrame.Angles(0, yaw, 0) * CFrame.new(math.cos(t) * 10, math.sin(t) * 12, 0) * CFrame.Angles(0, 0, t), Color = Color3.fromRGB(190, 235, 255), Material = Enum.Material.Ice, Transparency = 0.15 })
-			end
-		end
-		-- schwebende Splitter (Client lässt sie langsam kreisen)
-		local floaters = Instance.new("Folder")
-		floaters.Name = "Floaters"
-		floaters.Parent = folder
-		for _ = 1, 18 do
-			local p = scatter(c, r, rng) + Vector3.new(0, rng:NextNumber(14, 34), 0)
-			deco(floaters, { Size = Vector3.new(1.2, rng:NextNumber(3, 6), 1.2), CFrame = CFrame.new(p) * CFrame.Angles(rng:NextNumber(0, 3), rng:NextNumber(0, 3), 0), Color = PAL.Cyan, Material = Enum.Material.Neon, Transparency = 0.2, CanCollide = false })
-		end
-	end,
-	-- 2 · Lebkuchen-Planet: verführerisch und falsch. Zuckerstangen, Gummidrops, Schokoladentümpel, Zuckerwatte.
-	function(folder, c, r, rng, def)
-		for _ = 1, 10 do
-			local p = scatter(c, r, rng)
-			local h = rng:NextNumber(10, 18)
-			local segs = math.floor(h / 2)
-			for k = 0, segs - 1 do
-				deco(folder, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(2, 1.6, 1.6), CFrame = CFrame.new(p + Vector3.new(0, 1 + k * 2, 0)) * CFrame.Angles(0, 0, rad(90)), Color = if k % 2 == 0 then PAL.Red else PAL.Ice, Material = Enum.Material.SmoothPlastic })
-			end
-			for k = 0, 4 do
-				local t = k / 4 * math.pi
-				deco(folder, { Size = Vector3.new(1.6, 2.2, 1.6), CFrame = CFrame.new(p + Vector3.new(0, segs * 2, 0)) * CFrame.new(0, math.sin(t) * 2.4, -2.4 + math.cos(t) * 2.4) * CFrame.Angles(t, 0, 0), Color = if k % 2 == 0 then PAL.Red else PAL.Ice })
-			end
-		end
-		local gum = { Color3.fromRGB(255, 120, 170), Color3.fromRGB(140, 230, 190), Color3.fromRGB(255, 200, 120), Color3.fromRGB(190, 150, 255) }
-		for i = 1, 16 do
-			local p = scatter(c, r, rng)
-			local s = rng:NextNumber(4, 9)
-			local drop = deco(folder, { Shape = Enum.PartType.Ball, Size = Vector3.new(s, s, s), Position = p + Vector3.new(0, s * 0.25, 0), Color = gum[i % #gum + 1], Material = Enum.Material.Glass, Transparency = 0.15 })
-			if i % 4 == 0 then
-				light(drop, drop.Color, 14, 0.8)
-			end
-		end
-		for _ = 1, 5 do
-			local p = scatter(c, r, rng)
-			local s = rng:NextNumber(14, 24)
-			deco(folder, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, s, s * 0.7), CFrame = CFrame.new(p + Vector3.new(0, 0.2, 0)) * CFrame.Angles(0, 0, rad(90)), Color = Color3.fromRGB(70, 36, 22), Material = Enum.Material.Glass, Reflectance = 0.25, CanCollide = false })
-		end
-		for _ = 1, 8 do
-			local p = scatter(c, r, rng)
-			local h = rng:NextNumber(10, 16)
-			deco(folder, { Size = Vector3.new(0.8, h, 0.8), Position = p + Vector3.new(0, h / 2, 0), Color = Color3.fromRGB(120, 70, 40), Material = Enum.Material.Wood })
-			for k = 1, 4 do
-				local s = rng:NextNumber(4, 7)
-				deco(folder, { Shape = Enum.PartType.Ball, Size = Vector3.new(s, s, s), Position = p + Vector3.new(rng:NextNumber(-2, 2), h + rng:NextNumber(-1, 3), rng:NextNumber(-2, 2)), Color = Color3.fromRGB(255, 170, 210), Material = Enum.Material.Fabric, CanCollide = false })
-			end
-		end
-	end,
-	-- 3 · Krampus-Planet: düstere Vulkanwelt. Basaltzacken, Lavatümpel, brennende Glocken, Rauch.
-	function(folder, c, r, rng, def)
-		for _ = 1, 16 do
-			local p = scatter(c, r, rng)
-			local h = rng:NextNumber(8, 22)
-			wedge(folder, { Size = Vector3.new(rng:NextNumber(3, 6), h, rng:NextNumber(4, 8)), CFrame = CFrame.new(p + Vector3.new(0, h / 2 - 1, 0)) * CFrame.Angles(0, rng:NextNumber(0, 6.28), rad(rng:NextNumber(-10, 10))), Color = Color3.fromRGB(34, 26, 28), Material = Enum.Material.Basalt })
-		end
-		for i = 1, 6 do
-			local p = scatter(c, r, rng)
-			local s = rng:NextNumber(10, 18)
-			local lava = deco(folder, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.4, s, s), CFrame = CFrame.new(p + Vector3.new(0, 0.25, 0)) * CFrame.Angles(0, 0, rad(90)), Color = Color3.fromRGB(255, 96, 24), Material = Enum.Material.Neon, CanCollide = false })
-			light(lava, Color3.fromRGB(255, 110, 40), s * 1.4, 1.8)
-			local smoke = Instance.new("Smoke")
-			smoke.Color = Color3.fromRGB(40, 30, 30)
-			smoke.Opacity = 0.18
-			smoke.RiseVelocity = 4
-			smoke.Size = 6
-			smoke.Parent = lava
-			if i % 2 == 0 then
-				deco(folder, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.5, s + 3, s + 3), CFrame = CFrame.new(p + Vector3.new(0, 0.2, 0)) * CFrame.Angles(0, 0, rad(90)), Color = Color3.fromRGB(30, 22, 22), Material = Enum.Material.CrackedLava, CanCollide = false })
-			end
-		end
-		for _ = 1, 5 do
-			local p = scatter(c, r, rng)
-			deco(folder, { Size = Vector3.new(1, 14, 1), Position = p + Vector3.new(0, 7, 0), Color = PAL.Night, Material = Enum.Material.Metal })
-			deco(folder, { Size = Vector3.new(8, 1, 1), Position = p + Vector3.new(0, 14, 0), Color = PAL.Night, Material = Enum.Material.Metal })
-			local bell = deco(folder, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(4, 4, 4), CFrame = CFrame.new(p + Vector3.new(0, 11.4, 0)) * CFrame.Angles(0, 0, rad(90)), Color = PAL.Gold, Material = Enum.Material.Foil })
-			local fire = Instance.new("Fire")
-			fire.Size = 5
-			fire.Heat = 9
-			fire.Color = Color3.fromRGB(255, 90, 30)
-			fire.SecondaryColor = Color3.fromRGB(255, 200, 90)
-			fire.Parent = bell
-		end
-	end,
-	-- 4 · Schwarzer Nordpol: gigantische, unheimliche Endgame-Welt. Obsidian-Dornen, Leere-Risse, versunkene Riesenkugeln.
-	function(folder, c, r, rng, def)
-		for i = 0, 11 do
-			local a = i / 12 * math.pi * 2 + rng:NextNumber(-0.1, 0.1)
-			local p = c + Vector3.new(math.cos(a) * (r - 12), 0, math.sin(a) * (r - 12))
-			if (p - (c + Vector3.new(0, 0, r * 0.8))).Magnitude > 34 then
-				local h = rng:NextNumber(45, 80)
-				deco(folder, { Size = Vector3.new(7, h, 7), CFrame = CFrame.new(p + Vector3.new(0, h * 0.42, 0)) * CFrame.Angles(rad(rng:NextNumber(-14, 14)), rad(45), rad(rng:NextNumber(-14, 14))), Color = Color3.fromRGB(14, 10, 22), Material = Enum.Material.Glass, Reflectance = 0.3 })
-			end
-		end
-		for _ = 1, 10 do
-			local p = scatter(c, r, rng)
-			local h = rng:NextNumber(10, 22)
-			deco(folder, { Size = Vector3.new(4, h, 4), CFrame = CFrame.new(p + Vector3.new(0, h * 0.4, 0)) * CFrame.Angles(rad(rng:NextNumber(-20, 20)), rad(45), rad(rng:NextNumber(-20, 20))), Color = Color3.fromRGB(20, 14, 30), Material = Enum.Material.Basalt })
-		end
-		-- Leere-Risse: schmale, schwebende Lichtspalten
-		for _ = 1, 7 do
-			local p = scatter(c, r, rng) + Vector3.new(0, rng:NextNumber(6, 14), 0)
-			local rift = deco(folder, { Size = Vector3.new(0.4, rng:NextNumber(8, 16), 2.4), CFrame = CFrame.new(p) * CFrame.Angles(0, rng:NextNumber(0, 6.28), rad(rng:NextNumber(-15, 15))), Color = PAL.Nebula, Material = Enum.Material.Neon, CanCollide = false })
-			light(rift, PAL.Nebula, 22, 1.6)
-		end
-		-- halb versunkene, zerbrochene Riesen-Christbaumkugeln
-		for i = 1, 4 do
-			local p = scatter(c, r, rng, 40)
-			local s = rng:NextNumber(14, 22)
-			deco(folder, { Shape = Enum.PartType.Ball, Size = Vector3.new(s, s, s), Position = p + Vector3.new(0, s * 0.15, 0), Color = if i % 2 == 0 then Color3.fromRGB(70, 20, 40) else Color3.fromRGB(40, 24, 80), Material = Enum.Material.Foil })
-			deco(folder, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(2, s * 0.25, s * 0.25), CFrame = CFrame.new(p + Vector3.new(0, s * 0.68, 0)) * CFrame.Angles(0, 0, rad(90)), Color = PAL.Gold, Material = Enum.Material.Foil })
-		end
-	end,
-}
+type Theme = { border: (Folder, Vector3, Random) -> (), fill: (Folder, Vector3, number, Random) -> (), mist: Color3, safe: Color3 }
 
+local THEMES: { Theme } = {
+	-- 1 · Frostmond: gefrorene Stille, Eisnadeln, tote Tannen unter Raureif
+	{
+		mist = rgb(120, 150, 190),
+		safe = rgb(160, 220, 255),
+		border = function(f, p, rng)
+			if rng:NextNumber() < 0.5 then
+				darkPine(f, p, rng:NextNumber(30, 50), rng)
+			else
+				local h = rng:NextNumber(18, 40)
+				deco(f, { Size = Vector3.new(5, h, 5), CFrame = CFrame.new(p + Vector3.new(0, h * 0.4, 0)) * CFrame.Angles(rad(rng:NextNumber(-12, 12)), rad(45), rad(rng:NextNumber(-12, 12))), Color = rgb(120, 170, 200), Material = Enum.Material.Glass, Transparency = 0.25 })
+			end
+		end,
+		fill = function(f, c, r, rng)
+			for i = 1, 12 do
+				crystalCluster(f, scatter(c, r, rng), rng:NextNumber(6, 14), rng, nil, i % 4 == 0)
+			end
+			for _ = 1, 16 do
+				local p = scatter(c, r, rng)
+				if rng:NextNumber() < 0.5 then
+					deadTree(f, p, rng:NextNumber(12, 22), rng)
+				else
+					darkPine(f, p, rng:NextNumber(14, 26), rng)
+				end
+			end
+			-- gefrorene Bögen
+			for _ = 1, 3 do
+				local p = scatter(c, r, rng, 30)
+				local yaw = rng:NextNumber(0, math.pi)
+				for k = 0, 8 do
+					local t = k / 8 * math.pi
+					deco(f, { Size = Vector3.new(2.4, 4, 2.4), CFrame = CFrame.new(p) * CFrame.Angles(0, yaw, 0) * CFrame.new(math.cos(t) * 9, math.sin(t) * 11, 0) * CFrame.Angles(0, 0, t), Color = rgb(150, 190, 215), Material = Enum.Material.Ice, Transparency = 0.2 })
+				end
+			end
+			local floaters = Instance.new("Folder")
+			floaters.Name = "Floaters"
+			floaters.Parent = f
+			for _ = 1, 14 do
+				local p = scatter(c, r, rng) + Vector3.new(0, rng:NextNumber(12, 28), 0)
+				deco(floaters, { Size = Vector3.new(1, rng:NextNumber(2.5, 5), 1), CFrame = CFrame.new(p) * CFrame.Angles(rng:NextNumber(0, 3), rng:NextNumber(0, 3), 0), Color = rgb(120, 200, 230), Material = Enum.Material.Neon, Transparency = 0.35, CanCollide = false })
+			end
+		end,
+	},
+	-- 2 · Lebkuchenland: süß und falsch. Riesige Zuckerstangen, verlassene Lebkuchenhäuser, Schokosümpfe
+	{
+		mist = rgb(140, 90, 100),
+		safe = rgb(255, 180, 200),
+		border = function(f, p, rng)
+			local h = rng:NextNumber(16, 34)
+			local segs = math.floor(h / 2.4)
+			for k = 0, segs - 1 do
+				deco(f, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(2.4, 2.4, 2.4), CFrame = CFrame.new(p + Vector3.new(0, 1.2 + k * 2.4, 0)) * CFrame.Angles(0, 0, rad(90)), Color = if k % 2 == 0 then rgb(130, 20, 30) else rgb(190, 180, 170) })
+			end
+		end,
+		fill = function(f, c, r, rng)
+			for _ = 1, 5 do
+				local p = scatter(c, r, rng, 30)
+				local yaw = rng:NextNumber(0, 6.28)
+				local cf = CFrame.new(p) * CFrame.Angles(0, yaw, rad(rng:NextNumber(-4, 4)))
+				part(f, { Size = Vector3.new(14, 10, 12), CFrame = cf * CFrame.new(0, 5, 0), Color = rgb(110, 62, 30), Material = Enum.Material.Sand })
+				for _, s in { -1, 1 } do
+					wedge(f, { Size = Vector3.new(15, 7, 6.6), CFrame = cf * CFrame.new(0, 13.5, s * 3.1) * CFrame.Angles(0, if s > 0 then rad(180) else 0, 0), Color = rgb(200, 190, 180), Material = Enum.Material.SmoothPlastic })
+				end
+				deco(f, { Size = Vector3.new(3, 5, 0.3), CFrame = cf * CFrame.new(0, 2.5, -6.1), Color = rgb(10, 4, 4) })
+				local win = deco(f, { Size = Vector3.new(2.2, 2.2, 0.2), CFrame = cf * CFrame.new(4, 6, -6.1), Color = rgb(255, 120, 60), Material = Enum.Material.Neon, Transparency = 0.3 })
+				win:SetAttribute("Flicker", true)
+				light(win, rgb(255, 120, 60), 12, 0.6)
+			end
+			local gum = { rgb(160, 60, 90), rgb(70, 130, 110), rgb(170, 120, 60), rgb(110, 80, 160) }
+			for i = 1, 14 do
+				local p = scatter(c, r, rng)
+				local sz = rng:NextNumber(4, 8)
+				deco(f, { Shape = Enum.PartType.Ball, Size = Vector3.new(sz, sz, sz), Position = p + Vector3.new(0, sz * 0.25, 0), Color = gum[i % #gum + 1], Material = Enum.Material.Glass, Transparency = 0.2 })
+			end
+			for _ = 1, 5 do
+				local p = scatter(c, r, rng)
+				local sz = rng:NextNumber(14, 24)
+				cyl(f, p + Vector3.new(0, 0.2, 0), 0.3, sz, rgb(44, 22, 14), Enum.Material.Glass, { Reflectance = 0.2, CanCollide = false })
+			end
+			for _ = 1, 10 do
+				deadTree(f, scatter(c, r, rng), rng:NextNumber(10, 18), rng)
+			end
+		end,
+	},
+	-- 3 · Krampusland: Vulkan, Basalt, Lava, brennende Glocken
+	{
+		mist = rgb(90, 40, 30),
+		safe = rgb(255, 170, 90),
+		border = function(f, p, rng)
+			local h = rng:NextNumber(20, 44)
+			wedge(f, { Size = Vector3.new(rng:NextNumber(8, 14), h, rng:NextNumber(8, 14)), CFrame = CFrame.new(p + Vector3.new(0, h / 2 - 1, 0)) * CFrame.Angles(0, rng:NextNumber(0, 6.28), 0), Color = rgb(30, 22, 24), Material = Enum.Material.Basalt })
+		end,
+		fill = function(f, c, r, rng)
+			for _ = 1, 16 do
+				local p = scatter(c, r, rng)
+				local h = rng:NextNumber(8, 20)
+				wedge(f, { Size = Vector3.new(rng:NextNumber(3, 6), h, rng:NextNumber(4, 8)), CFrame = CFrame.new(p + Vector3.new(0, h / 2 - 1, 0)) * CFrame.Angles(0, rng:NextNumber(0, 6.28), rad(rng:NextNumber(-10, 10))), Color = rgb(34, 26, 28), Material = Enum.Material.Basalt })
+			end
+			for _ = 1, 6 do
+				local p = scatter(c, r, rng)
+				local sz = rng:NextNumber(10, 18)
+				local lava = cyl(f, p + Vector3.new(0, 0.2, 0), 0.4, sz, rgb(230, 80, 20), Enum.Material.Neon, { CanCollide = false })
+				light(lava, rgb(255, 100, 40), sz * 1.3, 1.4)
+				local smoke = Instance.new("Smoke")
+				smoke.Color = rgb(30, 24, 24)
+				smoke.Opacity = 0.2
+				smoke.RiseVelocity = 4
+				smoke.Size = 6
+				smoke.Parent = lava
+			end
+			for _ = 1, 5 do
+				local p = scatter(c, r, rng)
+				deco(f, { Size = Vector3.new(1, 14, 1), Position = p + Vector3.new(0, 7, 0), Color = rgb(14, 12, 12), Material = Enum.Material.Metal })
+				deco(f, { Size = Vector3.new(8, 1, 1), Position = p + Vector3.new(0, 14, 0), Color = rgb(14, 12, 12), Material = Enum.Material.Metal })
+				local bell = cyl(f, p + Vector3.new(0, 11.4, 0), 4, 4, rgb(150, 110, 40), Enum.Material.Foil, { CanCollide = false })
+				local fire = Instance.new("Fire")
+				fire.Size = 5
+				fire.Heat = 9
+				fire.Color = rgb(255, 90, 30)
+				fire.SecondaryColor = rgb(255, 200, 90)
+				fire.Parent = bell
+			end
+			for _ = 1, 8 do
+				deadTree(f, scatter(c, r, rng), rng:NextNumber(10, 18), rng)
+			end
+		end,
+	},
+	-- 4 · Schwarzer Nordpol: riesig, still, unter dem Schlund. Obsidian-Dornen, Leere-Risse, versunkene Kugeln
+	{
+		mist = rgb(50, 30, 80),
+		safe = rgb(200, 160, 255),
+		border = function(f, p, rng)
+			local h = rng:NextNumber(40, 80)
+			deco(f, { Size = Vector3.new(7, h, 7), CFrame = CFrame.new(p + Vector3.new(0, h * 0.42, 0)) * CFrame.Angles(rad(rng:NextNumber(-14, 14)), rad(45), rad(rng:NextNumber(-14, 14))), Color = rgb(14, 10, 22), Material = Enum.Material.Glass, Reflectance = 0.3 })
+		end,
+		fill = function(f, c, r, rng)
+			for _ = 1, 12 do
+				local p = scatter(c, r, rng)
+				local h = rng:NextNumber(10, 24)
+				deco(f, { Size = Vector3.new(4, h, 4), CFrame = CFrame.new(p + Vector3.new(0, h * 0.4, 0)) * CFrame.Angles(rad(rng:NextNumber(-20, 20)), rad(45), rad(rng:NextNumber(-20, 20))), Color = rgb(20, 14, 30), Material = Enum.Material.Basalt })
+			end
+			for _ = 1, 7 do
+				local p = scatter(c, r, rng) + Vector3.new(0, rng:NextNumber(6, 14), 0)
+				local rift = deco(f, { Size = Vector3.new(0.4, rng:NextNumber(8, 16), 2.4), CFrame = CFrame.new(p) * CFrame.Angles(0, rng:NextNumber(0, 6.28), rad(rng:NextNumber(-15, 15))), Color = PAL.Nebula, Material = Enum.Material.Neon, CanCollide = false })
+				light(rift, PAL.Nebula, 20, 1.2)
+			end
+			for i = 1, 4 do
+				local p = scatter(c, r, rng, 40)
+				local sz = rng:NextNumber(14, 22)
+				deco(f, { Shape = Enum.PartType.Ball, Size = Vector3.new(sz, sz, sz), Position = p + Vector3.new(0, sz * 0.15, 0), Color = if i % 2 == 0 then rgb(60, 16, 34) else rgb(34, 20, 70), Material = Enum.Material.Foil })
+			end
+			for _ = 1, 10 do
+				deadTree(f, scatter(c, r, rng), rng:NextNumber(14, 26), rng)
+			end
+		end,
+	},
+}
 
 local function buildPlanet(map: Folder, index: number, def: Config.PlanetDef): PlanetInfo
 	local folder = Instance.new("Folder")
@@ -716,170 +790,65 @@ local function buildPlanet(map: Folder, index: number, def: Config.PlanetDef): P
 	local rng = Random.new(index * 1000)
 	local c = def.position
 	local r = def.radius
+	local theme = THEMES[index]
 
-	part(folder, {
-		Name = "Surface",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(14, r * 2, r * 2),
-		CFrame = CFrame.new(c - Vector3.new(0, 7, 0)) * CFrame.Angles(0, 0, rad(90)),
-		Color = def.groundColor,
-		Material = def.groundMaterial,
-	})
-	-- Planetenkörper aus Gelände: Kugel, oben flach abgeschnitten (dort liegt die Spielfläche)
-	local terrain = workspace.Terrain
-	terrain:SetMaterialColor(def.terrain, def.terrainColor)
-	local sphereRadius = r / 0.866
-	local sphereCenter = c - Vector3.new(0, sphereRadius * 0.5 + 1, 0)
-	terrain:FillBall(sphereCenter, sphereRadius, def.terrain)
-	terrain:FillBlock(CFrame.new(c + Vector3.new(0, sphereRadius / 2 - 1, 0)), Vector3.new(sphereRadius * 2.4, sphereRadius, sphereRadius * 2.4), Enum.Material.Air)
-
-	-- Ring wie bei Saturn (aus Segmenten, damit er wirklich ein Ring ist)
-	local ringRadius = sphereRadius * 1.55
-	local segments = 48
-	local ringTilt = CFrame.new(sphereCenter) * CFrame.Angles(rad(18), rad(index * 40), 0)
-	for i = 0, segments - 1 do
-		local a = i / segments * math.pi * 2
-		local seg = part(folder, {
-			Name = "Ring",
-			Size = Vector3.new(ringRadius * 2 * math.pi / segments + 1, 1.5, sphereRadius * 0.35),
-			CFrame = ringTilt * CFrame.Angles(0, -a, 0) * CFrame.new(0, 0, -ringRadius),
-			Color = def.accentColor,
-			Material = Enum.Material.Neon,
-			Transparency = 0.62,
-			CanCollide = false,
-			CanQuery = false,
-			CanTouch = false,
-		})
-		seg.CastShadow = false
+	part(folder, { Name = "Surface", Size = Vector3.new(r * 2 + 120, 4, r * 2 + 120), Position = c - Vector3.new(0, 2, 0), Color = def.groundColor, Material = def.groundMaterial })
+	walls(folder, c, r, 90)
+	-- dichter Rand: die Fläche endet in einer Wand aus Silhouetten
+	for side = 0, 3 do
+		for t = -r - 20, r + 20, 9 do
+			local depth = r + rng:NextNumber(2, 30)
+			local p = if side == 0 then c + Vector3.new(t, 0, -depth) elseif side == 1 then c + Vector3.new(t, 0, depth) elseif side == 2 then c + Vector3.new(-depth, 0, t) else c + Vector3.new(depth, 0, t)
+			theme.border(folder, p, rng)
+		end
+	end
+	theme.fill(folder, c, r, rng)
+	for gx = -1, 1 do
+		for gz = -1, 1 do
+			groundMist(folder, c + Vector3.new(gx * r * 0.62, 0, gz * r * 0.62), r * 0.7, theme.mist, 2)
+		end
 	end
 
-	-- Rand: Laternen in der Lichtfarbe des Planeten
-	for i = 0, 11 do
-		local ang = i / 12 * math.pi * 2
-		lantern(folder, c + Vector3.new(math.cos(ang) * (r - 5), 0, math.sin(ang) * (r - 5)), def.accentColor, 10)
-	end
-
-	-- Eigenes visuelles Thema je Planet
-	local theme = PLANET_THEMES[index]
-	if theme then
-		theme(folder, c, r, rng, def)
-	end
-
-	-- Landeplatz + Portal nach Hause
-	local landingPos = c + Vector3.new(0, 0, r * 0.55)
-	part(folder, {
-		Name = "LandingPad",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.4, 22, 22),
-		CFrame = CFrame.new(landingPos + Vector3.new(0, 0.2, 0)) * CFrame.Angles(0, 0, rad(90)),
-		Color = def.accentColor,
-		Material = Enum.Material.Neon,
-		Transparency = 0.3,
-		CanCollide = false,
-	})
-	local portalPos = c + Vector3.new(0, 0, r * 0.8)
+	-- Lichtkreis (sicherer Ort) am Landeplatz, Heimweg-Portal dahinter
+	local safe = c + Vector3.new(0, 0, r * 0.78)
+	lightCircle(folder, safe, Config.Photo.safeRadius, theme.safe)
+	local portalPos = c + Vector3.new(0, 0, r * 0.78 + Config.Photo.safeRadius + 6)
 	for _, s in { -1, 1 } do
-		part(folder, {
-			Size = Vector3.new(2, 14, 2),
-			Position = portalPos + Vector3.new(s * 6, 7, 0),
-			Color = W.Obsidian,
-			Material = Enum.Material.Slate,
-		})
+		part(folder, { Size = Vector3.new(2.4, 16, 2.4), Position = portalPos + Vector3.new(s * 6.5, 8, 0), Color = rgb(36, 36, 42), Material = Enum.Material.Slate })
 	end
-	part(folder, {
-		Size = Vector3.new(14, 2, 2),
-		Position = portalPos + Vector3.new(0, 14, 0),
-		Color = W.Obsidian,
-		Material = Enum.Material.Slate,
-	})
-	local portal = part(folder, {
-		Name = "HomePortal",
-		Size = Vector3.new(10, 12, 0.6),
-		Position = portalPos + Vector3.new(0, 7, 0),
-		Color = PAL.Cyan,
-		Material = Enum.Material.Neon,
-		Transparency = 0.35,
-		CanCollide = false,
-	})
-	billboard(portal, "HEIMKEHR", PAL.Ice, UDim2.fromScale(12, 2), 9, 250)
+	part(folder, { Size = Vector3.new(16, 2.4, 2.4), Position = portalPos + Vector3.new(0, 16, 0), Color = rgb(36, 36, 42), Material = Enum.Material.Slate })
+	local portal = part(folder, { Name = "HomePortal", Size = Vector3.new(10.6, 14, 0.6), Position = portalPos + Vector3.new(0, 8, 0), Color = theme.safe, Material = Enum.Material.Neon, Transparency = 0.45, CanCollide = false })
+	billboard(portal, "HEIMWEG", PAL.Ice, UDim2.fromScale(12, 2), 10, 200)
 	local portalPrompt = Instance.new("ProximityPrompt")
-	portalPrompt.ActionText = "Zurück zur Basis"
-	portalPrompt.ObjectText = "Portal"
+	portalPrompt.ActionText = "Zurück nach Frosthain"
+	portalPrompt.ObjectText = "Heimweg"
 	portalPrompt.HoldDuration = 0.5
 	portalPrompt.MaxActivationDistance = 12
 	portalPrompt.RequiresLineOfSight = false
 	portalPrompt.Parent = portal
 
-	-- Boss-Arena: leuchtender Ring mit Säulen, gegenüber vom Landeplatz
-	local arena = c + Vector3.new(0, 0, -r * 0.45)
-	local arenaRadius = 34
-	part(folder, {
-		Name = "ArenaFloor",
-		Shape = Enum.PartType.Cylinder,
-		Size = Vector3.new(0.3, arenaRadius * 2, arenaRadius * 2),
-		CFrame = CFrame.new(arena + Vector3.new(0, 0.15, 0)) * CFrame.Angles(0, 0, rad(90)),
-		Color = def.planetColor:Lerp(Color3.new(0, 0, 0), 0.4),
-		Material = Enum.Material.Slate,
-		CanCollide = false,
-	})
+	-- Wächter-Lager: so weit vom Lichtkreis entfernt wie möglich
+	local arena = c + Vector3.new(0, 0, -r * 0.55)
+	cyl(folder, arena + Vector3.new(0, 0.15, 0), 0.3, 56, def.planetColor:Lerp(rgb(0, 0, 0), 0.5), Enum.Material.Slate, { CanCollide = false })
 	for i = 0, 7 do
 		local a = i / 8 * math.pi * 2
-		local p = arena + Vector3.new(math.cos(a) * arenaRadius, 0, math.sin(a) * arenaRadius)
-		part(folder, {
-			Size = Vector3.new(3, 16, 3),
-			Position = p + Vector3.new(0, 8, 0),
-			Color = Color3.fromRGB(35, 30, 40),
-			Material = Enum.Material.Basalt,
-		})
-		local flame = part(folder, {
-			Shape = Enum.PartType.Ball,
-			Size = Vector3.new(3, 3, 3),
-			Position = p + Vector3.new(0, 17.5, 0),
-			Color = def.accentColor,
-			Material = Enum.Material.Neon,
-			CanCollide = false,
-		})
-		local fire = Instance.new("Fire")
-		fire.Color = def.accentColor
-		fire.SecondaryColor = Color3.new(1, 1, 1)
-		fire.Size = 5
-		fire.Parent = flame
+		local p = arena + Vector3.new(math.cos(a) * 28, 0, math.sin(a) * 28)
+		part(folder, { Size = Vector3.new(3, 14 + (i % 3) * 3, 3), CFrame = CFrame.new(p + Vector3.new(0, 7, 0)) * CFrame.Angles(rad(rng:NextNumber(-8, 8)), 0, rad(rng:NextNumber(-8, 8))), Color = rgb(30, 28, 34), Material = Enum.Material.Basalt })
+		if i % 2 == 0 then
+			local flame = deco(folder, { Size = Vector3.new(1.4, 1.4, 1.4), Position = p + Vector3.new(0, 16, 0), Color = def.accentColor, Material = Enum.Material.Neon, CanCollide = false })
+			flame:SetAttribute("Flicker", true)
+			light(flame, def.accentColor, 22, 1.2)
+		end
 	end
-	for i = 0, 31 do
-		local a = i / 32 * math.pi * 2
-		local seg = part(folder, {
-			Size = Vector3.new(arenaRadius * 2 * math.pi / 32 + 0.4, 0.3, 1.2),
-			CFrame = CFrame.new(arena + Vector3.new(0, 0.35, 0)) * CFrame.Angles(0, -a, 0) * CFrame.new(0, 0, -arenaRadius),
-			Color = def.accentColor,
-			Material = Enum.Material.Neon,
-			CanCollide = false,
-		})
-		seg.CastShadow = false
-	end
-	billboard(part(folder, { Size = Vector3.new(1, 1, 1), Position = arena + Vector3.new(0, 24, 0), Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false }), "ARENA", def.accentColor, UDim2.fromScale(18, 3), 0, 400)
 
-	-- Versteckter Schatz: hinter einem Felsen am Rand, seitlich vom Landeplatz
-	local tAngle = rng:NextNumber(0.3, 1.2) * (if index % 2 == 0 then 1 else -1)
-	local treasure = c + Vector3.new(math.sin(tAngle) * (r - 14), 0, math.cos(tAngle) * (r - 14) - r * 0.2)
+	-- Versteckter Schatz und Tagebuchseite in gegenüberliegenden Ecken
+	local sx = if index % 2 == 0 then 1 else -1
+	local treasure = c + Vector3.new(sx * (r - 18), 0, -r * 0.2)
 	for k = 0, 2 do
-		part(folder, {
-			Size = Vector3.new(7 - k, 6 - k, 4),
-			CFrame = CFrame.new(treasure + Vector3.new((k - 1) * 4, 3 - k * 0.5, -4)) * CFrame.Angles(0, rng:NextNumber(0, 1), 0),
-			Color = def.planetColor:Lerp(Color3.new(0, 0, 0), 0.3),
-			Material = Enum.Material.Rock,
-		})
+		part(folder, { Size = Vector3.new(7 - k, 6 - k, 4), CFrame = CFrame.new(treasure + Vector3.new((k - 1) * 4, 3 - k * 0.5, -4)) * CFrame.Angles(0, rng:NextNumber(0, 1), 0), Color = def.groundColor:Lerp(rgb(0, 0, 0), 0.4), Material = Enum.Material.Rock })
 	end
-
-	-- Großer Name über dem Planeten
-	local nameAnchor = part(folder, {
-		Size = Vector3.new(1, 1, 1),
-		Position = c + Vector3.new(0, 45, 0),
-		Transparency = 1,
-		CanCollide = false,
-		CanQuery = false,
-		CanTouch = false,
-	})
-	billboard(nameAnchor, def.name, def.accentColor, UDim2.fromScale(80, 14), 0, 3000, true)
+	local page = c + Vector3.new(-sx * (r - 16), 0, -r + 18)
+	pageSpot(folder, page, Quests.Pages[index + 1].id)
 
 	return {
 		index = index,
@@ -887,10 +856,12 @@ local function buildPlanet(map: Folder, index: number, def: Config.PlanetDef): P
 		folder = folder,
 		center = c,
 		radius = r,
-		landing = CFrame.new(landingPos + Vector3.new(0, 4, 0)) * CFrame.Angles(0, 0, 0),
+		landing = CFrame.new(safe + Vector3.new(0, 4, 0)) * CFrame.Angles(0, 0, 0),
+		safe = safe,
 		portalPrompt = portalPrompt,
 		arena = arena,
 		treasure = treasure,
+		page = page,
 	}
 end
 
@@ -900,8 +871,7 @@ function WorldBuilder.Build(): World
 	map.Name = "Map"
 	map.Parent = workspace
 
-	local hubSpawn, rampPrompt, rampTop = buildEarth(map)
-	buildEarthTerrain(Random.new(99))
+	local hubSpawn, rampPrompt, rampTop, hubSafe, hubPage = buildHub(map)
 	local plotOrigins = buildPlots(map)
 	local planets = {}
 	for i, def in Config.Planets do
@@ -914,6 +884,8 @@ function WorldBuilder.Build(): World
 		rampTop = rampTop,
 		plotOrigins = plotOrigins,
 		hubSpawn = hubSpawn,
+		hubSafe = hubSafe,
+		hubPage = hubPage,
 		map = map,
 	}
 end

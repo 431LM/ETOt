@@ -1,4 +1,4 @@
--- Snowball to Space: Krampus Planets – Server-Hauptskript
+-- Snowball to Space: Die Nacht der Risse – Server-Hauptskript
 -- Verbindet alle Systeme. Jede Anfrage vom Client wird hier geprüft (Typ, Abklingzeit, Berechtigung).
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -17,7 +17,7 @@ local BaseService = require(Modules.BaseService)
 local EnemyService = require(Modules.EnemyService)
 local SnowService = require(Modules.SnowService)
 local LootService = require(Modules.LootService)
-local CombatService = require(Modules.CombatService)
+local BlackHoleService = require(Modules.BlackHoleService)
 local ProgressService = require(Modules.ProgressService)
 local EggService = require(Modules.EggService)
 local MonetizationService = require(Modules.MonetizationService)
@@ -37,12 +37,12 @@ end
 
 local EVENTS = {
 	-- Server -> Client
-	"State", "Notify", "Popup", "Sound", "Hit", "LaunchFX", "FX", "Capture", "Reward", "Banner", "Combo",
+	"State", "Notify", "Popup", "Sound", "LaunchFX", "FX", "Capture", "Reward", "Banner",
 	"AbilityState", "Login", "Offer", "LevelUp", "Hatch", "Discover",
 	-- Client -> Server
-	"Teleport", "Attack", "Ability", "Dodge", "Launch", "CollectVault", "TutorialSkip",
+	"Teleport", "Aim", "Focus", "Photo", "Emergency", "Launch", "CollectVault", "TutorialSkip",
 }
-local FUNCTIONS = { "BuyUpgrade", "BuyWeapon", "EquipWeapon", "EquipSkin", "HatchEgg" }
+local FUNCTIONS = { "BuyUpgrade", "BuyCamera", "EquipCamera", "EquipSkin", "HatchEgg" }
 
 local Remotes: { [string]: any } = {}
 for _, name in EVENTS do
@@ -65,7 +65,8 @@ local ctx: any = {
 	Bases = BaseService,
 	Enemies = EnemyService,
 	Snow = SnowService,
-	Combat = CombatService,
+	Photo = EnemyService,
+	BlackHole = BlackHoleService,
 	Progress = ProgressService,
 	Tutorial = ProgressService.Tutorial,
 	Eggs = EggService,
@@ -179,7 +180,7 @@ function ctx.UpdateTitle(player: Player)
 		label.Name = "Text"
 		label.Size = UDim2.fromScale(1, 1)
 		label.BackgroundTransparency = 1
-		label.Font = Enum.Font.FredokaOne
+		label.Font = Enum.Font.Fantasy
 		label.TextScaled = true
 		label.TextStrokeTransparency = 0.3
 		label.Parent = g
@@ -188,15 +189,15 @@ function ctx.UpdateTitle(player: Player)
 	end
 	local label = (gui :: BillboardGui):FindFirstChild("Text") :: TextLabel
 	local parts = { "Lv " .. data.level }
-	local color = Color3.fromRGB(200, 225, 255)
+	local color = Color3.fromRGB(190, 190, 200)
 	if MonetizationService.HasPass(player, "VIP") then
-		table.insert(parts, "👑 VIP")
-		color = Color3.fromRGB(255, 210, 60)
+		table.insert(parts, "VIP")
+		color = Color3.fromRGB(230, 180, 90)
 	end
 	if data.title ~= "" then
-		table.insert(parts, "⭐ " .. data.title)
+		table.insert(parts, data.title)
 		if not MonetizationService.HasPass(player, "VIP") then
-			color = Color3.fromRGB(150, 255, 210)
+			color = Color3.fromRGB(150, 220, 190)
 		end
 	end
 	label.Text = table.concat(parts, " · ")
@@ -208,8 +209,8 @@ remoteFolder.Parent = ReplicatedStorage
 MonetizationService.Init(ctx)
 ProgressService.Init(ctx)
 BaseService.Init(ctx)
-CombatService.Init(ctx)
 EnemyService.Init(ctx)
+BlackHoleService.Init(ctx)
 SnowService.Init(ctx)
 LootService.Init(ctx)
 EggService.Init(ctx)
@@ -242,9 +243,6 @@ local function applyStats(player: Player)
 	if not data or not humanoid then
 		return
 	end
-	local ratio = if humanoid.MaxHealth > 0 then humanoid.Health / humanoid.MaxHealth else 1
-	humanoid.MaxHealth = Config.MaxHealth(data.upgrades.health or 0)
-	humanoid.Health = humanoid.MaxHealth * math.clamp(ratio, 0.05, 1)
 	humanoid.WalkSpeed = Config.WalkSpeed(data.upgrades.speed or 0)
 end
 
@@ -257,10 +255,11 @@ local function onCharacter(player: Player, character: Model)
 	ctx.Flying[player] = false
 	humanoid.MaxHealth = 100
 	humanoid.Health = 100
+	humanoid.BreakJointsOnDeath = false
 	applyStats(player)
-	humanoid.Health = humanoid.MaxHealth
 	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.Subject
-	CombatService.GiveWeapon(player)
+	SnowService.SyncAttributes(player)
+	EnemyService.GiveCamera(player)
 	character:WaitForChild("Head", 5)
 	ctx.UpdateTitle(player)
 	task.defer(function()
@@ -270,8 +269,8 @@ local function onCharacter(player: Player, character: Model)
 	end)
 	humanoid.Died:Connect(function()
 		ctx.Flying[player] = false
+		EnemyService.LeftDimension(player)
 		ctx.LastPlanet[player] = nil
-		ctx.Notify(player, "💀 Besiegt! Tipp: Rüstung & Waffenschmiede verbessern und roten Kreisen ausweichen.", Color3.fromRGB(255, 120, 120))
 	end)
 end
 
@@ -311,19 +310,21 @@ local function buildState(player: Player): any
 		discovered = data.discovered,
 		maxPlanet = data.maxPlanet,
 		planet = currentPlanetIndex(player),
-		totalKills = data.totalKills,
+		totalPhotos = data.totalPhotos,
 		totalCaptured = data.totalCaptured,
+		carry = EnemyService.CarryState(player),
+		pages = data.pages,
+		chapter = data.chapter,
+		stats = data.stats,
 		passes = MonetizationService.Passes(player),
 		purchases = data.purchases,
 		level = data.level,
 		xp = data.xp,
 		xpNeed = Config.XpForLevel(data.level),
-		weapons = data.weapons,
-		equippedWeapon = data.equippedWeapon,
+		cameras = data.cameras,
+		equippedCamera = data.equippedCamera,
 		ballSkins = ballSkins,
 		equippedBall = data.equippedBall,
-		weaponSkins = data.weaponSkins,
-		equippedWeaponSkin = data.equippedWeaponSkin,
 		eggs = data.eggs,
 		boosts = boosts,
 		slots = MonetizationService.Slots(player),
@@ -333,7 +334,7 @@ local function buildState(player: Player): any
 		weekly = data.weekly.list,
 		bounty = { progress = data.bounty.progress, amount = Quests.BountyAmount, completed = data.bounty.completed },
 		streak = data.login.streak,
-		event = event and { name = event.name, icon = event.icon, desc = event.desc, endsIn = event.endsAt - now, color = event.color } or nil,
+		event = event and { name = event.name, desc = event.desc, endsIn = event.endsAt - now, color = event.color } or nil,
 		title = data.title,
 		base = BaseService.GetSpawn(player).Position,
 	}
@@ -357,7 +358,7 @@ local function onPlayerAdded(player: Player)
 		return
 	end
 	if not DataService.CanSave(player) then
-		ctx.Notify(player, "⚠️ Spielstand konnte nicht geladen werden – Fortschritt wird in dieser Sitzung NICHT gespeichert. Bitte später neu beitreten.", Color3.fromRGB(255, 120, 120))
+		ctx.Notify(player, "Spielstand konnte nicht geladen werden – Fortschritt wird in dieser Sitzung NICHT gespeichert. Bitte später neu beitreten.", Color3.fromRGB(255, 120, 120))
 	end
 
 	MonetizationService.LoadPasses(player)
@@ -386,15 +387,13 @@ local function onPlayerAdded(player: Player)
 		if not player.Parent then
 			return
 		end
-		if data.tutorial == 1 then
-			Remotes.Banner:FireClient(player, "❄️ WILLKOMMEN!", Color3.fromRGB(150, 220, 255))
-		end
+		ProgressService.CheckState(player) -- zeigt den Prolog beim ersten Besuch
 		if offline > 0 then
-			ctx.Notify(player, "💰 Während du weg warst: +" .. Util.Format(offline) .. " im Tresor!", Color3.fromRGB(255, 220, 60))
+			ctx.Notify(player, "Während du weg warst: +" .. Util.Format(offline) .. " in deiner Kasse.", Color3.fromRGB(230, 190, 110))
 		end
 		local event = ctx.Events.Current()
 		if event then
-			ctx.Notify(player, event.icon .. " Event aktiv: " .. event.name .. " – " .. event.desc, event.color)
+			ctx.Notify(player, "Event: " .. event.name .. " – " .. event.desc, event.color)
 		end
 		ProgressService.Login(player)
 	end)
@@ -405,7 +404,6 @@ local function onPlayerRemoving(player: Player)
 	BaseService.Release(player)
 	SnowService.CleanupPlayer(player)
 	EnemyService.CleanupPlayer(player)
-	CombatService.Cleanup(player)
 	ProgressService.Cleanup(player)
 	EggService.Cleanup(player)
 	DataService.Release(player)
@@ -462,13 +460,13 @@ Remotes.BuyUpgrade.OnServerInvoke = function(player: Player, id: any): (boolean,
 	end
 	data.coins -= cost
 	data.upgrades[id] = level + 1
-	if id == "health" or id == "speed" then
+	if id == "speed" then
 		applyStats(player)
 	elseif id == "base" then
 		BaseService.Refresh(player)
 		local text = Config.BaseDecorText[level + 1]
 		if text then
-			ctx.Notify(player, "🏰 Basis-Stufe " .. (level + 1) .. ": " .. text .. " freigeschaltet!", Color3.fromRGB(255, 220, 90))
+			ctx.Notify(player, "Scheune Stufe " .. (level + 1) .. ": " .. text .. ".", Color3.fromRGB(230, 180, 100))
 		end
 	end
 	ctx.UpdateLeaderstats(player)
@@ -479,18 +477,18 @@ Remotes.BuyUpgrade.OnServerInvoke = function(player: Player, id: any): (boolean,
 	return true, def.name .. " → Level " .. (level + 1)
 end
 
-Remotes.BuyWeapon.OnServerInvoke = function(player: Player, id: any): (boolean, string)
-	if not allow(player, "weapon", 0.3) then
+Remotes.BuyCamera.OnServerInvoke = function(player: Player, id: any): (boolean, string)
+	if not allow(player, "camera", 0.3) then
 		return false, "Moment..."
 	end
-	return CombatService.Buy(player, id)
+	return EnemyService.BuyCamera(player, id)
 end
 
-Remotes.EquipWeapon.OnServerInvoke = function(player: Player, id: any): (boolean, string)
-	if not allow(player, "weapon", 0.3) then
+Remotes.EquipCamera.OnServerInvoke = function(player: Player, id: any): (boolean, string)
+	if not allow(player, "camera", 0.3) then
 		return false, "Moment..."
 	end
-	return CombatService.Equip(player, id)
+	return EnemyService.EquipCamera(player, id)
 end
 
 Remotes.EquipSkin.OnServerInvoke = function(player: Player, kind: any, id: any): (boolean, string)
@@ -504,33 +502,32 @@ Remotes.HatchEgg.OnServerInvoke = function(player: Player, id: any): (boolean, s
 	return EggService.Hatch(player, id)
 end
 
-Remotes.Attack.OnServerEvent:Connect(function(player: Player)
-	local character = player.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if not character or not humanoid then
-		return
-	end
-	-- Angriffs-Knopf auf dem Handy: Waffe automatisch in die Hand nehmen
-	local tool = character:FindFirstChildOfClass("Tool")
-	if not tool then
-		local backpack = player:FindFirstChildOfClass("Backpack")
-		local item = backpack and backpack:FindFirstChildOfClass("Tool")
-		if item then
-			humanoid:EquipTool(item)
-			tool = item
-		end
-	end
-	CombatService.Attack(player, tool)
-end)
+local function validDir(v: any): boolean
+	return typeof(v) == "Vector3" and v.Magnitude > 0.5 and v.Magnitude < 2 and v.X == v.X and v.Y == v.Y and v.Z == v.Z
+end
 
-Remotes.Ability.OnServerEvent:Connect(function(player: Player)
-	if allow(player, "ability", 0.2) then
-		CombatService.Ability(player)
+Remotes.Aim.OnServerEvent:Connect(function(player: Player, dir: any)
+	if validDir(dir) and allow(player, "aim", 0.08) then
+		EnemyService.Aim(player, dir)
 	end
 end)
 
-Remotes.Dodge.OnServerEvent:Connect(function(player: Player)
-	CombatService.Dodge(player)
+Remotes.Focus.OnServerEvent:Connect(function(player: Player, on: any)
+	if type(on) == "boolean" and allow(player, "focus", 0.05) then
+		EnemyService.Focus(player, on)
+	end
+end)
+
+Remotes.Photo.OnServerEvent:Connect(function(player: Player, dir: any, uid: any)
+	if validDir(dir) then
+		EnemyService.Photo(player, dir, if type(uid) == "number" then uid else nil)
+	end
+end)
+
+Remotes.Emergency.OnServerEvent:Connect(function(player: Player)
+	if allow(player, "emergency", 0.5) then
+		EnemyService.Emergency(player)
+	end
 end)
 
 Remotes.Launch.OnServerEvent:Connect(function(player: Player)
@@ -538,7 +535,7 @@ Remotes.Launch.OnServerEvent:Connect(function(player: Player)
 		return
 	end
 	if not SnowService.IsNearRamp(player) then
-		ctx.Notify(player, "Geh zuerst zur Startrampe 🚀", Color3.fromRGB(255, 160, 140))
+		ctx.Notify(player, "Geh zuerst zum Tor am Ende des Schneefelds.", Color3.fromRGB(220, 160, 140))
 		return
 	end
 	SnowService.Launch(player)
@@ -571,28 +568,33 @@ Remotes.Teleport.OnServerEvent:Connect(function(player: Player, target: any)
 	if not data or not character or not humanoid or humanoid.Health <= 0 then
 		return
 	end
-	if target == "base" then
+	if EnemyService.IsCarrying(player) and ctx.LastPlanet[player] then
+		ctx.Notify(player, "Erst die Fotos retten! Lauf in den Lichtkreis.", Color3.fromRGB(230, 150, 120))
+		return
+	end
+	if target == "base" or target == "snowfield" or target == "ramp" then
 		teleportCooldown[player] = now + 2
+		if ctx.LastPlanet[player] then
+			EnemyService.LeftDimension(player)
+		end
 		ctx.LastPlanet[player] = nil
-		character:PivotTo(BaseService.GetSpawn(player))
-	elseif target == "snowfield" or target == "ramp" then
-		teleportCooldown[player] = now + 2
-		ctx.LastPlanet[player] = nil
-		local pos = if target == "ramp" then Config.RampPosition + Vector3.new(0, 4, 14) else (Config.SnowfieldMin + Config.SnowfieldMax) / 2 + Vector3.new(0, 4, 120)
-		character:PivotTo(CFrame.lookAt(pos, pos + Vector3.new(0, 0, -1)))
+		if target == "base" then
+			character:PivotTo(BaseService.GetSpawn(player))
+		else
+			local pos = if target == "ramp" then Config.PortalPosition + Vector3.new(0, 4, 22) else Vector3.new(0, 4, Config.SnowfieldMax.Z + 8)
+			character:PivotTo(CFrame.lookAt(pos, pos + Vector3.new(0, 0, -1)))
+		end
 	elseif type(target) == "number" then
 		local planet = world.planets[target]
 		if not planet then
 			return
 		end
 		if target > data.maxPlanet then
-			ctx.Notify(player, "🔒 Erst mit dem Schneeball dorthin fliegen, um den Planeten freizuschalten!", Color3.fromRGB(255, 140, 140))
+			ctx.Notify(player, "Dieser Riss ist noch verschlossen. Öffne ihn mit genug Torkraft am Tor.", Color3.fromRGB(220, 140, 140))
 			return
 		end
-		teleportCooldown[player] = now + 2
-		ctx.LastPlanet[player] = planet
-		character:PivotTo(planet.landing)
-		ctx.Notify(player, "🌍 Willkommen auf " .. planet.def.name .. "!", planet.def.accentColor)
+		teleportCooldown[player] = now + 5
+		task.spawn(SnowService.Travel, player, planet, false)
 	end
 	ctx.MarkDirty(player)
 end)
@@ -622,7 +624,7 @@ task.spawn(function()
 	end
 end)
 
--- Planet erkennen + Rettung bei Absturz
+-- Dimension erkennen (sie liegen weit draußen auf der X-Achse) + Rettung bei Absturz
 task.spawn(function()
 	while true do
 		task.wait(0.5)
@@ -632,27 +634,20 @@ task.spawn(function()
 			if not character or not root or ctx.Flying[player] then
 				continue
 			end
-			local y = root.Position.Y
 			local before = ctx.LastPlanet[player]
+			local found = nil
 			for _, planet in world.planets do
-				local offset = root.Position - planet.center
-				if Vector3.new(offset.X, 0, offset.Z).Magnitude <= planet.radius + 10 and offset.Y > -5 and offset.Y < 150 then
-					ctx.LastPlanet[player] = planet
+				local o = root.Position - planet.center
+				if math.abs(o.X) <= planet.radius + 40 and math.abs(o.Z) <= planet.radius + 40 then
+					found = planet
 				end
 			end
-			if y < 300 and y > -40 and ctx.LastPlanet[player] then
-				ctx.LastPlanet[player] = nil -- zurück auf der Erde
-			end
-			if before ~= ctx.LastPlanet[player] then
+			ctx.LastPlanet[player] = found
+			if before ~= found then
 				ctx.MarkDirty(player)
 			end
-			local last = ctx.LastPlanet[player]
-			if last and y < last.center.Y - 60 then
-				character:PivotTo(last.landing)
-				root.AssemblyLinearVelocity = Vector3.zero
-				ctx.Notify(player, "Uff! Zurück zum Landeplatz.", Color3.fromRGB(200, 220, 255))
-			elseif not last and y < -40 then
-				character:PivotTo(BaseService.GetSpawn(player))
+			if root.Position.Y < -30 then
+				character:PivotTo(if found then found.landing else BaseService.GetSpawn(player))
 				root.AssemblyLinearVelocity = Vector3.zero
 			end
 		end
@@ -663,7 +658,8 @@ end)
 for _, planet in world.planets do
 	planet.portalPrompt.Triggered:Connect(function(player)
 		local character = player.Character
-		if character then
+		if character and not ctx.Flying[player] then
+			EnemyService.LeftDimension(player)
 			ctx.LastPlanet[player] = nil
 			character:PivotTo(BaseService.GetSpawn(player))
 			ctx.MarkDirty(player)
@@ -681,4 +677,4 @@ task.spawn(function()
 	end
 end)
 
-print("[" .. Config.GameName .. "] Server gestartet ✔")
+print("[" .. Config.GameName .. "] Server gestartet")

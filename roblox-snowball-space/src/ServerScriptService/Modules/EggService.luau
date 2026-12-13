@@ -81,7 +81,7 @@ function EggService.Hatch(player: Player, eggId: any): (boolean, string?)
 	ctx.Bases.Refresh(player)
 	ctx.Progress.AddXp(player, Config.Xp.hatch)
 	ctx.Progress.Track(player, "hatch", eggId, 1)
-	ctx.Progress.Track(player, "capture", id, 1)
+	ctx.Progress.Track(player, "photo", id, 1)
 	ctx.Remotes.Hatch:FireClient(player, eggId, id, isNew)
 	ctx.MarkDirty(player)
 	return true, nil

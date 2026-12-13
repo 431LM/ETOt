@@ -1,89 +1,97 @@
--- SnowService: Schneeflocken sammeln, rollender Schneeball, Start zur Rampe und Flug zum Planeten.
+-- SnowService: Schneehaufen im Schneefeld einsammeln, der Schneeball wächst (Torkraft), das Tor öffnet einen Riss.
+-- Performance: Der Server bewegt KEINE Schneeball-Teile mehr. Er setzt nur Attribute am Spieler
+-- (Snow, BallSkin, BallVisible); jeder Client rollt die Bälle selbst – flüssig und ohne Netzwerk-Ruckeln.
+-- Einsammeln läuft über eine leichte Abstandsprüfung statt Touched-Events.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local RunService = game:GetService("RunService")
-local Debris = game:GetService("Debris")
 
 local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(ReplicatedStorage.Shared.Util)
-local Models = require(ReplicatedStorage.Shared.Models)
 
 local SnowService = {}
 
 local ctx: any
 local rng = Random.new()
-local flakeFolder: Folder
-local flakeCount = 0
-local balls: { [Player]: { part: Part, last: Vector3, rot: CFrame } } = {}
-local flakes: { [Part]: boolean } = {}
-local MAGNET_RANGE = 22
-local ballFolder: Folder
-
-local collectFlake: (Part, Player) -> ()
+local pileFolder: Folder
+local piles: { [Part]: boolean } = {}
+local MAGNET_RANGE = 20
+local TRAVEL_SECONDS = 3.6
 
 local function ballDiameter(snow: number): number
 	return Config.BallDiameter(snow)
 end
 
-local function spawnFlake()
-	local golden = rng:NextNumber() < Config.GoldenFlakeChance
+local function inSnowfield(pos: Vector3, margin: number): boolean
 	local min, max = Config.SnowfieldMin, Config.SnowfieldMax
-	local flake = Instance.new("Part")
-	flake.Name = if golden then "GoldenFlake" else "Flake"
-	flake.Shape = Enum.PartType.Ball
-	flake.Size = if golden then Vector3.new(3, 3, 3) else Vector3.new(1.8, 1.8, 1.8)
-	flake.Material = Enum.Material.Neon
-	flake.Color = if golden then Color3.fromRGB(255, 210, 60) else Color3.fromRGB(150, 220, 255)
-	flake.Anchored = true
-	flake.CanCollide = false
-	flake.CanQuery = false
-	flake.Position = Vector3.new(rng:NextNumber(min.X, max.X), 2.2, rng:NextNumber(min.Z, max.Z))
-	flake:SetAttribute("Golden", golden)
-	if golden then
-		local light = Instance.new("PointLight")
-		light.Color = flake.Color
-		light.Range = 10
-		light.Parent = flake
-	end
-	flakeCount += 1
-	flakes[flake] = true
-
-	flake.Touched:Connect(function(hit)
-		local character = hit:FindFirstAncestorOfClass("Model")
-		local player = character and Players:GetPlayerFromCharacter(character)
-		if player then
-			collectFlake(flake, player)
-		end
-	end)
-	flake.Parent = flakeFolder
+	return pos.X > min.X - margin and pos.X < max.X + margin and pos.Z > min.Z - margin and pos.Z < max.Z + margin
 end
 
-collectFlake = function(flake: Part, player: Player)
-	if not flakes[flake] then
+-- Ein Schneehaufen: flacher, heller Hügel mit Glitzern. Deutlich sichtbar im dunklen Feld.
+local function spawnPile()
+	local golden = rng:NextNumber() < Config.GoldenPileChance
+	local min, max = Config.SnowfieldMin, Config.SnowfieldMax
+	local pos = Vector3.new(rng:NextNumber(min.X + 4, max.X - 4), 0, rng:NextNumber(min.Z + 4, max.Z - 4))
+	local pile = Instance.new("Part")
+	pile.Name = if golden then "GoldenPile" else "SnowPile"
+	pile.Shape = Enum.PartType.Ball
+	pile.Size = if golden then Vector3.new(5, 2.6, 5) else Vector3.new(4.2, 2, 4.2)
+	pile.Material = if golden then Enum.Material.Neon else Enum.Material.Snow
+	pile.Color = if golden then Color3.fromRGB(255, 196, 90) else Color3.fromRGB(226, 238, 255)
+	pile.Anchored = true
+	pile.CanCollide = false
+	pile.CanQuery = false
+	pile.CanTouch = false
+	pile.CastShadow = false
+	pile.CFrame = CFrame.new(pos + Vector3.new(0, 0.5, 0)) * CFrame.Angles(0, rng:NextNumber(0, 6.28), 0)
+	pile:SetAttribute("Golden", golden)
+	local light = Instance.new("PointLight")
+	light.Color = if golden then Color3.fromRGB(255, 190, 90) else Color3.fromRGB(150, 210, 255)
+	light.Range = if golden then 14 else 8
+	light.Brightness = if golden then 1.4 else 0.7
+	light.Shadows = false
+	light.Parent = pile
+	local sparkle = Instance.new("ParticleEmitter")
+	sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparkle.Color = ColorSequence.new(light.Color)
+	sparkle.LightEmission = 1
+	sparkle.Size = NumberSequence.new(if golden then 0.6 else 0.35, 0)
+	sparkle.Rate = if golden then 10 else 4
+	sparkle.Lifetime = NumberRange.new(0.8, 1.4)
+	sparkle.Speed = NumberRange.new(1, 2.5)
+	sparkle.SpreadAngle = Vector2.new(60, 60)
+	sparkle.EmissionDirection = Enum.NormalId.Top
+	sparkle.Parent = pile
+	piles[pile] = true
+	pile.Parent = pileFolder
+end
+
+local function collectPile(pile: Part, player: Player)
+	if not piles[pile] then
 		return
 	end
 	local data = ctx.Data.Get(player)
 	if not data then
 		return
 	end
-	flakes[flake] = nil
-	local golden = flake:GetAttribute("Golden") == true
+	piles[pile] = nil
+	local golden = pile:GetAttribute("Golden") == true
 	local oldDiameter = ballDiameter(data.snow)
-	local amount = math.floor(Config.SnowPerFlake(data.upgrades.growth or 0) * ctx.SnowMult(player))
+	local mult = ctx.SnowMult(player)
+	if workspace:GetAttribute("BlackHoleActive") then
+		mult *= Config.BlackHole.snowMult
+	end
+	local amount = math.max(1, math.floor(Config.SnowPerPile(data.upgrades.growth or 0) * mult))
 	if golden then
-		amount *= Config.GoldenFlakeMult
+		amount *= Config.GoldenPileMult
 		data.stats.goldenFlakes = (data.stats.goldenFlakes or 0) + 1
 	end
 	data.snow += amount
-	ctx.Popup(player, flake.Position + Vector3.new(0, 2, 0), "+" .. Util.Format(amount), if golden then Color3.fromRGB(255, 222, 140) else Color3.fromRGB(190, 240, 255), golden)
+	player:SetAttribute("Snow", data.snow)
+	ctx.Popup(player, pile.Position + Vector3.new(0, 3, 0), "+" .. Util.Format(amount) .. " Schnee", if golden then Color3.fromRGB(255, 210, 130) else Color3.fromRGB(200, 230, 255), golden)
 	ctx.Sound(player, if golden then "golden" else "flake")
-	if golden then
-		ctx.FX(flake.Position, { kind = "golden", at = flake.Position, amount = amount }, player)
-	end
-	-- Wachstums-Effekt, wenn der Ball sichtbar größer wird
-	local b = balls[player]
-	if b and math.floor(ballDiameter(data.snow)) > math.floor(oldDiameter) then
-		ctx.FX(b.part.Position, { kind = "grow", at = b.part.Position, size = ballDiameter(data.snow) }, player)
+	ctx.FX(pile.Position, { kind = if golden then "golden" else "pile", at = pile.Position, amount = amount }, player)
+	if math.floor(ballDiameter(data.snow)) > math.floor(oldDiameter) then
+		ctx.FX(pile.Position, { kind = "grow", size = ballDiameter(data.snow) }, player)
 	end
 	ctx.Progress.Track(player, "flake", "any", 1)
 	ctx.Progress.Track(player, "flakes", "any", 1)
@@ -91,70 +99,55 @@ collectFlake = function(flake: Part, player: Player)
 		ctx.Progress.Track(player, "golden", "any", 1)
 	end
 	ctx.MarkDirty(player)
-	flake:Destroy()
-	flakeCount -= 1
-	task.delay(rng:NextNumber(2, 5), spawnFlake)
+	pile:Destroy()
+	task.delay(rng:NextNumber(2.5, 6), spawnPile)
 end
 
-local function removeBall(player: Player)
-	local b = balls[player]
-	if b then
-		b.part:Destroy()
-		balls[player] = nil
+function SnowService.SyncAttributes(player: Player)
+	local data = ctx.Data.Get(player)
+	if not data then
+		return
 	end
-end
-
-local function updateBalls()
-	for _, player in Players:GetPlayers() do
-		local data = ctx.Data.Get(player)
-		local character = player.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if not data or not root or data.snow <= 0 or root.Position.Y > 300 or ctx.Flying[player] then
-			if not ctx.Flying[player] then
-				removeBall(player)
-			end
-			continue
-		end
-		local b = balls[player]
-		if not b then
-			local skin = if ctx.Monetization.OwnsBallSkin(player, data.equippedBall) then data.equippedBall else "snow"
-			local part = Models.Snowball(2, skin)
-			part.Parent = ballFolder
-			b = { part = part, last = root.Position, rot = CFrame.identity }
-			balls[player] = b
-		end
-		local d = ballDiameter(data.snow)
-		if math.abs(b.part.Size.X - d) > 0.01 then
-			Models.ResizeSnowball(b.part, d)
-		end
-		local look = root.CFrame.LookVector * Vector3.new(1, 0, 1)
-		look = if look.Magnitude > 0 then look.Unit else Vector3.new(0, 0, -1)
-		local pos = Vector3.new(root.Position.X, d / 2, root.Position.Z) + look * (d / 2 + 2)
-		local moved = (pos - b.last) * Vector3.new(1, 0, 1)
-		if moved.Magnitude > 0.05 and moved.Magnitude < 20 then
-			local axis = Vector3.yAxis:Cross(moved.Unit)
-			b.rot = CFrame.fromAxisAngle(axis, moved.Magnitude / (d / 2)) * b.rot
-		end
-		b.last = pos
-		b.part.CFrame = CFrame.new(pos) * b.rot
-	end
-end
-
-local function bezier(p0: Vector3, p1: Vector3, p2: Vector3, t: number): Vector3
-	local u = 1 - t
-	return p0 * (u * u) + p1 * (2 * u * t) + p2 * (t * t)
+	player:SetAttribute("Snow", data.snow)
+	player:SetAttribute("BallSkin", if ctx.Monetization.OwnsBallSkin(player, data.equippedBall) then data.equippedBall else "snow")
 end
 
 function SnowService.RefreshSkin(player: Player)
-	removeBall(player)
+	SnowService.SyncAttributes(player)
 end
 
 function SnowService.IsNearRamp(player: Player): boolean
 	local character = player.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	return root ~= nil and (root.Position - Config.RampPosition).Magnitude <= 40
+	return root ~= nil and (root.Position - Config.PortalPosition).Magnitude <= 40
 end
 
+-- Reise in eine Dimension (über das Tor oder die Karte). Der Client spielt dazu den Riss-Übergang.
+function SnowService.Travel(player: Player, target: any, viaGate: boolean)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root or ctx.Flying[player] then
+		return
+	end
+	ctx.Flying[player] = true
+	ctx.Remotes.LaunchFX:FireClient(player, target.def.name, TRAVEL_SECONDS, target.index, viaGate)
+	ctx.Sound(player, "launch")
+	root.Anchored = true
+	task.wait(TRAVEL_SECONDS * 0.55)
+	if root.Parent then
+		root.CFrame = target.landing
+	end
+	task.wait(0.3)
+	if root.Parent then
+		root.Anchored = false
+		root.AssemblyLinearVelocity = Vector3.zero
+	end
+	ctx.Flying[player] = false
+	ctx.LastPlanet[player] = target
+	ctx.MarkDirty(player)
+end
+
+-- Das Tor: der Schneeball wird geopfert, seine Torkraft reißt die Dimension auf.
 function SnowService.Launch(player: Player)
 	local data = ctx.Data.Get(player)
 	local character = player.Character
@@ -166,16 +159,26 @@ function SnowService.Launch(player: Player)
 
 	local power = Config.LaunchPower(data.snow, data.upgrades.booster or 0)
 	local planets = ctx.World.planets
-	local first = planets[1].def.required
-	if power < first then
-		ctx.Notify(player, string.format("Zu wenig Startkraft! %s / %s – sammle Schneeflocken im Schneefeld ❄️", Util.Format(power), Util.Format(first)), Color3.fromRGB(255, 140, 140))
-		return
-	end
-	local target = planets[1]
+	-- Ziel: die nächste noch verschlossene Dimension, wenn die Kraft reicht – sonst die tiefste erreichbare
+	local target = nil
 	for _, planet in planets do
 		if power >= planet.def.required then
 			target = planet
 		end
+	end
+	if not target then
+		local nextReq = planets[math.min(data.maxPlanet + 1, #planets)].def.required
+		ctx.Notify(player, string.format("Das Tor bleibt stumm. Torkraft %s / %s – rolle Schneehaufen im Schneefeld auf.", Util.Format(power), Util.Format(nextReq)), Color3.fromRGB(220, 140, 140))
+		return
+	end
+	if target.index <= data.maxPlanet then
+		-- schon weiter gekommen: über die Karte reisen, Schnee behalten
+		local nextPlanet = planets[data.maxPlanet + 1]
+		if nextPlanet then
+			ctx.Notify(player, string.format("Für den nächsten Riss (%s) brauchst du %s Torkraft. Bekannte Dimensionen erreichst du über „Die Risse“.", nextPlanet.def.name, Util.Format(nextPlanet.def.required)), Color3.fromRGB(200, 180, 255))
+		end
+		SnowService.Travel(player, planets[data.maxPlanet], true)
+		return
 	end
 
 	local firstTime = target.index > data.maxPlanet
@@ -183,153 +186,57 @@ function SnowService.Launch(player: Player)
 		data.maxPlanet = target.index
 		ctx.UpdateLeaderstats(player)
 	end
-	local diameter = ballDiameter(data.snow)
 	data.snow = 0
+	player:SetAttribute("Snow", 0)
 	data.stats.launches = (data.stats.launches or 0) + 1
 	ctx.MarkDirty(player)
 	ctx.Progress.Track(player, "launch", tostring(target.index), 1)
 	ctx.Progress.AddXp(player, Config.Xp.launch)
-	ctx.FX(Config.RampPosition, { kind = "launch", at = ctx.World.rampTop }, nil, 600)
+	ctx.FX(Config.PortalPosition, { kind = "launch", at = ctx.World.rampTop }, nil, 300)
 
-	ctx.Flying[player] = true
-	removeBall(player)
-	local skin = if ctx.Monetization.OwnsBallSkin(player, data.equippedBall) then data.equippedBall else "snow"
-	local ball = Models.Snowball(math.min(diameter, 14), skin)
-	local fire = Instance.new("Fire")
-	fire.Size = 12
-	fire.Heat = 20
-	fire.Color = Color3.fromRGB(255, 140, 40)
-	fire.SecondaryColor = Color3.fromRGB(255, 230, 120)
-	fire.Parent = ball
-	-- Kometenschweif: cyanfarbener Lichtstreifen + Funken, damit der Start wie ein Ereignis wirkt
-	local a0 = Instance.new("Attachment")
-	a0.Position = Vector3.new(0, ball.Size.Y * 0.45, 0)
-	a0.Parent = ball
-	local a1 = Instance.new("Attachment")
-	a1.Position = Vector3.new(0, -ball.Size.Y * 0.45, 0)
-	a1.Parent = ball
-	local trail = Instance.new("Trail")
-	trail.Attachment0 = a0
-	trail.Attachment1 = a1
-	trail.Lifetime = 0.9
-	trail.LightEmission = 1
-	trail.FaceCamera = true
-	trail.Color = ColorSequence.new(Color3.fromRGB(236, 246, 255), Color3.fromRGB(96, 232, 255))
-	trail.Transparency = NumberSequence.new(0.1, 1)
-	trail.Parent = ball
-	local sparks = Instance.new("ParticleEmitter")
-	sparks.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	sparks.Color = ColorSequence.new(Color3.fromRGB(150, 240, 255), Color3.fromRGB(255, 222, 140))
-	sparks.LightEmission = 1
-	sparks.Size = NumberSequence.new(1.2, 0)
-	sparks.Rate = 60
-	sparks.Lifetime = NumberRange.new(0.5, 1)
-	sparks.Speed = NumberRange.new(2, 6)
-	sparks.SpreadAngle = Vector2.new(180, 180)
-	sparks.Parent = ball
-	ball.Parent = ballFolder
-
-	local duration = 4.5
-	ctx.Remotes.LaunchFX:FireClient(player, target.def.name, duration, target.index)
-	ctx.Sound(player, "launch")
-
-	root.Anchored = true
-	local p0 = ctx.World.rampTop + Vector3.new(0, ball.Size.Y / 2 + 3, 0)
-	local p2 = target.landing.Position + Vector3.new(0, 30, 0)
-	local p1 = (p0 + p2) / 2 + Vector3.new(0, 700, 0)
-	local start = os.clock()
-	while true do
-		local t = math.clamp((os.clock() - start) / duration, 0, 1)
-		local eased = 1 - (1 - t) ^ 2
-		local pos = bezier(p0, p1, p2, eased)
-		local ahead = bezier(p0, p1, p2, math.min(eased + 0.02, 1))
-		local dir = ahead - pos
-		local cf = if dir.Magnitude > 0.01 then CFrame.lookAt(pos, pos + dir) else CFrame.new(pos)
-		if not root.Parent then
-			break
-		end
-		root.CFrame = cf
-		ball.CFrame = cf * CFrame.new(0, -(ball.Size.Y / 2 + 3), 0) * CFrame.Angles(-t * 40, 0, 0)
-		if t >= 1 then
-			break
-		end
-		RunService.Heartbeat:Wait()
-	end
-
-	-- Landung: Schneeball zerplatzt
-	local burst = Instance.new("ParticleEmitter")
-	burst.Color = ColorSequence.new(Color3.new(1, 1, 1))
-	burst.Size = NumberSequence.new(1.5, 0)
-	burst.Speed = NumberRange.new(20, 40)
-	burst.SpreadAngle = Vector2.new(180, 180)
-	burst.Lifetime = NumberRange.new(0.8, 1.4)
-	burst.Rate = 0
-	burst.Parent = ball
-	ball.Transparency = 1
-	fire.Enabled = false
-	burst:Emit(80)
-	Debris:AddItem(ball, 2)
-
-	if root.Parent then
-		root.CFrame = target.landing
-		root.Anchored = false
-		root.AssemblyLinearVelocity = Vector3.zero
-	end
-	ctx.Flying[player] = false
-	ctx.LastPlanet[player] = target
+	SnowService.Travel(player, target, true)
 	if firstTime then
 		ctx.Remotes.Discover:FireClient(player, target.index)
-		ctx.Notify(player, "🔓 Neuer Planet! Über „Planeten“ kannst du jetzt jederzeit hierher reisen.", Color3.fromRGB(120, 255, 160))
+		ctx.Notify(player, "Ein neuer Riss. Ab jetzt kannst du über „Die Risse“ jederzeit hierher.", Color3.fromRGB(180, 160, 255))
 		ctx.Progress.CheckState(player)
-	else
-		ctx.Notify(player, "🌍 Gelandet auf " .. target.def.name .. "!", target.def.accentColor)
 	end
 end
 
-function SnowService.CleanupPlayer(player: Player)
-	removeBall(player)
-end
+function SnowService.CleanupPlayer(_player: Player) end
 
 function SnowService.Init(c: any)
 	ctx = c
-	flakeFolder = Instance.new("Folder")
-	flakeFolder.Name = "Flakes"
-	flakeFolder.Parent = ctx.World.map
-	ballFolder = Instance.new("Folder")
-	ballFolder.Name = "Snowballs"
-	ballFolder.Parent = workspace
-
-	for _ = 1, Config.MaxFlakes do
-		spawnFlake()
+	pileFolder = Instance.new("Folder")
+	pileFolder.Name = "SnowPiles"
+	pileFolder.Parent = ctx.World.map
+	for _ = 1, Config.MaxPiles do
+		spawnPile()
 	end
 
 	ctx.World.rampPrompt.Triggered:Connect(function(player)
 		SnowService.Launch(player)
 	end)
 
-	local acc = 0
-	RunService.Heartbeat:Connect(function(dt)
-		acc += dt
-		if acc >= 1 / 20 then
-			acc = 0
-			updateBalls()
-		end
-	end)
-
-	-- Auto Collect: Magnet zieht Flocken in der Nähe ein
+	-- Einsammeln: Abstand Spieler/Ball zu Haufen. Der Ball wird größer, also wächst auch die Reichweite.
 	task.spawn(function()
 		while true do
-			task.wait(0.25)
+			task.wait(0.15)
 			for _, player in Players:GetPlayers() do
+				local data = ctx.Data.Get(player)
+				local character = player.Character
+				local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+				if not data or not root or ctx.Flying[player] or not inSnowfield(root.Position, 10) then
+					continue
+				end
+				local reach = 4 + ballDiameter(data.snow) * 0.6
 				if ctx.Monetization.HasPass(player, "AutoCollect") then
-					local character = player.Character
-					local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-					if root and root.Position.Y < 100 then
-						for flake in flakes do
-							if (flake.Position - root.Position).Magnitude <= MAGNET_RANGE then
-								collectFlake(flake, player)
-							end
-						end
+					reach = math.max(reach, MAGNET_RANGE)
+				end
+				local flat = Vector3.new(root.Position.X, 0, root.Position.Z)
+				for pile in piles do
+					local pp = pile.Position
+					if (Vector3.new(pp.X, 0, pp.Z) - flat).Magnitude <= reach then
+						collectPile(pile, player)
 					end
 				end
 			end

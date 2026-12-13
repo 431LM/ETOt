@@ -22,7 +22,7 @@ local Debris = game:GetService("Debris")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Util = require(Shared:WaitForChild("Util"))
-local Weapons = require(Shared:WaitForChild("Weapons"))
+local Cameras = require(Shared:WaitForChild("Cameras"))
 local Shop = require(Shared:WaitForChild("Shop"))
 local Quests = require(Shared:WaitForChild("Quests"))
 local Theme = require(Shared:WaitForChild("Theme"))
@@ -30,6 +30,7 @@ local UIFolder = script.Parent:WaitForChild("UI")
 local Kit = require(UIFolder:WaitForChild("Kit"))
 local Effects = require(UIFolder:WaitForChild("Effects"))
 local Preview = require(UIFolder:WaitForChild("Preview"))
+local Models = require(Shared:WaitForChild("Models"))
 local RemotesFolder = ReplicatedStorage:WaitForChild("Remotes")
 
 local R: any = setmetatable({}, {
@@ -62,7 +63,6 @@ local SOUNDS = {
 	flake = { "rbxasset://sounds/electronicpingshort.wav", 1.25, 0.25 },
 	golden = { "rbxasset://sounds/electronicpingshort.wav", 1.9, 0.6 },
 	collect = { "rbxasset://sounds/electronicpingshort.wav", 0.8, 0.6 },
-	capture = { "rbxasset://sounds/victory.wav", 1, 0.55 },
 	chest = { "rbxasset://sounds/electronicpingshort.wav", 0.6, 0.6 },
 	upgrade = { "rbxasset://sounds/button.wav", 0.9, 0.6 },
 	launch = { "rbxasset://sounds/Rocket whoosh 01.wav", 0.8, 0.9 },
@@ -77,6 +77,13 @@ local SOUNDS = {
 	hatch = { "rbxasset://sounds/electronicpingshort.wav", 0.5, 0.8 },
 	tier = { "rbxasset://sounds/electronicpingshort.wav", 0.7, 0.7 },
 	reveal = { "rbxasset://sounds/victory.wav", 0.85, 0.7 },
+	focus = { "rbxasset://sounds/clickfast.wav", 0.6, 0.5 },
+	shutter = { "rbxasset://sounds/snap.wav", 0.9, 0.9 },
+	flash = { "rbxasset://sounds/electronicpingshort.wav", 2.2, 0.8 },
+	scream = { "rbxasset://sounds/HalloweenGhost.wav", 1.4, 1 },
+	growl = { "rbxasset://sounds/HalloweenGhost.wav", 0.55, 0.7 },
+	bank = { "rbxasset://sounds/victory.wav", 0.8, 0.6 },
+	page = { "rbxasset://sounds/swoosh.wav", 0.6, 0.6 },
 }
 local soundCache: { [string]: Sound } = {}
 local function playSound(name: string)
@@ -249,7 +256,8 @@ local function nextPlanetInfo(): (number?, number?)
 	for i, def in Config.Planets do
 		if state.power >= def.required then
 			reach = i
-		elseif not nextIndex then
+		end
+		if not nextIndex and i > state.maxPlanet then
 			nextIndex = i
 		end
 	end
@@ -456,9 +464,9 @@ local function revealCreature(monsterId: string, headline: string, isNew: boolea
 	Kit.label({ Text = def.rarity .. (if def.boss then " · Wächter" else ""), Size = UDim2.fromScale(1, 1), TextColor3 = color, MaxText = 14, ZIndex = 72, Parent = tagRow })
 	Kit.diamond(tagRow, 6, color, { Position = UDim2.new(0.5, -px(90), 0.5, 0), ZIndex = 72 })
 	Kit.diamond(tagRow, 6, color, { Position = UDim2.new(0.5, px(90), 0.5, 0), ZIndex = 72 })
-	Kit.text({ Text = "+" .. fmt(def.income) .. " Münzen pro Sekunde in deiner Galerie", Position = UDim2.fromOffset(0, px(356)), Size = UDim2.new(1, 0, 0, px(20)), TextColor3 = PAL.Gold, MaxText = 15, ZIndex = 72, Parent = card })
+	Kit.text({ Text = "+" .. fmt(def.income) .. " Münzen pro Sekunde in deiner Scheune", Position = UDim2.fromOffset(0, px(356)), Size = UDim2.new(1, 0, 0, px(20)), TextColor3 = PAL.Gold, MaxText = 15, ZIndex = 72, Parent = card })
 	if isNew then
-		Kit.label({ Text = "Neu im Bestiarium", Position = UDim2.fromOffset(0, px(384)), Size = UDim2.new(1, 0, 0, px(16)), TextColor3 = PAL.Aurora, MaxText = 12, ZIndex = 72, Parent = card })
+		Kit.label({ Text = "Neu im Fotoalbum", Position = UDim2.fromOffset(0, px(384)), Size = UDim2.new(1, 0, 0, px(16)), TextColor3 = PAL.Aurora, MaxText = 12, ZIndex = 72, Parent = card })
 	end
 	local scale = new("UIScale", { Scale = 0.86, Parent = card })
 	TweenService:Create(scale, M.Slow, { Scale = 1 }):Play()
@@ -576,58 +584,100 @@ local function shake(seconds: number, strength: number)
 end
 
 ----------------------------------------------------------------------
--- Kampf: Ausweichen & Rückstoß (der Client besitzt die Physik seines Charakters)
+-- Kamera: scharfstellen und blitzen (der Server prüft alles noch einmal)
 ----------------------------------------------------------------------
-local function push(velocity: Vector3, duration: number)
-	local root = getRoot()
-	if not root then
-		return
-	end
-	local att = new("Attachment", { Name = "PushAttachment", Parent = root })
-	local lv = new("LinearVelocity", { Attachment0 = att, MaxForce = 1e6, VectorVelocity = velocity, RelativeTo = Enum.ActuatorRelativeTo.World, Parent = root })
-	Debris:AddItem(lv, duration)
-	Debris:AddItem(att, duration)
-end
-
-local DODGE_COOLDOWN = 1.2
-local dodgeReady = 0
-local function dodge()
-	local now = os.clock()
-	local root = getRoot()
-	local character = player.Character
-	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-	if now < dodgeReady or not root or not humanoid or humanoid.Health <= 0 then
-		return
-	end
-	dodgeReady = now + DODGE_COOLDOWN
-	local dir = humanoid.MoveDirection * Vector3.new(1, 0, 1)
-	if dir.Magnitude < 0.1 then
-		dir = -(root.CFrame.LookVector * Vector3.new(1, 0, 1))
-	end
-	push(dir.Unit * 75 + Vector3.new(0, 8, 0), 0.18)
-	R.Dodge:FireServer()
-	playSound("dodge")
-	Effects.Burst("snow", root.Position, 14)
-end
-
-local attackThrottle = 0
-local function attack()
-	local now = os.clock()
-	if now < attackThrottle then
-		return
-	end
-	attackThrottle = now + 0.12
-	R.Attack:FireServer()
-end
-
 local abilityReadyAt = 0
-local abilityCooldown = 1
-local function useAbility()
-	if os.clock() < abilityReadyAt then
+local abilityCooldown = Config.Photo.emergencyCooldown
+local focusing = false
+local focusTarget: Model? = nil
+local focusProgress = 0
+local monstersFolder: Instance? = nil
+
+local function myCamera(): any
+	return Cameras.ById[if state then state.equippedCamera else Cameras.Default] or Cameras.ById[Cameras.Default]
+end
+
+local function photoRange(): number
+	return Config.PhotoRange(if state then state.upgrades.flash or 0 else 0, myCamera().range)
+end
+
+local function inDimension(): boolean
+	return state ~= nil and state.planet > 0
+end
+
+local function blackHoleActive(): boolean
+	return workspace:GetAttribute("BlackHoleActive") == true
+end
+
+-- gleiche Regel wie auf dem Server: im Blickkegel, in Reichweite, freie Sicht, noch nicht fotografiert
+local function findPhotoTarget(): Model?
+	local root = getRoot()
+	monstersFolder = monstersFolder or workspace:FindFirstChild("Monsters")
+	if not root or not monstersFolder then
+		return nil
+	end
+	local head = root.Position + Vector3.new(0, 1.5, 0)
+	local dir = camera.CFrame.LookVector
+	local range = photoRange()
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = { monstersFolder :: Instance }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(exclude, p.Character)
+		end
+	end
+	params.FilterDescendantsInstances = exclude
+	local best, bestScore = nil, -1
+	for _, model in (monstersFolder :: Instance):GetChildren() do
+		if not model:IsA("Model") or model:GetAttribute("State") ~= "idle" or not model.PrimaryPart then
+			continue
+		end
+		local height = model:GetAttribute("Height") or 6
+		local center = model:GetPivot().Position + Vector3.new(0, height * 0.55, 0)
+		local to = center - head
+		local dist = to.Magnitude
+		if dist > range + height * 0.3 then
+			continue
+		end
+		local dot = dir:Dot(to.Unit)
+		if dot < Config.Photo.coneDot then
+			continue
+		end
+		local hit = workspace:Raycast(head, to, params)
+		if hit and (hit.Position - head).Magnitude < dist - height * 0.4 - 1 then
+			continue
+		end
+		local score = dot - dist / (range * 4)
+		if score > bestScore then
+			best, bestScore = model, score
+		end
+	end
+	return best
+end
+
+local function startFocus()
+	if focusing then
 		return
 	end
-	R.Ability:FireServer()
-	playSound("ability")
+	if not (inDimension() or blackHoleActive()) then
+		return
+	end
+	focusing = true
+	focusTarget = nil
+	focusProgress = 0
+	R.Focus:FireServer(true)
+	playSound("focus")
+end
+
+local function stopFocus()
+	if not focusing then
+		return
+	end
+	focusing = false
+	focusTarget = nil
+	focusProgress = 0
+	R.Focus:FireServer(false)
 end
 
 ----------------------------------------------------------------------
@@ -868,20 +918,20 @@ local function renderShop(w: Window)
 		local starter = Shop.ProductByKey.StarterPack
 		local bought = state and state.purchases and state.purchases.StarterPack
 		if not bought then
-			-- Das Pionier-Paket hat eine eigene Bühne: Waffe und Skin in 3D, Inhalt klar benannt
+			-- Das Pionier-Paket hat eine eigene Bühne: Kamera und Skin in 3D, Inhalt klar benannt
 			local hero = card(w.content, { Size = UDim2.new(1, 0, 0, px(250)), LayoutOrder = 1, BackgroundColor3 = Color3.fromRGB(30, 18, 26) }, PAL.Gold)
 			Kit.cornerMarks(hero, PAL.Gold, 16)
 			new("Frame", { Size = UDim2.new(0.42, 0, 1, 0), BackgroundColor3 = PAL.Gold, BackgroundTransparency = 0.9, BorderSizePixel = 0, ZIndex = 31, Parent = hero }, { new("UIGradient", { Transparency = NumberSequence.new(0.3, 1) }) })
 			local g = starter.grant
 			local weaponVp = Kit.viewport({ Size = UDim2.new(0.42, 0, 0.86, 0), Position = UDim2.fromScale(0, 0.02), ZIndex = 32, Parent = hero })
-			Preview.weapon(weaponVp, g.weapon, nil)
+			Preview.camera(weaponVp, g.camera)
 			local ballVp = Kit.viewport({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, px(10), 1, -px(10)), Size = Kit.size(90, 90), ZIndex = 33, Parent = hero })
 			Preview.snowball(ballVp, g.ballSkin)
 			local right = new("Frame", { Position = UDim2.fromScale(0.44, 0), Size = UDim2.new(0.56, -px(16), 1, 0), BackgroundTransparency = 1, ZIndex = 32, Parent = hero })
 			Kit.label({ Text = "Einmalig · nur einmal pro Spieler", Position = UDim2.fromOffset(0, px(16)), Size = UDim2.new(1, 0, 0, px(13)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAL.Gold, ZIndex = 33, Parent = right })
 			Kit.display({ Text = "Pionier-Paket", Position = UDim2.fromOffset(0, px(30)), Size = UDim2.new(1, 0, 0, px(38)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 34, ZIndex = 33, Parent = right })
 			local items = {
-				{ Weapons.ById[g.weapon].name, "exklusive Waffe, stärker als die Startwaffe" },
+				{ Cameras.ById[g.camera].name, "schneller scharf, längerer Blitz" },
 				{ "Schneeball „" .. Shop.BallSkinById[g.ballSkin].name .. "“", "leuchtender Skin" },
 				{ "Premium-Ei", "Chance auf Legendary, Mythic, Secret" },
 				{ fmt(g.coins) .. " Münzen", "für deine ersten Upgrades" },
@@ -1008,47 +1058,6 @@ local function renderShop(w: Window)
 				end
 			end)
 		end
-		heading(w, "Waffen-Skins", 3, "Gilt für alle Waffen. Vorschau mit deiner aktuellen Waffe.")
-		local gridFrame2 = grid(w, 170, 200, 4)
-		for i, skin in Weapons.Skins do
-			local c = card(gridFrame2, { LayoutOrder = i }, skin.color)
-			local vp = Kit.viewport({ Position = UDim2.fromOffset(0, px(4)), Size = UDim2.new(1, 0, 0, px(104)), ZIndex = 32, Parent = c })
-			Preview.weapon(vp, if state then state.equippedWeapon else Weapons.Default, skin.id)
-			Kit.display({ Text = skin.name, Position = UDim2.fromOffset(px(8), px(110)), Size = UDim2.new(1, -px(16), 0, px(26)), MaxText = 20, ZIndex = 32, Parent = c })
-			local product: any = nil
-			for _, p in Shop.Products do
-				if p.grant.weaponSkin == skin.id then
-					product = p
-				end
-			end
-			local b = Kit.button({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -px(10)), Size = UDim2.new(1, -px(20), 0, px(32)), ZIndex = 33, Parent = c }, PAL.Cyan, function()
-				if not state then
-					return
-				end
-				if skin.id == "none" or state.weaponSkins[skin.id] then
-					local ok, msg = R.EquipSkin:InvokeServer("weapon", skin.id)
-					toast(msg, if ok then PAL.Aurora else PAL.Red)
-				elseif product then
-					buyProduct(product)
-				end
-			end)
-			onUpdate(w, function()
-				if not state then
-					return
-				end
-				if state.equippedWeaponSkin == skin.id then
-					b.Text = "AUSGERÜSTET"
-					Kit.tone(b, PAL.Aurora, "muted")
-				elseif skin.id == "none" or state.weaponSkins[skin.id] then
-					b.Text = "AUSRÜSTEN"
-					Kit.tone(b, PAL.Cyan, "outline")
-				elseif product then
-					price(b, "product", product.id, function()
-						return state.weaponSkins[skin.id] == true
-					end)
-				end
-			end)
-		end
 	end
 end
 
@@ -1056,7 +1065,7 @@ end
 -- Bestiarium (Sammlung) und Eier
 ----------------------------------------------------------------------
 local function renderCollection(w: Window)
-	if w.tab == "Kreaturen" then
+	if w.tab == "Monster" then
 		local summary = Kit.label({ Size = UDim2.new(1, 0, 0, px(16)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAL.Frost, LayoutOrder = 0, ZIndex = 31, Parent = w.content })
 		local gridFrame = grid(w, 168, 236, 1)
 		for i, id in monsterOrder do
@@ -1080,8 +1089,8 @@ local function renderCollection(w: Window)
 			Kit.label({ Text = def.rarity .. (if def.boss then " · Wächter" elseif def.eventOnly then " · Event" else ""), Position = UDim2.fromOffset(px(12), 0), Size = UDim2.new(1, -px(12), 1, 0), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = color, MaxText = 10, ZIndex = 32, Parent = tag })
 			Kit.display({ Text = if seen then def.name else "Unbekannt", Position = UDim2.fromOffset(px(10), px(152)), Size = UDim2.new(1, -px(20), 0, px(24)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = if seen then PAL.Ice else PAL.Frost, MaxText = 18, ZIndex = 32, Parent = c })
 			local info = if seen
-				then string.format("%s / s · Fang %d %%\n%s%s", fmt(def.income), math.floor(def.captureChance * 100 + 0.5), def.location, if count > 0 then "  ·  ×" .. count else "")
-				else "Fundort: " .. def.location
+				then string.format("%s / s%s\n%s", fmt(def.income), if count > 0 then "  ·  ×" .. count else "", def.lore)
+				else "Gesichtet: " .. def.location
 			Kit.text({ Text = info, Position = UDim2.fromOffset(px(10), px(180)), Size = UDim2.new(1, -px(20), 0, px(44)), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = PAL.Frost, MaxText = 12, ZIndex = 32, Parent = c })
 		end
 		onUpdate(w, function()
@@ -1099,7 +1108,7 @@ local function renderCollection(w: Window)
 				end
 				used += n
 			end
-			summary.Text = string.upper(string.format("Entdeckt %d / %d   ·   Arten gefangen %d   ·   Sockel %d / %d", discovered, #monsterOrder, owned, math.min(used, state.slots), state.slots))
+			summary.Text = string.upper(string.format("Im Album %d / %d   ·   Arten %d   ·   Podeste %d / %d", discovered, #monsterOrder, owned, math.min(used, state.slots), state.slots))
 		end)
 	else
 		heading(w, "Eier", 0, "Aus Truhen, Quests und der Login-Serie. Die Chancen sind exakt die des Servers.")
@@ -1153,11 +1162,11 @@ local function renderCollection(w: Window)
 end
 
 ----------------------------------------------------------------------
--- Sternenkarte (Planeten)
+-- Die Risse (Dimensionen)
 ----------------------------------------------------------------------
 local selectedPlanet = 1
 local function renderPlanets(w: Window)
-	-- Route: Erde → vier Planeten, als Sternbild
+	-- Route: Frosthain → vier Dimensionen, als Kette von Rissen
 	local map = new("Frame", { Size = UDim2.new(1, 0, 0, px(150)), BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = 31, Parent = w.content })
 	local nodes = { { x = 0.07, y = 0.62 } }
 	for i = 1, #Config.Planets do
@@ -1184,7 +1193,7 @@ local function renderPlanets(w: Window)
 		local vp = Kit.viewport({ Position = UDim2.fromOffset(px(4), px(4)), Size = UDim2.new(0.36, 0, 1, -px(8)), ZIndex = 32, Parent = detail })
 		Preview.planet(vp, index)
 		local right = new("Frame", { Position = UDim2.fromScale(0.38, 0), Size = UDim2.new(0.62, -px(16), 1, 0), BackgroundTransparency = 1, ZIndex = 32, Parent = detail })
-		Kit.label({ Text = "Planet " .. ROMAN[index], Position = UDim2.fromOffset(0, px(16)), Size = UDim2.new(1, 0, 0, px(13)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = def.accentColor, ZIndex = 33, Parent = right })
+		Kit.label({ Text = "Riss " .. ROMAN[index], Position = UDim2.fromOffset(0, px(16)), Size = UDim2.new(1, 0, 0, px(13)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = def.accentColor, ZIndex = 33, Parent = right })
 		Kit.display({ Text = def.name, Position = UDim2.fromOffset(0, px(30)), Size = UDim2.new(1, 0, 0, px(36)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 32, ZIndex = 33, Parent = right })
 		Kit.text({ Text = def.epithet, Font = Kit.FontDisplay, Position = UDim2.fromOffset(0, px(66)), Size = UDim2.new(1, 0, 0, px(20)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAL.Frost, MaxText = 16, ZIndex = 33, Parent = right })
 		local names = {}
@@ -1192,10 +1201,10 @@ local function renderPlanets(w: Window)
 			table.insert(names, Config.Enemies[id].name)
 		end
 		local facts = {
-			{ "Startkraft", fmt(def.required) },
-			{ "Kreaturen", table.concat(names, ", ") },
+			{ "Torkraft", fmt(def.required) },
+			{ "Monster", table.concat(names, ", ") },
 			{ "Wächter", if def.boss then Config.Enemies[def.boss].name else "–" },
-			{ "Fundstücke", def.chestName .. " · ein versteckter Tagesschatz" },
+			{ "Fundstücke", def.chestName .. " · Tagesschatz · eine Tagebuchseite" },
 		}
 		for i, f in facts do
 			local y = px(96 + (i - 1) * 22)
@@ -1209,22 +1218,22 @@ local function renderPlanets(w: Window)
 			end
 		end)
 		if unlocked then
-			go.Text = if state.planet == index then "DU BIST HIER" else "REISEN"
+			go.Text = if state.planet == index then "DU BIST HIER" else "DURCH DEN RISS"
 			Kit.tone(go, def.accentColor, if state.planet == index then "muted" else "filled")
 		else
 			local need = math.max(0, def.required - (if state then state.power else 0))
-			go.Text = "NOCH " .. fmt(need) .. " KRAFT"
+			go.Text = "NOCH " .. fmt(need) .. " TORKRAFT"
 			Kit.tone(go, PAL.Frost, "muted")
 		end
 	end
 	-- Knoten
-	local earthNode = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(nodes[1].x, nodes[1].y), Size = Kit.size(30, 30), BackgroundColor3 = Color3.fromRGB(40, 70, 120), ZIndex = 32, Parent = map }, { Kit.round(), Kit.stroke(PAL.Ice, 1, 0.3) })
-	Kit.label({ Text = "Erde", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, px(4)), Size = Kit.size(80, 12), TextColor3 = PAL.Frost, ZIndex = 32, Parent = earthNode })
+	local earthNode = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(nodes[1].x, nodes[1].y), Size = Kit.size(30, 30), BackgroundColor3 = Color3.fromRGB(60, 40, 26), ZIndex = 32, Parent = map }, { Kit.round(), Kit.stroke(PAL.Ice, 1, 0.3) })
+	Kit.label({ Text = "Frosthain", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, px(4)), Size = Kit.size(80, 12), TextColor3 = PAL.Frost, ZIndex = 32, Parent = earthNode })
 	for i, def in Config.Planets do
 		local n = nodes[i + 1]
 		local unlocked = state and state.maxPlanet >= i
 		local sizeN = 34 + i * 4
-		local node = new("TextButton", { Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(n.x, n.y), Size = Kit.size(sizeN, sizeN), BackgroundColor3 = if unlocked then def.planetColor else Color3.fromRGB(20, 24, 40), ZIndex = 32, Parent = map }, { Kit.round() })
+		local node = new("TextButton", { Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(n.x, n.y), Size = Kit.size(sizeN, sizeN), BackgroundColor3 = if unlocked then def.planetColor:Lerp(Color3.new(0, 0, 0), 0.4) else Color3.fromRGB(12, 12, 16), ZIndex = 32, Parent = map }, { Kit.round() })
 		local ringStroke = Kit.stroke(if unlocked then def.accentColor else PAL.Frost, if i == selectedPlanet then 2 else 1, if unlocked then 0.1 else 0.6)
 		ringStroke.Parent = node
 		if not unlocked then
@@ -1249,7 +1258,7 @@ local function renderPlanets(w: Window)
 end
 
 ----------------------------------------------------------------------
--- Expeditionsbuch (Quests)
+-- Opas Tagebuch (Story & Aufträge)
 ----------------------------------------------------------------------
 local function questLine(w: Window, order: number, getQuest: () -> any?)
 	local r = new("Frame", { Size = UDim2.new(1, 0, 0, px(54)), BackgroundTransparency = 1, LayoutOrder = order, ZIndex = 31, Parent = w.content })
@@ -1279,6 +1288,25 @@ local function questLine(w: Window, order: number, getQuest: () -> any?)
 end
 
 local function renderQuests(w: Window)
+	if w.tab == "Geschichte" then
+		heading(w, "Die Nacht der Risse", 1, "Jedes Kapitel öffnet sich mit einem neuen Riss.")
+		for i = 0, 5 do
+			local story = Quests.Story[i]
+			local unlocked = state ~= nil and (state.chapter or -1) >= i
+			local c = card(w.content, { Size = UDim2.new(1, 0, 0, px(86)), LayoutOrder = 2 + i }, if unlocked then w.accent else nil)
+			Kit.label({ Text = if i == 0 then "PROLOG" elseif i == 5 then "EPILOG" else "KAPITEL " .. ROMAN[i], Position = UDim2.fromOffset(px(16), px(10)), Size = UDim2.new(1, -px(32), 0, px(12)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = if unlocked then w.accent else PAL.Frost, ZIndex = 32, Parent = c })
+			Kit.display({ Text = if unlocked then story.title else "???", Position = UDim2.fromOffset(px(16), px(24)), Size = UDim2.new(1, -px(32), 0, px(24)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 20, ZIndex = 32, Parent = c })
+			Kit.text({ Text = if unlocked then story.text else "Noch nicht erlebt.", Position = UDim2.fromOffset(px(16), px(50)), Size = UDim2.new(1, -px(32), 0, px(32)), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = PAL.Frost, MaxText = 12, ZIndex = 32, Parent = c })
+		end
+		heading(w, "Tagebuchseiten", 10, "Opa hat sie in Frosthain und in jedem Riss versteckt. Sie leuchten schwach.")
+		for i, page in Quests.Pages do
+			local found = state ~= nil and state.pages ~= nil and state.pages[page.id] == true
+			local c = card(w.content, { Size = UDim2.new(1, 0, 0, px(76)), LayoutOrder = 10 + i }, if found then PAL.Gold else nil)
+			Kit.display({ Text = if found then page.title else "Seite " .. i .. " · verschollen", Position = UDim2.fromOffset(px(16), px(10)), Size = UDim2.new(1, -px(32), 0, px(22)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 18, ZIndex = 32, TextColor3 = if found then PAL.Ice else PAL.Frost, Parent = c })
+			Kit.text({ Text = if found then page.text else (if page.where == 0 then "Irgendwo in Frosthain." else "Irgendwo in: " .. Config.Planets[page.where].name), Position = UDim2.fromOffset(px(16), px(34)), Size = UDim2.new(1, -px(32), 0, px(38)), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = PAL.Frost, MaxText = 12, ZIndex = 32, Parent = c })
+		end
+		return
+	end
 	heading(w, "Auftrag", 1)
 	questLine(w, 2, function()
 		if not state or not state.mission then
@@ -1312,12 +1340,12 @@ local function renderQuests(w: Window)
 			return state and state.weekly[i]
 		end)
 	end
-	heading(w, "Kopfgeld", 20, "Endlos wiederholbar")
+	heading(w, "Fotojagd", 20, "Endlos wiederholbar")
 	questLine(w, 21, function()
 		if not state then
 			return nil
 		end
-		return { text = "Besiege " .. state.bounty.amount .. " Kreaturen (" .. state.bounty.completed .. "× erfüllt)", reward = Quests.BountyReward(state.maxPlanet), progress = state.bounty.progress, amount = state.bounty.amount, done = false }
+		return { text = "Rette " .. state.bounty.amount .. " Fotos (" .. state.bounty.completed .. "× erfüllt)", reward = Quests.BountyReward(state.maxPlanet), progress = state.bounty.progress, amount = state.bounty.amount, done = false }
 	end)
 	heading(w, "Winternächte", 30, "Komm jeden Tag zurück. Die Serie beginnt nach 7 Tagen von vorn.")
 	local strip = new("Frame", { Size = UDim2.new(1, 0, 0, px(78)), BackgroundTransparency = 1, LayoutOrder = 31, ZIndex = 31, Parent = w.content })
@@ -1342,21 +1370,18 @@ local function renderQuests(w: Window)
 end
 
 ----------------------------------------------------------------------
--- Arsenal (Waffen)
+-- Kameras (Ausrüstung)
 ----------------------------------------------------------------------
-local selectedWeapon: string? = nil
+local selectedCamera: string? = nil
 local function renderWeapons(w: Window)
-	local base = Config.SwordDamage(if state then state.upgrades.sword or 0 else 0)
-	local maxDps, minCd, maxRange = 0, math.huge, 0
-	for _, def in Weapons.List do
-		maxDps = math.max(maxDps, Weapons.Dps(def, base))
-		minCd = math.min(minCd, def.cooldown)
-		maxRange = math.max(maxRange, def.range)
-	end
 	local holder = new("Frame", { Size = UDim2.new(1, 0, 0, px(380)), BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = 31, Parent = w.content })
 	local list = new("ScrollingFrame", { Size = UDim2.new(0.36, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = px(3), ScrollBarImageColor3 = w.accent, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ZIndex = 31, Parent = holder }, { Kit.list(Enum.FillDirection.Vertical, 4), new("UIPadding", { PaddingRight = UDim.new(0, px(8)) }) })
 	local detail = card(holder, { Position = UDim2.fromScale(0.38, 0), Size = UDim2.fromScale(0.62, 1) }, w.accent)
 	local rows = {}
+	local maxFocus, maxRange, maxFlash = 0, 0, 0
+	for _, def in Cameras.List do
+		maxFocus, maxRange, maxFlash = math.max(maxFocus, def.focus), math.max(maxRange, def.range), math.max(maxFlash, def.flash)
+	end
 
 	local function statBar(parent: Instance, y: number, labelText: string, ratio: number, valueText: string)
 		Kit.label({ Text = labelText, Position = UDim2.fromOffset(px(16), y), Size = Kit.size(90, 12), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 33, MaxText = 10, Parent = parent })
@@ -1366,46 +1391,44 @@ local function renderWeapons(w: Window)
 	end
 
 	local function show(id: string)
-		selectedWeapon = id
-		local def = Weapons.ById[id]
+		selectedCamera = id
+		local def = Cameras.ById[id]
 		detail:ClearAllChildren()
 		Kit.corner(3).Parent = detail
-		Kit.stroke(def.color, 1, 0.35).Parent = detail
+		Kit.stroke(def.trim, 1, 0.35).Parent = detail
 		for rid, row in rows do
 			row.mark.Visible = rid == id
 		end
 		local vp = Kit.viewport({ Position = UDim2.fromOffset(0, px(4)), Size = UDim2.new(1, 0, 0, px(140)), ZIndex = 32, Parent = detail })
-		Preview.weapon(vp, id, if state then state.equippedWeaponSkin else nil)
+		Preview.camera(vp, id)
 		Kit.display({ Text = def.name, Position = UDim2.fromOffset(px(16), px(146)), Size = UDim2.new(1, -px(32), 0, px(30)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 26, ZIndex = 33, Parent = detail })
 		Kit.text({ Text = def.desc, Position = UDim2.fromOffset(px(16), px(176)), Size = UDim2.new(1, -px(32), 0, px(18)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAL.Frost, MaxText = 13, ZIndex = 33, Parent = detail })
-		local dps = Weapons.Dps(def, base)
-		statBar(detail, px(204), "Schaden / s", dps / maxDps, fmt(dps))
-		statBar(detail, px(224), "Tempo", minCd / def.cooldown, string.format("%.2f s", def.cooldown))
-		statBar(detail, px(244), "Reichweite", def.range / maxRange, string.format("%d", def.range))
-		Kit.label({ Text = "Spezial · " .. def.special.name, Position = UDim2.fromOffset(px(16), px(268)), Size = UDim2.new(1, -px(32), 0, px(13)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = def.color, ZIndex = 33, Parent = detail })
-		Kit.text({ Text = def.special.desc .. " · " .. def.strength, Position = UDim2.fromOffset(px(16), px(284)), Size = UDim2.new(1, -px(32), 0, px(32)), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = PAL.Frost, MaxText = 13, ZIndex = 33, Parent = detail })
-		local action = Kit.button({ AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -px(16), 1, -px(12)), Size = Kit.size(200, 38), ZIndex = 34, Parent = detail }, def.color, function()
+		statBar(detail, px(204), "Fokus", def.focus / maxFocus, string.format("×%.2f", def.focus))
+		statBar(detail, px(224), "Reichweite", def.range / maxRange, string.format("×%.2f", def.range))
+		statBar(detail, px(244), "Blendzeit", def.flash / maxFlash, string.format("×%.2f", def.flash))
+		Kit.text({ Text = def.strength, Position = UDim2.fromOffset(px(16), px(272)), Size = UDim2.new(1, -px(32), 0, px(32)), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = def.color, MaxText = 13, ZIndex = 33, Parent = detail })
+		local action = Kit.button({ AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -px(16), 1, -px(12)), Size = Kit.size(200, 38), ZIndex = 34, Parent = detail }, def.trim, function()
 			if not state then
 				return
 			end
-			local fn = if state.weapons[id] then R.EquipWeapon else R.BuyWeapon
+			local fn = if state.cameras[id] then R.EquipCamera else R.BuyCamera
 			local ok, msg = fn:InvokeServer(id)
 			if msg then
 				toast(msg, if ok then PAL.Aurora else PAL.Red)
 			end
 		end)
 		onUpdate(w, function()
-			if not state or selectedWeapon ~= id or not action.Parent then
+			if not state or selectedCamera ~= id or not action.Parent then
 				return
 			end
-			if state.equippedWeapon == id then
-				action.Text = "AUSGERÜSTET"
+			if state.equippedCamera == id then
+				action.Text = "IN DER HAND"
 				Kit.tone(action, PAL.Aurora, "muted")
-			elseif state.weapons[id] then
-				action.Text = "AUSRÜSTEN"
-				Kit.tone(action, def.color, "filled")
+			elseif state.cameras[id] then
+				action.Text = "NEHMEN"
+				Kit.tone(action, def.trim, "filled")
 			elseif def.source == "drop" then
-				action.Text = "BEUTE DES ENDBOSSES"
+				action.Text = "BEUTE DES LETZTEN WÄCHTERS"
 				Kit.tone(action, PAL.Frost, "muted")
 			elseif def.source == "starter" then
 				action.Text = "PIONIER-PAKET"
@@ -1420,7 +1443,7 @@ local function renderWeapons(w: Window)
 		end)
 	end
 
-	for i, def in Weapons.List do
+	for i, def in Cameras.List do
 		local row = new("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.new(1, 0, 0, px(42)), BackgroundColor3 = PAL.Night, BackgroundTransparency = 0.3, LayoutOrder = i, ZIndex = 32, Parent = list }, { Kit.corner(3) })
 		local mark = new("Frame", { Size = UDim2.new(0, px(3), 1, 0), BackgroundColor3 = def.color, BorderSizePixel = 0, Visible = false, ZIndex = 33, Parent = row })
 		Kit.display({ Text = def.name, Position = UDim2.fromOffset(px(12), px(3)), Size = UDim2.new(1, -px(16), 0, px(22)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 17, ZIndex = 33, Parent = row })
@@ -1434,12 +1457,12 @@ local function renderWeapons(w: Window)
 			if not state then
 				return
 			end
-			if state.equippedWeapon == def.id then
-				status.Text, status.TextColor3 = "AUSGERÜSTET", PAL.Aurora
-			elseif state.weapons[def.id] then
+			if state.equippedCamera == def.id then
+				status.Text, status.TextColor3 = "IN DER HAND", PAL.Aurora
+			elseif state.cameras[def.id] then
 				status.Text, status.TextColor3 = "IM BESITZ", PAL.Ice
 			elseif def.source == "drop" then
-				status.Text, status.TextColor3 = "LEGENDÄRE BEUTE", def.color
+				status.Text, status.TextColor3 = "BEUTE", def.color
 			elseif state.maxPlanet < def.requiresPlanet then
 				status.Text, status.TextColor3 = "GESPERRT", PAL.Frost
 			elseif def.source == "starter" then
@@ -1449,28 +1472,28 @@ local function renderWeapons(w: Window)
 			end
 		end)
 	end
-	show(selectedWeapon or (if state then state.equippedWeapon else Weapons.Default))
+	show(selectedCamera or (if state then state.equippedCamera else Cameras.Default))
 end
 
 ----------------------------------------------------------------------
--- Galerie (Basis): Einnahmen, Tresor und Ausbau
+-- Spukscheune (Basis): Einnahmen, Kasse und Ausbau
 ----------------------------------------------------------------------
-local UPGRADE_GLYPH = { growth = "snow", booster = "power", sword = "weapons", health = "star", speed = "dash", base = "base" }
+local UPGRADE_GLYPH = { growth = "snow", booster = "power", lens = "star", flash = "bolt", speed = "dash", film = "quests", base = "base" }
 local function renderBase(w: Window)
 	local stats = card(w.content, { Size = UDim2.new(1, 0, 0, px(84)), LayoutOrder = 1 }, w.accent)
 	local cells = {}
-	for i, name in { "Einnahmen", "Sockel", "Tresor" } do
+	for i, name in { "Einnahmen", "Podeste", "Kasse" } do
 		local x = (i - 1) / 3
 		Kit.label({ Text = name, Position = UDim2.new(x, px(16), 0, px(14)), Size = UDim2.new(1 / 3, -px(20), 0, px(12)), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 32, Parent = stats })
 		cells[i] = Kit.value({ Position = UDim2.new(x, px(16), 0, px(32)), Size = UDim2.new(1 / 3, -px(20), 0, px(26)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 22, ZIndex = 32, Parent = stats })
 	end
-	local go = Kit.button({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = Kit.size(180, 34), LayoutOrder = 2, ZIndex = 33, Text = "ZUR GALERIE" }, w.accent, function()
+	local go = Kit.button({ AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = Kit.size(180, 34), LayoutOrder = 2, ZIndex = 33, Text = "ZUR SCHEUNE" }, w.accent, function()
 		R.Teleport:FireServer("base")
 		closeWindows()
 	end)
 	local goRow = new("Frame", { Size = UDim2.new(1, 0, 0, px(34)), BackgroundTransparency = 1, LayoutOrder = 2, ZIndex = 31, Parent = w.content })
 	go.Parent = goRow
-	Kit.text({ Text = "Ausgestellt werden automatisch deine wertvollsten Kreaturen.", Size = UDim2.new(1, -px(200), 1, 0), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAL.Frost, MaxText = 13, ZIndex = 32, Parent = goRow })
+	Kit.text({ Text = "Die wertvollsten Monster stehen in der Scheune, die übrigen im Vorgarten.", Size = UDim2.new(1, -px(200), 1, 0), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAL.Frost, MaxText = 13, ZIndex = 32, Parent = goRow })
 	onUpdate(w, function()
 		if not state then
 			return
@@ -1527,11 +1550,11 @@ end
 ----------------------------------------------------------------------
 local NAV = {
 	{ key = "Shop", glyph = "shop", caption = "Shop" },
-	{ key = "Collection", glyph = "collection", caption = "Sammlung" },
-	{ key = "Planets", glyph = "planets", caption = "Planeten" },
-	{ key = "Quests", glyph = "quests", caption = "Quests" },
-	{ key = "Weapons", glyph = "weapons", caption = "Waffen" },
-	{ key = "Base", glyph = "base", caption = "Basis" },
+	{ key = "Collection", glyph = "collection", caption = "Album" },
+	{ key = "Planets", glyph = "planets", caption = "Risse" },
+	{ key = "Quests", glyph = "quests", caption = "Tagebuch" },
+	{ key = "Weapons", glyph = "weapons", caption = "Kamera" },
+	{ key = "Base", glyph = "base", caption = "Scheune" },
 }
 
 local function statBlock(parent: Instance, order: number, glyph: string, color: Color3, width: number): (TextLabel, TextLabel)
@@ -1649,7 +1672,7 @@ local function buildUI()
 	ui.actions = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -px(16)), Size = UDim2.new(0, 0, 0, px(50)), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, Parent = root }, { Kit.list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Center, Enum.VerticalAlignment.Center) })
 	ui.actionKey = ""
 
-	-- Kampf (nur auf Planeten), neben dem Sprung-Knopf von Roblox
+	-- Kamera (in den Rissen und während des Schwarzen Lochs), neben dem Sprung-Knopf von Roblox
 	local padRight, padBottom = 16, 16
 	if isTouch then
 		if math.min(vp.X, vp.Y) > 500 then
@@ -1661,10 +1684,10 @@ local function buildUI()
 	local pad = new("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -padRight, 1, -padBottom), Size = Kit.size(220, 170), BackgroundTransparency = 1, Visible = false, Parent = root })
 	ui.pad = pad
 	local function roundButton(size: number, pos: UDim2, color: Color3, glyph: string): TextButton
-		local b = new("TextButton", { Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(1, 1), Position = pos, Size = Kit.size(size, size), BackgroundColor3 = PAL.Night, BackgroundTransparency = 0.25, Parent = pad }, { Kit.round() })
-		Kit.stroke(color, 2, 0.1).Parent = b
-		new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.82, 0.82), BackgroundTransparency = 1, Parent = b }, { Kit.round(), Kit.stroke(color, 1, 0.65) })
-		Kit.glyph(glyph, color, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.42, 0.42), ZIndex = 2, Parent = b })
+		local b = new("TextButton", { Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(1, 1), Position = pos, Size = Kit.size(size, size), BackgroundColor3 = PAL.Void, BackgroundTransparency = 0.2, Parent = pad }, { Kit.round() })
+		Kit.stroke(color, 2, 0.2).Parent = b
+		new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.82, 0.82), BackgroundTransparency = 1, Parent = b }, { Kit.round(), Kit.stroke(color, 1, 0.7) })
+		Kit.glyph(glyph, color, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.46, 0.46), ZIndex = 2, Parent = b })
 		local scale = new("UIScale", { Parent = b })
 		b.MouseButton1Down:Connect(function()
 			TweenService:Create(scale, TweenInfo.new(0.05), { Scale = 0.92 }):Play()
@@ -1674,31 +1697,45 @@ local function buildUI()
 		end)
 		return b
 	end
-	local attackButton = roundButton(100, UDim2.fromScale(1, 1), PAL.Red, "sword")
-	ui.combo = Kit.label({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -px(16)), Size = Kit.size(110, 12), TextColor3 = PAL.Ice, MaxText = 11, Parent = attackButton })
-	local holding = false
-	attackButton.MouseButton1Down:Connect(function()
-		holding = true
-		task.spawn(function()
-			while holding and attackButton.Parent do
-				attack()
-				task.wait(0.15)
-			end
-		end)
+	local photoButton = roundButton(104, UDim2.fromScale(1, 1), PAL.Ice, "camera")
+	ui.photoButton = photoButton
+	-- Fokus-Ring um den Knopf: füllt sich beim Scharfstellen
+	ui.photoRing = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1.14, 1.14), BackgroundTransparency = 1, ZIndex = 3, Parent = photoButton }, { Kit.round() })
+	ui.photoRingStroke = Kit.stroke(PAL.GoldBright, 3, 1)
+	ui.photoRingStroke.Parent = ui.photoRing
+	Kit.label({ Text = "FOTO", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, px(3)), Size = Kit.size(110, 12), TextColor3 = PAL.Ice, MaxText = 10, Parent = photoButton })
+	ui.film = Kit.label({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0, -px(6)), Size = Kit.size(140, 13), TextColor3 = PAL.Frost, MaxText = 11, Parent = photoButton })
+	photoButton.MouseButton1Down:Connect(function()
+		startFocus()
 	end)
-	attackButton.MouseButton1Up:Connect(function()
-		holding = false
+	photoButton.MouseButton1Up:Connect(function()
+		stopFocus()
 	end)
-	attackButton.MouseLeave:Connect(function()
-		holding = false
+	photoButton.MouseLeave:Connect(function()
+		stopFocus()
 	end)
-	local abilityButton = roundButton(72, UDim2.new(1, -px(110), 1, -px(30)), PAL.Cyan, "bolt")
-	abilityButton.Activated:Connect(useAbility)
-	ui.abilityName = Kit.label({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, px(3)), Size = Kit.size(110, 11), TextColor3 = PAL.Cyan, MaxText = 9, Parent = abilityButton })
+	local abilityButton = roundButton(66, UDim2.new(1, -px(116), 1, -px(26)), PAL.GoldBright, "bolt")
+	abilityButton.Activated:Connect(function()
+		if os.clock() >= abilityReadyAt then
+			R.Emergency:FireServer()
+		end
+	end)
+	ui.abilityName = Kit.label({ Text = "NOTBLITZ", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, px(3)), Size = Kit.size(110, 11), TextColor3 = PAL.GoldBright, MaxText = 9, Parent = abilityButton })
 	ui.abilityShade = new("Frame", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromScale(0.5, 1), Size = UDim2.fromScale(1, 0), BackgroundColor3 = PAL.Void, BackgroundTransparency = 0.3, ZIndex = 5, Parent = abilityButton }, { Kit.round() })
 	ui.abilityTime = Kit.value({ Size = UDim2.fromScale(1, 1), ZIndex = 6, MaxText = 22, Text = "", Parent = abilityButton })
-	local dodgeButton = roundButton(56, UDim2.new(1, -px(16), 1, -px(112)), PAL.Ice, "dash")
-	dodgeButton.Activated:Connect(dodge)
+
+	-- Sucher: Klammern in der Bildmitte + Fokus-Ring am Ziel
+	ui.finder = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 20, Parent = root })
+	for _, corner in { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } } do
+		local holder = new("Frame", { AnchorPoint = Vector2.new(corner[1], corner[2]), Position = UDim2.fromScale(0.3 + corner[1] * 0.4, 0.26 + corner[2] * 0.48), Size = Kit.size(46, 46), BackgroundTransparency = 1, ZIndex = 20, Parent = ui.finder })
+		new("Frame", { AnchorPoint = Vector2.new(corner[1], corner[2]), Position = UDim2.fromScale(corner[1], corner[2]), Size = UDim2.new(1, 0, 0, px(2)), BackgroundColor3 = PAL.Ice, BorderSizePixel = 0, ZIndex = 20, Parent = holder })
+		new("Frame", { AnchorPoint = Vector2.new(corner[1], corner[2]), Position = UDim2.fromScale(corner[1], corner[2]), Size = UDim2.new(0, px(2), 1, 0), BackgroundColor3 = PAL.Ice, BorderSizePixel = 0, ZIndex = 20, Parent = holder })
+	end
+	ui.finderTarget = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = Kit.size(90, 90), BackgroundTransparency = 1, Visible = false, ZIndex = 21, Parent = ui.finder }, { Kit.round() })
+	ui.finderStroke = Kit.stroke(PAL.Ice, 2, 0.1)
+	ui.finderStroke.Parent = ui.finderTarget
+	ui.finderName = Kit.label({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, px(6)), Size = Kit.size(220, 14), TextColor3 = PAL.Ice, MaxText = 12, ZIndex = 21, Parent = ui.finderTarget })
+	ui.finderInfo = Kit.label({ AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.76), Size = Kit.size(420, 14), TextColor3 = PAL.Frost, MaxText = 12, ZIndex = 21, Parent = ui.finder })
 
 	-- Meldungen, Fenster, Overlays
 	ui.toasts = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, px(10)), Size = Kit.size(400, 120), BackgroundTransparency = 1, ZIndex = 40, Parent = root }, { Kit.list(Enum.FillDirection.Vertical, 4, Enum.HorizontalAlignment.Center) })
@@ -1719,9 +1756,9 @@ local function buildUI()
 
 	windows = {}
 	makeWindow("Shop", { "Angebote", "Pässe", "Skins" }, renderShop)
-	makeWindow("Collection", { "Kreaturen", "Eier" }, renderCollection)
+	makeWindow("Collection", { "Monster", "Eier" }, renderCollection)
 	makeWindow("Planets", nil, renderPlanets)
-	makeWindow("Quests", nil, renderQuests)
+	makeWindow("Quests", { "Aufträge", "Geschichte" }, renderQuests)
 	makeWindow("Weapons", nil, renderWeapons)
 	makeWindow("Base", nil, renderBase)
 	currentWindow = nil
@@ -1745,10 +1782,10 @@ local function context(): string
 	end
 	local root = getRoot()
 	if root then
-		if (root.Position - Config.RampPosition).Magnitude < 38 then
+		if (root.Position - Config.PortalPosition).Magnitude < 40 then
 			return "ramp"
 		end
-		if state.base and (root.Position - state.base).Magnitude < 62 then
+		if state.base and (root.Position - state.base).Magnitude < 45 then
 			return "base"
 		end
 	end
@@ -1772,10 +1809,10 @@ local function buildActions(ctxName: string)
 		end
 	end
 	if ctxName == "planet" then
-		actionButton(1, "HEIMKEHR", PAL.Cyan, 150, "outline", tp("base"))
+		actionButton(1, "HEIMWEG", PAL.Frost, 150, "outline", tp("base"))
 	elseif ctxName == "ramp" then
 		actionButton(1, "SCHNEEFELD", PAL.Frost, 140, "outline", tp("snowfield"))
-		local b = actionButton(2, "STARTEN", PAL.Cyan, 230, "filled", function()
+		local b = actionButton(2, "RISS ÖFFNEN", PAL.Nebula, 230, "filled", function()
 			R.Launch:FireServer()
 		end)
 		ui.launchButton = b
@@ -1783,14 +1820,14 @@ local function buildActions(ctxName: string)
 		TweenService:Create(edge, M.Breathe, { Thickness = px(4), Transparency = 0.6 }):Play()
 	elseif ctxName == "base" then
 		actionButton(1, "SCHNEEFELD", PAL.Frost, 140, "outline", tp("snowfield"))
-		ui.vaultButton = actionButton(2, "TRESOR LEEREN", PAL.Gold, 230, "filled", function()
+		ui.vaultButton = actionButton(2, "KASSE LEEREN", PAL.Gold, 230, "filled", function()
 			R.CollectVault:FireServer()
 		end)
-		actionButton(3, "STERNENPORT", PAL.Cyan, 140, "outline", tp("ramp"))
+		actionButton(3, "DAS TOR", PAL.Nebula, 140, "outline", tp("ramp"))
 	else
 		actionButton(1, "SCHNEEFELD", PAL.Frost, 140, "outline", tp("snowfield"))
-		actionButton(2, "STERNENPORT", PAL.Cyan, 150, "outline", tp("ramp"))
-		actionButton(3, "GALERIE", PAL.Gold, 130, "outline", tp("base"))
+		actionButton(2, "DAS TOR", PAL.Nebula, 150, "outline", tp("ramp"))
+		actionButton(3, "SCHEUNE", PAL.Red, 130, "outline", tp("base"))
 	end
 end
 
@@ -1799,35 +1836,42 @@ local function contextHint(ctxName: string): string
 		return clean(state.tutorial.hint)
 	end
 	local reach, nextIndex = nextPlanetInfo()
-	local boosterMult = 1 + 0.2 * (state.upgrades.booster or 0)
+	local boosterMult = 1 + 0.15 * (state.upgrades.booster or 0)
+	local carry = state.carry
+	if carry and #carry.list > 0 then
+		return string.format("Du trägst %d Foto%s. Lauf in den Lichtkreis, bevor es dich erwischt!", #carry.list, if #carry.list == 1 then "" else "s")
+	end
 	if ctxName == "planet" then
-		return "Besiege Kreaturen, fange ihre Seelen und öffne Truhen. Weiche roten Kreisen aus."
+		return "Halte FOTO gedrückt, bis der Sucher scharf ist. Danach: lauf zum Lichtkreis."
+	end
+	if blackHoleActive() then
+		return "Der Schlund ist offen. Doppelter Schnee – und der Schlundwandler streift durchs Dorf."
 	end
 	if ctxName == "base" and state.vault >= 1 then
-		return "Dein Tresor hält " .. fmt(state.vault) .. " Münzen bereit."
+		return "Deine Kasse hält " .. fmt(state.vault) .. " Münzen bereit."
 	end
 	local eggs = 0
 	for _, n in state.eggs do
 		eggs += n
 	end
 	if eggs > 0 and ctxName == "base" then
-		return eggs .. (if eggs == 1 then " Ei wartet" else " Eier warten") .. " im Bestiarium darauf, ausgebrütet zu werden."
+		return eggs .. (if eggs == 1 then " Ei wartet" else " Eier warten") .. " im Album darauf, ausgebrütet zu werden."
 	end
 	if ctxName == "ramp" then
 		if reach then
-			return "Kurs gesetzt: " .. Config.Planets[reach].name .. ". Bereit zum Start."
+			return "Das Tor spürt deinen Schneeball. Der Riss nach " .. Config.Planets[reach].name .. " kann geöffnet werden."
 		end
-		return "Zu wenig Startkraft. Sammle zuerst Schnee im Schneefeld."
+		return "Das Tor bleibt stumm. Rolle mehr Schneehaufen im Schneefeld auf."
 	end
 	if nextIndex and state.maxPlanet < nextIndex then
 		local def = Config.Planets[nextIndex]
 		local snowNeeded = math.ceil(def.required / boosterMult) - state.snow
 		if snowNeeded > 0 then
-			return string.format("Noch %s Schnee bis zum %s!", fmt(snowNeeded), def.name)
+			return string.format("Noch %s Schnee, dann öffnet sich der Riss: %s.", fmt(snowNeeded), def.name)
 		end
 	end
 	if reach and state.snow > 0 then
-		return "Genug Schnee für " .. Config.Planets[reach].name .. ". Ab zum Sternenport!"
+		return "Genug Torkraft für " .. Config.Planets[reach].name .. ". Ab zum Tor!"
 	end
 	local bestDef, bestCost = nil, math.huge
 	for _, def in Config.Upgrades do
@@ -1841,11 +1885,11 @@ local function contextHint(ctxName: string): string
 	end
 	if bestDef then
 		if state.coins >= bestCost then
-			return bestDef.name .. " ist bezahlbar. Ausbau in der Galerie."
+			return bestDef.name .. " ist bezahlbar. Ausbau in der Spukscheune."
 		end
 		return string.format("Noch %s Münzen bis %s.", fmt(bestCost - state.coins), bestDef.name)
 	end
-	return "Sammle Schnee, fliege zu den Planeten, fange Kreaturen."
+	return "Rolle Schnee, öffne Risse, fotografiere Monster – und renn."
 end
 
 ----------------------------------------------------------------------
@@ -1928,12 +1972,12 @@ refresh = function()
 	ui.coins.Text = fmt(math.floor(coinValue.Value))
 	ui.income.Text = "+" .. fmt(state.income) .. " / s"
 	ui.snow.Text = fmt(state.snow)
-	ui.snowSub.Text = "+" .. fmt(Config.SnowPerFlake(state.upgrades.growth or 0)) .. " / Flocke"
+	ui.snowSub.Text = "+" .. fmt(Config.SnowPerPile(state.upgrades.growth or 0)) .. " / Haufen"
 	local tier = Config.BallTier(state.snow)
 	ui.ball.Text = string.format("%.1f", Config.BallDiameter(state.snow))
 	ui.ballSub.Text = Config.BallTiers[tier].name
 	ui.power.Text = fmt(state.power)
-	ui.powerSub.Text = "Startkraft"
+	ui.powerSub.Text = "Torkraft"
 	ui.level.Text = tostring(state.level)
 	Kit.setBar(ui.xpFill, state.xp / math.max(1, state.xpNeed))
 
@@ -1942,7 +1986,7 @@ refresh = function()
 	if nextIndex then
 		local def = Config.Planets[nextIndex]
 		local ratio = state.power / def.required
-		ui.goalLabel.Text = "Nächstes Ziel"
+		ui.goalLabel.Text = "Nächster Riss"
 		ui.goalName.Text = def.name
 		ui.goalName.TextColor3 = def.accentColor
 		ui.goalPct.Text = math.floor(math.clamp(ratio, 0, 1) * 100) .. " %"
@@ -1952,8 +1996,8 @@ refresh = function()
 			grad.Color = ColorSequence.new(def.accentColor:Lerp(PAL.Night, 0.35), def.accentColor)
 		end
 	else
-		ui.goalLabel.Text = "Alle Ziele"
-		ui.goalName.Text = "in Reichweite"
+		ui.goalLabel.Text = "Alle Risse"
+		ui.goalName.Text = "geöffnet"
 		ui.goalName.TextColor3 = PAL.GoldBright
 		ui.goalPct.Text = "100 %"
 		Kit.setBar(ui.goalFill, 1)
@@ -1991,7 +2035,7 @@ refresh = function()
 	end
 	-- Auftrag
 	if state.tutorial then
-		ui.objTitle.Text = string.format("Erste Schritte %d / %d", state.tutorial.step, state.tutorial.total)
+		ui.objTitle.Text = string.format("Die erste Nacht %d / %d", state.tutorial.step, state.tutorial.total)
 		ui.objText.Text = clean(state.tutorial.text)
 		Kit.setBar(ui.objFill, (state.tutorial.step - 1) / state.tutorial.total)
 		ui.skip.Visible = true
@@ -2002,7 +2046,7 @@ refresh = function()
 		ui.skip.Visible = false
 	else
 		ui.objTitle.Text = "Alle Aufträge erfüllt"
-		ui.objText.Text = "Jage Secret-Kreaturen und erfülle Wochenaufgaben."
+		ui.objText.Text = "Jage Secret-Monster und warte auf den Schlund."
 		Kit.setBar(ui.objFill, 1)
 		ui.skip.Visible = false
 	end
@@ -2041,18 +2085,21 @@ refresh = function()
 		buildActions(ctxName)
 	end
 	if ui.vaultButton and ui.vaultButton.Parent then
-		ui.vaultButton.Text = "TRESOR LEEREN · " .. fmt(state.vault)
+		ui.vaultButton.Text = "KASSE LEEREN · " .. fmt(state.vault)
 		Kit.tone(ui.vaultButton, PAL.Gold, if state.vault >= 1 then "filled" else "muted")
 	end
 	if ui.launchButton and ui.launchButton.Parent then
-		ui.launchButton.Text = if reach then "STARTEN" else "MEHR SCHNEE NÖTIG"
-		Kit.tone(ui.launchButton, PAL.Cyan, if reach then "filled" else "muted")
+		ui.launchButton.Text = if reach then "RISS ÖFFNEN" else "MEHR SCHNEE NÖTIG"
+		Kit.tone(ui.launchButton, PAL.Nebula, if reach then "filled" else "muted")
 	end
 	ui.hintText.Text = contextHint(ctxName)
-	ui.pad.Visible = ctxName == "planet"
+	ui.pad.Visible = ctxName == "planet" or blackHoleActive()
 	ui.hint.Position = if ui.pad.Visible then ui.hintCombat else ui.hintNormal
-	local weapon = Weapons.ById[state.equippedWeapon] or Weapons.ById[Weapons.Default]
-	ui.abilityName.Text = string.upper(weapon.special.name)
+	local carry = state.carry
+	if carry then
+		ui.film.Text = string.format("FILM %d / %d", #carry.list, carry.max)
+		ui.film.TextColor3 = if #carry.list >= carry.max then PAL.Red elseif #carry.list > 0 then PAL.GoldBright else PAL.Frost
+	end
 
 	if currentWindow then
 		for _, fn in windows[currentWindow].updaters do
@@ -2106,7 +2153,7 @@ end
 local function arrivalTitle(index: number, discovered: boolean)
 	local def = Config.Planets[index]
 	letterbox(true)
-	banner(def.name, def.accentColor, (if discovered then "Neuer Planet entdeckt · " else "") .. def.epithet, 3)
+	banner(def.name, def.accentColor, (if discovered then "Ein neuer Riss · " else "") .. def.epithet, 3)
 	if discovered then
 		sparkleBurst({ def.accentColor, PAL.Ice, PAL.GoldBright }, 36)
 		playSound("levelup")
@@ -2124,21 +2171,79 @@ local lastTier: number? = nil
 local pendingDiscover: number? = nil
 
 local function myBall(): BasePart?
-	local folder = workspace:FindFirstChild("Snowballs")
-	local root = getRoot()
-	if not folder or not root then
-		return nil
+	local folder = workspace:FindFirstChild("ClientSnowballs")
+	return folder and folder:FindFirstChild(player.Name) :: BasePart?
+end
+
+-- Schreck-Moment, wenn ein Monster dich erwischt: kurz, laut, dunkel – aber ohne Blut
+local function jumpscare(monsterId: string, lost: number)
+	if not ui.overlay then
+		return
 	end
-	local best, bestD = nil, 40
-	for _, b in folder:GetChildren() do
-		if b:IsA("BasePart") then
-			local d = (b.Position - root.Position).Magnitude - b.Size.X / 2
-			if d < bestD then
-				best, bestD = b, d
+	stopFocus()
+	closeWindows()
+	local layer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0, ZIndex = 90, Parent = ui.overlay })
+	local vp = Kit.viewport({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.55), Size = UDim2.fromScale(0.9, 1.2), ZIndex = 91, Parent = layer })
+	vp.Ambient = Color3.fromRGB(120, 20, 20)
+	vp.LightColor = Color3.fromRGB(255, 120, 100)
+	Preview.monster(vp, monsterId, true)
+	local cam = vp.CurrentCamera
+	if cam then
+		cam.FieldOfView = 70
+	end
+	local scale = new("UIScale", { Scale = 0.55, Parent = vp })
+	TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.35 }):Play()
+	local red = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = PAL.Red, BackgroundTransparency = 0.55, ZIndex = 92, Parent = layer })
+	TweenService:Create(red, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
+	shake(0.9, 2.2)
+	playSound("scream")
+	local def = Config.Enemies[monsterId]
+	task.delay(0.9, function()
+		Kit.display({ Text = "ERWISCHT", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.82), Size = Kit.size(600, 60), TextColor3 = PAL.Ice, MaxText = 52, ZIndex = 93, Parent = layer })
+		Kit.text({ Text = (if def then def.name else "Etwas") .. (if lost > 0 then string.format(" hat dich gefangen. %d Foto%s verloren.", lost, if lost == 1 then "" else "s") else " hat dich gefangen."), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.88), Size = Kit.size(600, 22), TextColor3 = PAL.Frost, MaxText = 16, ZIndex = 93, Parent = layer })
+	end)
+	task.delay(1.9, function()
+		for _, d in layer:GetDescendants() do
+			if d:IsA("TextLabel") then
+				TweenService:Create(d, M.Slow, { TextTransparency = 1 }):Play()
+			elseif d:IsA("ViewportFrame") then
+				TweenService:Create(d, M.Fast, { ImageTransparency = 1 }):Play()
 			end
 		end
+		TweenService:Create(layer, TweenInfo.new(1.2), { BackgroundTransparency = 1 }):Play()
+		Debris:AddItem(layer, 1.4)
+	end)
+end
+
+-- Blitzlicht in der Welt: ein grelles Licht am Fotografen, kurz am Ziel
+local function worldFlash(at: Vector3, target: Vector3?, color: Color3, strength: number)
+	local p = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.one, Position = at, Parent = workspace })
+	local l = new("PointLight", { Color = color, Range = 60, Brightness = 12 * strength, Shadows = true, Parent = p })
+	TweenService:Create(l, TweenInfo.new(0.35, Enum.EasingStyle.Quad), { Brightness = 0 }):Play()
+	if target then
+		local t = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.one, Position = target, Parent = workspace })
+		local tl = new("PointLight", { Color = color, Range = 22, Brightness = 8 * strength, Parent = t })
+		TweenService:Create(tl, TweenInfo.new(0.5), { Brightness = 0 }):Play()
+		Effects.Burst("magic", target, 18, color)
+		Debris:AddItem(t, 0.6)
 	end
-	return best
+	Debris:AddItem(p, 0.5)
+end
+
+local bankQueue: { any } = {}
+local function showBankQueue()
+	if revealing or #bankQueue == 0 then
+		return
+	end
+	local item = table.remove(bankQueue, 1)
+	revealCreature(item.id, "Foto gerettet", item.new)
+	task.spawn(function()
+		while revealing do
+			task.wait(0.2)
+		end
+		task.wait(0.2)
+		showBankQueue()
+	end)
 end
 
 R.State.OnClientEvent:Connect(function(newState)
@@ -2147,6 +2252,9 @@ R.State.OnClientEvent:Connect(function(newState)
 	if lastPlanet ~= -1 and state.planet ~= lastPlanet and state.planet > 0 then
 		arrivalTitle(state.planet, pendingDiscover == state.planet)
 		pendingDiscover = nil
+	end
+	if lastPlanet ~= state.planet then
+		stopFocus()
 	end
 	lastPlanet = state.planet
 	-- Wachstumsstufe des Schneeballs: sichtbare Verwandlung
@@ -2166,7 +2274,7 @@ R.State.OnClientEvent:Connect(function(newState)
 end)
 
 R.Notify.OnClientEvent:Connect(function(text: string, color: Color3?)
-	toast(text, color)
+	toast(clean(text), color)
 end)
 
 R.Popup.OnClientEvent:Connect(function(position: Vector3, text: string, color: Color3, big: boolean?)
@@ -2176,63 +2284,131 @@ end)
 R.Sound.OnClientEvent:Connect(function(name: string)
 	playSound(name)
 	if name == "golden" then
-		vignette(PAL.GoldBright, 0.45, 0.7)
-		banner("Goldene Flocke", PAL.GoldBright, "×" .. Config.GoldenFlakeMult .. " Schnee", 1.4)
+		vignette(PAL.GoldBright, 0.35, 0.7)
+		banner("Goldener Haufen", PAL.GoldBright, "×" .. Config.GoldenPileMult .. " Schnee", 1.4)
 	elseif name == "upgrade" then
-		vignette(PAL.Aurora, 0.2, 0.5)
+		vignette(PAL.Aurora, 0.15, 0.5)
 	end
 end)
 
 R.FX.OnClientEvent:Connect(function(fx: any)
-	if fx.kind == "upgrade" then
+	local kind = fx.kind
+	if kind == "upgrade" then
 		local root = getRoot()
 		if root then
 			Effects.Ring(root.Position - Vector3.new(0, 2.5, 0), 9, PAL.Aurora, 0.5)
-			Effects.Ring(root.Position - Vector3.new(0, 2.4, 0), 5, PAL.Ice, 0.4)
 			Effects.Burst("magic", root.Position, 25)
 		end
-		return
-	end
-	Effects.Play(fx, worldPopup)
-	if fx.kind == "shock" or fx.kind == "quake" or fx.kind == "bossSpawn" then
-		shake(0.35, 0.8)
+	elseif kind == "jumpscare" then
+		jumpscare(fx.id, fx.lost or 0)
+	elseif kind == "hunt" then
+		local def = Config.Enemies[fx.id]
+		banner("LAUF!", PAL.Red, (if def then def.name else "Es") .. " jagt dich – zurück in den Lichtkreis!", 2)
+		vignette(PAL.Red, 0.5, 0.8)
+		playSound("growl")
+		shake(0.3, 0.6)
+	elseif kind == "lunge" then
+		vignette(PAL.Red, 0.6, 0.4)
+		shake(0.25, 0.9)
+		playSound("growl")
+	elseif kind == "flash" then
+		local mine = fx.owner == player.UserId
+		worldFlash(fx.at, fx.target, fx.color or PAL.Ice, if mine then 1 else 0.6)
+		if mine then
+			flash(Color3.new(1, 1, 1), 0.85)
+		end
+	elseif kind == "emergency" then
+		worldFlash(fx.at, nil, fx.color or PAL.Ice, 1.6)
+		Effects.Ring(fx.at - Vector3.new(0, 2, 0), Config.Photo.emergencyRange, fx.color or PAL.Ice, 0.6)
+		local root = getRoot()
+		if root and (root.Position - fx.at).Magnitude < 60 then
+			flash(Color3.new(1, 1, 1), 0.9)
+		end
+	elseif kind == "vanish" then
+		Effects.Burst("magic", fx.at, 40, PAL.Nebula)
+		Effects.Ring(fx.at - Vector3.new(0, (fx.size or 6) * 0.5, 0), 6, PAL.Nebula, 0.6)
+	elseif kind == "pile" then
+		Effects.Burst("snow", fx.at + Vector3.new(0, 1, 0), 12)
+	else
+		Effects.Play(fx, worldPopup)
+		if kind == "bossSpawn" then
+			shake(0.5, 0.8)
+		end
 	end
 end)
 
-R.Hit.OnClientEvent:Connect(function(_amount: number, knock: Vector3?)
-	vignette(PAL.Red, 0.5, 0.45)
-	shake(0.2, 0.45)
-	playSound("hit")
-	if knock and knock.Magnitude > 1 then
-		push(knock, 0.15)
+R.Capture.OnClientEvent:Connect(function(info: any)
+	if info.kind == "snap" then
+		local def = Config.Enemies[info.id]
+		banner("KLICK", PAL.Ice, string.format("%s geblendet · %.1f s – dann lauf! (Film %d/%d)", if def then def.name else "?", info.stun or 0, info.carried, info.max), 1.6)
+		stopFocus()
+		refresh()
+	elseif info.kind == "bank" then
+		flash(PAL.GoldBright, 0.4)
+		playSound("bank")
+		for _, item in info.list do
+			table.insert(bankQueue, item)
+		end
+		toast(string.format("Fotos gerettet! +%s Münzen", fmt(info.coins or 0)), PAL.GoldBright)
+		showBankQueue()
 	end
-end)
-
-R.Capture.OnClientEvent:Connect(function(monsterId: string, isNew: boolean)
-	revealCreature(monsterId, "Gefangen", isNew)
 end)
 
 R.Hatch.OnClientEvent:Connect(function(eggId: string, monsterId: string, isNew: boolean)
 	hatchAnimation(eggId, monsterId, isNew)
 end)
 
+-- Story-Karte: Kapitel oder Tagebuchseite als dunkles Pergament
+local function storyCard(label: string, title: string, text: string, color: Color3)
+	if not ui.overlay then
+		return
+	end
+	closeWindows()
+	local layer = new("TextButton", { Text = "", AutoButtonColor = false, Size = UDim2.fromScale(1, 1), BackgroundColor3 = PAL.Void, BackgroundTransparency = 1, ZIndex = 75, Parent = ui.overlay })
+	TweenService:Create(layer, M.Slow, { BackgroundTransparency = 0.2 }):Play()
+	local cardFrame = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = Kit.size(520, 240), BackgroundColor3 = Color3.fromRGB(16, 14, 14), ZIndex = 76, Parent = layer }, { Kit.corner(4) })
+	Kit.stroke(color, 1, 0.3).Parent = cardFrame
+	Kit.cornerMarks(cardFrame, color, 14)
+	Kit.label({ Text = label, Position = UDim2.fromOffset(px(24), px(22)), Size = UDim2.new(1, -px(48), 0, px(14)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = color, ZIndex = 77, Parent = cardFrame })
+	Kit.display({ Text = title, Position = UDim2.fromOffset(px(24), px(40)), Size = UDim2.new(1, -px(48), 0, px(36)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 30, ZIndex = 77, Parent = cardFrame })
+	Kit.divider(cardFrame, color, { Position = UDim2.fromOffset(px(24), px(84)), Size = UDim2.new(1, -px(48), 0, 1), ZIndex = 77 })
+	local body = Kit.text({ Text = text, Position = UDim2.fromOffset(px(24), px(96)), Size = UDim2.new(1, -px(48), 0, px(110)), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = PAL.Ice, MaxText = 16, ZIndex = 77, Parent = cardFrame })
+	body.TextWrapped = true
+	Kit.label({ Text = "Tippen zum Schließen", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -px(20), 1, -px(12)), Size = Kit.size(180, 11), TextXAlignment = Enum.TextXAlignment.Right, TextColor3 = PAL.Frost, ZIndex = 77, Parent = cardFrame })
+	local scale = new("UIScale", { Scale = 0.94, Parent = cardFrame })
+	TweenService:Create(scale, M.Slow, { Scale = 1 }):Play()
+	playSound("page")
+	local closed = false
+	local function close()
+		if closed then
+			return
+		end
+		closed = true
+		TweenService:Create(layer, M.Normal, { BackgroundTransparency = 1 }):Play()
+		Debris:AddItem(layer, 0.25)
+	end
+	layer.Activated:Connect(close)
+	task.delay(14, close)
+end
+
 R.Reward.OnClientEvent:Connect(function(info: any)
 	if info.kind == "grant" then
-		rewardCard(info.title, info.lines)
-	elseif info.kind == "weapon" then
-		local def = Weapons.ById[info.id]
+		rewardCard(clean(info.title), info.lines)
+	elseif info.kind == "camera" then
+		local def = Cameras.ById[info.id]
 		if def then
-			banner(def.name, def.color, if def.source == "drop" then "Legendäre Beute" else "Neue Waffe", 2.6)
+			banner(def.name, def.color, if def.source == "drop" then "Beute des letzten Wächters" else "Neue Kamera", 2.6)
 			flash(def.color, 0.35)
-			if def.source == "drop" then
-				sparkleBurst({ def.color, PAL.GoldBright, PAL.Ice }, 40)
-			end
 		end
+	elseif info.kind == "page" then
+		storyCard(if info.first then "TAGEBUCHSEITE GEFUNDEN" else "TAGEBUCHSEITE", info.title, info.text, PAL.Gold)
+	elseif info.kind == "chapter" then
+		storyCard(if info.index == 0 then "PROLOG" elseif info.index == 5 then "EPILOG" else "KAPITEL " .. ROMAN[info.index], info.title, info.text, PAL.Red)
 	end
 end)
 
 R.Banner.OnClientEvent:Connect(function(text: string, color: Color3)
-	banner(text, color)
+	banner(clean(text), color)
 end)
 
 R.LevelUp.OnClientEvent:Connect(function(level: number, coins: number)
@@ -2241,29 +2417,14 @@ R.LevelUp.OnClientEvent:Connect(function(level: number, coins: number)
 	local root = getRoot()
 	if root then
 		Effects.Ring(root.Position - Vector3.new(0, 2.5, 0), 14, PAL.GoldBright, 0.7)
-		Effects.Burst("magic", root.Position, 50)
 	end
 end)
 
 R.Discover.OnClientEvent:Connect(function(index: number)
-	-- Die Ankunft zeigt den Titel; hier merken, dass es eine Entdeckung war
 	pendingDiscover = index
 	if state and state.planet == index then
 		arrivalTitle(index, true)
 		pendingDiscover = nil
-	end
-end)
-
-R.Combo.OnClientEvent:Connect(function(index: number, length: number, finisher: boolean)
-	if not ui.combo then
-		return
-	end
-	if finisher then
-		ui.combo.Text = "FINISHER"
-		ui.combo.TextColor3 = PAL.GoldBright
-	else
-		ui.combo.Text = string.rep("◆ ", index) .. string.rep("◇ ", length - index)
-		ui.combo.TextColor3 = PAL.Ice
 	end
 end)
 
@@ -2273,7 +2434,7 @@ R.AbilityState.OnClientEvent:Connect(function(cooldown: number)
 end)
 
 R.Login.OnClientEvent:Connect(function(streak: number, _index: number)
-	banner("Winternacht " .. streak, PAL.GoldBright, "Deine Login-Serie wächst", 2)
+	banner("Nacht " .. streak, PAL.GoldBright, "Deine Login-Serie wächst", 2)
 end)
 
 R.Offer.OnClientEvent:Connect(function(_key: string)
@@ -2284,18 +2445,30 @@ R.Offer.OnClientEvent:Connect(function(_key: string)
 	end)
 end)
 
-R.LaunchFX.OnClientEvent:Connect(function(planetName: string, duration: number, _index: number?)
+-- Durch den Riss: alles wird schwarz, ein violetter Spalt reißt auf, Stille, dann die neue Welt
+R.LaunchFX.OnClientEvent:Connect(function(planetName: string, duration: number, _index: number?, viaGate: boolean?)
 	closeWindows()
-	flash(PAL.Ice, 0.9)
+	stopFocus()
+	if viaGate then
+		flash(PAL.Nebula, 0.9)
+	end
 	letterbox(true)
-	speedStreaks(duration)
-	banner("Kurs: " .. planetName, PAL.Ice, "Start bestätigt", duration * 0.5)
-	shake(duration, 0.55)
-	TweenService:Create(camera, TweenInfo.new(0.8, Enum.EasingStyle.Quad), { FieldOfView = 98 }):Play()
-	task.delay(duration, function()
+	speedStreaks(duration * 0.5)
+	shake(duration * 0.5, 0.6)
+	TweenService:Create(camera, TweenInfo.new(0.8, Enum.EasingStyle.Quad), { FieldOfView = 100 }):Play()
+	local black = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 1, ZIndex = 53, Parent = ui.overlay })
+	local slit = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, px(4), 0, 0), BackgroundColor3 = PAL.Nebula, BorderSizePixel = 0, ZIndex = 54, Parent = black })
+	TweenService:Create(black, TweenInfo.new(duration * 0.45), { BackgroundTransparency = 0 }):Play()
+	task.delay(duration * 0.3, function()
+		TweenService:Create(slit, TweenInfo.new(duration * 0.3, Enum.EasingStyle.Quint), { Size = UDim2.new(0, px(10), 1, 0) }):Play()
+		banner(planetName, PAL.Nebula, "Der Riss öffnet sich", duration * 0.5)
+	end)
+	task.delay(duration * 0.75, function()
+		TweenService:Create(slit, TweenInfo.new(0.3), { Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1 }):Play()
+		TweenService:Create(black, TweenInfo.new(0.9), { BackgroundTransparency = 1 }):Play()
 		TweenService:Create(camera, TweenInfo.new(0.9, Enum.EasingStyle.Quint), { FieldOfView = 70 }):Play()
-		flash(PAL.Ice, 0.6)
-		task.delay(0.4, function()
+		Debris:AddItem(black, 1.2)
+		task.delay(0.6, function()
 			if not state or state.planet == 0 then
 				letterbox(false)
 			end
@@ -2304,33 +2477,31 @@ R.LaunchFX.OnClientEvent:Connect(function(planetName: string, duration: number, 
 end)
 
 ----------------------------------------------------------------------
--- Umgebung: Licht je Ort, Polarlicht, Schneefall, lebendige Welt
+-- Umgebung: Licht je Ort, Schneefall, Galaxie-Himmel, Schwarzes Loch, lebendige Welt
 ----------------------------------------------------------------------
 local currentEnv = ""
 local function setEnvironment(planetIndex: number)
-	local key = tostring(planetIndex)
+	local key = tostring(planetIndex) .. (if blackHoleActive() then "bh" else "")
 	if key == currentEnv then
 		return
 	end
 	currentEnv = key
-	local look = if planetIndex > 0 then Config.Planets[planetIndex].look elseif planetIndex < 0 then nil else Config.EarthLook
+	local look = if planetIndex > 0 then Config.Planets[planetIndex].look else Config.EarthLook
 	local atmosphere = Lighting:FindFirstChildOfClass("Atmosphere")
 	local cc = Lighting:FindFirstChildOfClass("ColorCorrectionEffect")
 	local info = TweenInfo.new(1.6, Enum.EasingStyle.Sine)
-	if look then
-		TweenService:Create(Lighting, info, { ClockTime = look.clock, Brightness = look.brightness, Ambient = look.ambient, OutdoorAmbient = look.outdoor }):Play()
-		if atmosphere then
-			TweenService:Create(atmosphere, info, { Density = look.density, Color = look.atmos, Decay = look.decay, Haze = look.haze, Glare = look.glare }):Play()
-		end
-		if cc then
-			TweenService:Create(cc, info, { TintColor = look.tint }):Play()
-		end
-	else
-		-- im All: klare, dunkle Sicht auf die Sterne
-		TweenService:Create(Lighting, info, { ClockTime = 0, Brightness = 1.5, Ambient = Color3.fromRGB(60, 70, 110), OutdoorAmbient = Color3.fromRGB(80, 90, 140) }):Play()
-		if atmosphere then
-			TweenService:Create(atmosphere, info, { Density = 0, Haze = 0, Glare = 0 }):Play()
-		end
+	local tint = look.tint
+	local ambient = look.ambient
+	if planetIndex == 0 and blackHoleActive() then
+		tint = Color3.fromRGB(205, 180, 255)
+		ambient = Color3.fromRGB(34, 22, 52)
+	end
+	TweenService:Create(Lighting, info, { ClockTime = look.clock, Brightness = look.brightness, Ambient = ambient, OutdoorAmbient = look.outdoor }):Play()
+	if atmosphere then
+		TweenService:Create(atmosphere, info, { Density = look.density, Color = look.atmos, Decay = look.decay, Haze = look.haze, Glare = look.glare }):Play()
+	end
+	if cc then
+		TweenService:Create(cc, info, { TintColor = tint }):Play()
 	end
 	local musicId = if planetIndex > 0 then Config.Planets[planetIndex].music else Config.EarthMusic
 	local music = SoundService:FindFirstChild("Music") :: Sound?
@@ -2349,68 +2520,285 @@ end
 local snowAnchor = new("Part", { Name = "SnowfallAnchor", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.new(160, 1, 160), Parent = workspace })
 local snowfall = new("ParticleEmitter", {
 	Texture = "rbxasset://textures/particles/sparkles_main.dds",
-	Color = ColorSequence.new(PAL.Ice, Color3.fromRGB(190, 225, 255)),
-	LightEmission = 0.5,
-	Size = NumberSequence.new(0.3),
-	Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.15), NumberSequenceKeypoint.new(1, 0.3) }),
-	Rate = if isTouch then 110 else 200,
-	Lifetime = NumberRange.new(6, 9),
-	Speed = NumberRange.new(5, 9),
-	SpreadAngle = Vector2.new(15, 15),
+	Color = ColorSequence.new(Color3.fromRGB(190, 196, 210)),
+	LightEmission = 0.1,
+	Size = NumberSequence.new(0.22),
+	Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.15, 0.35), NumberSequenceKeypoint.new(1, 0.5) }),
+	Rate = if isTouch then 70 else 140,
+	Lifetime = NumberRange.new(8, 11),
+	Speed = NumberRange.new(3, 6),
+	SpreadAngle = Vector2.new(20, 20),
 	EmissionDirection = Enum.NormalId.Bottom,
-	Acceleration = Vector3.new(2, -1, 1),
+	Acceleration = Vector3.new(1.5, -0.5, 0.8),
 	Rotation = NumberRange.new(0, 360),
-	RotSpeed = NumberRange.new(-60, 60),
+	RotSpeed = NumberRange.new(-40, 40),
 	Parent = snowAnchor,
 })
 
--- Lebendige Welt: Polarlicht wogt, Beschleuniger-Ringe pulsieren, Eissplitter schweben, Galerie-Kreaturen atmen
-local living = { aurora = {} :: { BasePart }, rings = {} :: { BasePart }, floaters = {} :: { { part: BasePart, base: CFrame, phase: number } } }
+-- Galaxie-Himmel: Milchstraßen-Band und Nebel als ferne Billboards, die mit der Kamera wandern
+local skyAnchor = new("Part", { Name = "GalaxySky", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.one, Parent = workspace })
+local SKY_DIST = 2600
+local function softBlob(parent: Instance, color: Color3, strength: number, rotation: number)
+	for k = 0, 1 do
+		local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundColor3 = color, BorderSizePixel = 0, Rotation = rotation, Parent = parent }, { Kit.round() })
+		new("UIGradient", { Rotation = k * 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 1 - strength), NumberSequenceKeypoint.new(1, 1) }), Parent = f })
+	end
+end
+local skyBoards = {}
+do
+	local rng = Random.new(1225)
+	-- das Band verläuft schräg über den Himmel
+	local bandAxis = CFrame.Angles(math.rad(62), math.rad(30), math.rad(18))
+	local palette = { Color3.fromRGB(110, 90, 200), Color3.fromRGB(60, 120, 170), Color3.fromRGB(170, 120, 200), Color3.fromRGB(90, 70, 140), Color3.fromRGB(200, 150, 130) }
+	for i = 1, 26 do
+		local a = (i / 26) * math.pi * 2
+		local dir = (bandAxis * CFrame.Angles(0, a, 0)).LookVector + Vector3.new(0, rng:NextNumber(-0.08, 0.08), 0)
+		if dir.Y < -0.05 then
+			continue
+		end
+		local att = new("Attachment", { Position = dir.Unit * SKY_DIST, Parent = skyAnchor })
+		local w = rng:NextNumber(700, 1300)
+		local bb = new("BillboardGui", { Size = UDim2.fromScale(w, w * rng:NextNumber(0.35, 0.6)), LightInfluence = 0, Brightness = 1, MaxDistance = 1e6, Adornee = skyAnchor, Parent = att })
+		bb.Adornee = nil
+		softBlob(bb, palette[rng:NextInteger(1, #palette)], rng:NextNumber(0.1, 0.22), rng:NextNumber(-25, 25))
+		-- dichte Sternwolke im Band
+		for _ = 1, 14 do
+			local sz = rng:NextNumber(0.004, 0.012)
+			new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(rng:NextNumber(0.1, 0.9), rng:NextNumber(0.2, 0.8)), Size = UDim2.fromScale(sz, sz * 2), BackgroundColor3 = Color3.fromRGB(230, 230, 255), BackgroundTransparency = rng:NextNumber(0.1, 0.5), BorderSizePixel = 0, Parent = bb }, { Kit.round() })
+		end
+		table.insert(skyBoards, bb)
+	end
+	-- zwei große, ferne Nebel
+	for _, n in { { dir = Vector3.new(-0.6, 0.45, -0.5), color = Color3.fromRGB(150, 60, 140), size = 1800 }, { dir = Vector3.new(0.7, 0.35, 0.4), color = Color3.fromRGB(40, 110, 150), size = 1500 } } do
+		local att = new("Attachment", { Position = n.dir.Unit * SKY_DIST, Parent = skyAnchor })
+		local bb = new("BillboardGui", { Size = UDim2.fromScale(n.size, n.size * 0.6), LightInfluence = 0, MaxDistance = 1e6, Parent = att })
+		softBlob(bb, n.color, 0.16, 12)
+		softBlob(bb, n.color:Lerp(Color3.new(1, 1, 1), 0.3), 0.08, -30)
+		table.insert(skyBoards, bb)
+	end
+end
+
+-- Schwarzes Loch: Schatten, Photonenring, gekrümmte Akkretionsscheibe (vorn und hinten), Doppler-Helligkeit
+local blackHole = { gui = nil :: BillboardGui?, scale = nil :: UIScale?, disks = {} :: { UIGradient }, motes = {} :: { any }, shown = 0 }
+local function buildBlackHole()
+	local bh = Config.BlackHole
+	local anchor = new("Part", { Name = "BlackHoleVisual", Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Transparency = 1, Size = Vector3.one, Position = bh.position, Parent = workspace })
+	local gui = new("BillboardGui", { Size = UDim2.fromScale(bh.size, bh.size), LightInfluence = 0, MaxDistance = 1e6, Enabled = false, Parent = anchor })
+	local holder = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = gui })
+	local scale = new("UIScale", { Scale = 0.2, Parent = holder })
+	local function ellipse(parent: Instance, w: number, h: number, thick: number, z: number, colors: ColorSequence): UIGradient
+		local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(w, h), BackgroundTransparency = 1, ZIndex = z, Parent = parent }, { Kit.round() })
+		local st = new("UIStroke", { Thickness = thick, Color = Color3.new(1, 1, 1), Parent = f })
+		local g = new("UIGradient", { Color = colors, Parent = st })
+		return g
+	end
+	local hot = ColorSequence.new({ ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 250, 235)), ColorSequenceKeypoint.new(0.35, Color3.fromRGB(255, 190, 110)), ColorSequenceKeypoint.new(0.7, Color3.fromRGB(200, 80, 30)), ColorSequenceKeypoint.new(1, Color3.fromRGB(90, 20, 10)) })
+	-- weiches Leuchten ganz außen
+	softBlob(holder, Color3.fromRGB(255, 140, 70), 0.12, 0)
+	-- gelinste Rückseite der Scheibe: Ring über und unter dem Schatten
+	table.insert(blackHole.disks, ellipse(holder, 0.5, 0.5, 14, 2, hot))
+	-- Rückseite der Scheibe (hinter dem Loch)
+	table.insert(blackHole.disks, ellipse(holder, 0.96, 0.2, 22, 1, hot))
+	-- Schatten
+	new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.4, 0.4), BackgroundColor3 = Color3.new(0, 0, 0), ZIndex = 3, Parent = holder }, { Kit.round() })
+	-- Photonenring: dünn und grell
+	local photon = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.42, 0.42), BackgroundTransparency = 1, ZIndex = 4, Parent = holder }, { Kit.round() })
+	new("UIStroke", { Thickness = 3, Color = Color3.fromRGB(255, 240, 220), Transparency = 0.1, Parent = photon })
+	-- Vorderseite der Scheibe: nur die untere Hälfte liegt vor dem Schatten
+	local front = new("Frame", { Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromScale(1, 0.5), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 5, Parent = holder })
+	local inner = new("Frame", { Position = UDim2.fromScale(0, -1), Size = UDim2.fromScale(1, 2), BackgroundTransparency = 1, ZIndex = 5, Parent = front })
+	table.insert(blackHole.disks, ellipse(inner, 0.96, 0.2, 22, 5, hot))
+	table.insert(blackHole.disks, ellipse(inner, 0.7, 0.13, 10, 6, hot))
+	blackHole.gui = gui
+	blackHole.scale = scale
+	-- Funken, die spiralförmig hineingezogen werden
+	local folder = new("Folder", { Name = "BlackHoleMotes", Parent = workspace })
+	local rng = Random.new(9)
+	for i = 1, 36 do
+		local mote = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Shape = Enum.PartType.Ball, Size = Vector3.one * rng:NextNumber(3, 7), Material = Enum.Material.Neon, Color = if i % 3 == 0 then Color3.fromRGB(255, 220, 160) else Color3.fromRGB(255, 140, 70), Transparency = 1, Parent = folder })
+		table.insert(blackHole.motes, { part = mote, t = rng:NextNumber(), speed = rng:NextNumber(0.05, 0.12), angle = rng:NextNumber(0, math.pi * 2), tilt = rng:NextNumber(-0.15, 0.15) })
+	end
+end
+buildBlackHole()
+
+local function updateBlackHole(now: number, dt: number, inHub: boolean)
+	local warning = workspace:GetAttribute("BlackHoleWarning")
+	local active = blackHoleActive()
+	local target = if active then 1 elseif warning then 0.35 else 0
+	if not inHub then
+		target = 0
+	end
+	blackHole.shown += (target - blackHole.shown) * math.clamp(dt * 0.8, 0, 1)
+	local gui = blackHole.gui :: BillboardGui
+	gui.Enabled = blackHole.shown > 0.02
+	if not gui.Enabled then
+		for _, m in blackHole.motes do
+			m.part.Transparency = 1
+		end
+		return
+	end
+	local scale = blackHole.scale :: UIScale
+	scale.Scale = 0.2 + blackHole.shown * 0.8 + math.sin(now * 0.7) * 0.01
+	for i, g in blackHole.disks do
+		-- Doppler: die auf uns zukommende Seite (links) ist heller
+		g.Rotation = 180 + math.sin(now * 0.3 + i) * 6
+		g.Offset = Vector2.new(math.sin(now * 0.9 + i) * 0.05, 0)
+	end
+	local center = Config.BlackHole.position
+	local radius = Config.BlackHole.size * 0.48
+	for _, m in blackHole.motes do
+		m.t += dt * m.speed
+		if m.t > 1 then
+			m.t = 0
+		end
+		local r = radius * (1 - m.t) + 12
+		m.angle += dt * (0.6 + 2.4 * m.t)
+		local pos = center + Vector3.new(math.cos(m.angle) * r, math.sin(m.angle) * r * m.tilt, math.sin(m.angle) * r * 0.25)
+		m.part.Position = pos
+		m.part.Transparency = 1 - blackHole.shown * (0.2 + 0.8 * math.sin(m.t * math.pi))
+	end
+end
+
+-- Lebendiges Licht: flackernde Kerzen, blinzelnde Augen, treibende Irrlichter
+local flickers: { [BasePart]: { light: Light?, base: number, transp: number, phase: number } } = {}
+local blinkers: { BasePart } = {}
+local floats: { [BasePart]: { base: CFrame, phase: number } } = {}
+local function track(d: Instance)
+	if not d:IsA("BasePart") then
+		return
+	end
+	if d:GetAttribute("Flicker") then
+		local l = d:FindFirstChildWhichIsA("Light")
+		flickers[d] = { light = l, base = if l then l.Brightness else 0, transp = d.Transparency, phase = math.random() * 10 }
+	elseif d:GetAttribute("Blink") then
+		table.insert(blinkers, d)
+	elseif d:GetAttribute("Float") then
+		floats[d] = { base = d.CFrame, phase = math.random() * 6 }
+	end
+end
 task.spawn(function()
 	local map = workspace:WaitForChild("Map", 30)
 	if not map then
 		return
 	end
-	local earth = map:WaitForChild("Earth", 30)
-	if earth then
-		for _, name in { "Aurora", "Aurora2" } do
-			local f = earth:WaitForChild(name, 10)
-			if f then
-				for _, p in f:GetChildren() do
-					if p:IsA("BasePart") then
-						table.insert(living.aurora, p)
-					end
-				end
-			end
-		end
-		local rings = earth:WaitForChild("LaunchRings", 10)
-		if rings then
-			for _, p in rings:GetChildren() do
-				if p:IsA("BasePart") then
-					table.insert(living.rings, p)
-				end
-			end
-		end
+	for _, d in map:GetDescendants() do
+		track(d)
 	end
-	local planet1 = map:WaitForChild("Planet_1", 30)
-	local floaters = planet1 and planet1:WaitForChild("Floaters", 10)
-	if floaters then
-		for _, p in floaters:GetChildren() do
-			if p:IsA("BasePart") then
-				table.insert(living.floaters, { part = p, base = p.CFrame, phase = math.random() * 6 })
-			end
+	map.DescendantAdded:Connect(track)
+	map.DescendantRemoving:Connect(function(d)
+		if d:IsA("BasePart") then
+			flickers[d] = nil
+			floats[d] = nil
 		end
-	end
+	end)
 end)
 
-local envAcc, livingAcc = 0, 0
+-- Schneebälle: jeder Client rollt die Bälle aller Spieler selbst (kein Ruckeln über das Netzwerk)
+local ballFolder = new("Folder", { Name = "ClientSnowballs", Parent = workspace })
+local balls: { [Player]: { part: BasePart, skin: string, last: Vector3, rot: CFrame } } = {}
+local function updateBalls(dt: number)
+	for _, p in Players:GetPlayers() do
+		local character = p.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local snow = p:GetAttribute("Snow") or 0
+		local skin = p:GetAttribute("BallSkin") or "snow"
+		local b = balls[p]
+		local show = root ~= nil and snow > 0 and math.abs(root.Position.X) < 400 and root.Position.Y < 120 and not root.Anchored
+		if not show then
+			if b then
+				b.part:Destroy()
+				balls[p] = nil
+			end
+			continue
+		end
+		local r = root :: BasePart
+		if b and b.skin ~= skin then
+			b.part:Destroy()
+			b = nil
+		end
+		if not b then
+			local part = Models.Snowball(2, skin)
+			part.Name = p.Name
+			part.CanCollide = false
+			part.CanQuery = false
+			part.CanTouch = false
+			part.Anchored = true
+			for _, d in part:GetDescendants() do
+				if d:IsA("BasePart") then
+					d.CanCollide = false
+					d.CanQuery = false
+					d.CanTouch = false
+				end
+			end
+			part.Parent = ballFolder
+			b = { part = part, skin = skin, last = r.Position, rot = CFrame.identity }
+			balls[p] = b
+		end
+		local bb = b :: any
+		local d = Config.BallDiameter(snow)
+		if math.abs(bb.part.Size.X - d) > 0.01 then
+			Models.ResizeSnowball(bb.part, bb.part.Size.X + (d - bb.part.Size.X) * math.clamp(dt * 6, 0, 1))
+		end
+		local size = bb.part.Size.X
+		local look = r.CFrame.LookVector * Vector3.new(1, 0, 1)
+		look = if look.Magnitude > 0.01 then look.Unit else Vector3.new(0, 0, -1)
+		local pos = Vector3.new(r.Position.X, size / 2, r.Position.Z) + look * (size / 2 + 2)
+		local moved = (pos - bb.last) * Vector3.new(1, 0, 1)
+		if moved.Magnitude > 0.01 and moved.Magnitude < 20 then
+			bb.rot = CFrame.fromAxisAngle(Vector3.yAxis:Cross(moved.Unit), moved.Magnitude / (size / 2)) * bb.rot
+		end
+		bb.last = pos
+		bb.part.CFrame = CFrame.new(pos) * bb.rot
+	end
+	for p, b in balls do
+		if not p.Parent then
+			b.part:Destroy()
+			balls[p] = nil
+		end
+	end
+end
+
+-- Jagd: Herzschlag, rote Ränder und ein Leitstrahl zum Lichtkreis
+local heartbeat = new("Sound", { SoundId = "rbxasset://sounds/heartbeat.wav", Looped = true, Volume = 0, Parent = SoundService })
+local huntVignette: Frame? = nil
+local function safePoint(): Vector3?
+	if not state then
+		return nil
+	end
+	if state.planet > 0 then
+		local def = Config.Planets[state.planet]
+		return def.position + Vector3.new(0, 3, def.radius * 0.78)
+	end
+	return Vector3.new(0, 3, 0)
+end
+
+local function huntDanger(root: BasePart): number
+	local folder = monstersFolder or workspace:FindFirstChild("Monsters")
+	monstersFolder = folder
+	if not folder then
+		return 0
+	end
+	local danger = 0
+	for _, m in folder:GetChildren() do
+		if m:GetAttribute("Hunter") == player.UserId and m:IsA("Model") then
+			local d = (m:GetPivot().Position - root.Position).Magnitude
+			danger = math.max(danger, math.clamp(1 - (d - 4) / 50, 0.15, 1))
+		end
+	end
+	return danger
+end
+
+local envAcc, livingAcc, aimAcc, photoLock = 0, 0, 0, 0
+local danger = 0
 RunService.RenderStepped:Connect(function(dt)
 	local character = player.Character
 	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 	local root = getRoot()
 	local now = os.clock()
+	local camPos = camera.CFrame.Position
 
-	snowAnchor.CFrame = CFrame.new(camera.CFrame.Position + Vector3.new(0, 40, 0))
+	snowAnchor.CFrame = CFrame.new(camPos + Vector3.new(0, 40, 0))
+	skyAnchor.CFrame = CFrame.new(camPos)
 
 	if humanoid then
 		if now < shakeUntil then
@@ -2432,36 +2820,128 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 	end
 
-	-- lebendige Welt (10 × pro Sekunde reicht für ruhige Bewegungen)
-	livingAcc += dt
-	if livingAcc >= 0.1 then
-		livingAcc = 0
-		local camPos = camera.CFrame.Position
-		if camPos.Y < 600 then
-			for i, p in living.aurora do
-				p.Transparency = 0.8 + 0.1 * math.sin(now * 0.5 + (p:GetAttribute("Phase") or i))
-			end
-			for i, p in living.rings do
-				p.Transparency = 0.2 + 0.35 * (0.5 + 0.5 * math.sin(now * 3 - i * 0.04))
+	-- Sucher: scharfstellen, solange FOTO gehalten wird
+	if focusing and ui.finder then
+		ui.finder.Visible = true
+		local target = findPhotoTarget()
+		if target ~= focusTarget then
+			focusTarget = target
+			focusProgress = 0
+			if target then
+				R.Focus:FireServer(true)
 			end
 		end
-		if #living.floaters > 0 and (camPos - living.floaters[1].base.Position).Magnitude < 500 then
-			for _, f in living.floaters do
-				f.part.CFrame = f.base * CFrame.new(0, math.sin(now * 0.8 + f.phase) * 1.5, 0) * CFrame.Angles(0, now * 0.4 + f.phase, 0)
+		if target and now >= photoLock then
+			local id = target:GetAttribute("EnemyId") :: string
+			local def = Config.Enemies[id]
+			local need = Config.FocusTime(id, if state then state.upgrades.lens or 0 else 0, myCamera().focus)
+			focusProgress = math.min(1, focusProgress + dt / need)
+			local height = target:GetAttribute("Height") or 6
+			local sp, onScreen = camera:WorldToScreenPoint(target:GetPivot().Position + Vector3.new(0, height * 0.55, 0))
+			ui.finderTarget.Visible = onScreen
+			ui.finderTarget.Position = UDim2.fromOffset(sp.X, sp.Y)
+			local ring = 70 + (1 - focusProgress) * 110
+			ui.finderTarget.Size = UDim2.fromOffset(px(ring), px(ring))
+			ui.finderStroke.Color = if focusProgress >= 0.98 then PAL.GoldBright else PAL.Ice
+			ui.finderName.Text = (if def then def.name .. " · " .. def.rarity else "?")
+			ui.finderInfo.Text = string.format("SCHARFSTELLEN  %d %%", math.floor(focusProgress * 100))
+			if focusProgress >= 1 then
+				photoLock = now + 0.8
+				focusProgress = 0
+				R.Photo:FireServer(camera.CFrame.LookVector, target:GetAttribute("Uid"))
 			end
+		else
+			focusProgress = math.max(0, focusProgress - dt * Config.Photo.decay)
+			ui.finderTarget.Visible = false
+			ui.finderInfo.Text = if target then "BLITZ LÄDT …" else "KEIN MONSTER IM SUCHER – NÄHER RAN, DIREKT ANSEHEN"
 		end
-		for _, model in CollectionService:GetTagged("GalleryDisplay") do
-			local base = model:GetAttribute("BaseCF")
-			if model:IsA("Model") and typeof(base) == "CFrame" and (base.Position - camPos).Magnitude < 150 then
-				local style = model:GetAttribute("Style")
-				local phase = base.Position.X * 0.13
-				local floaty = style == "wraith" or style == "witch"
-				local lift = if floaty then 0.8 + math.sin(now * 1.6 + phase) * 0.5 else math.max(0, math.sin(now * 1.8 + phase)) * 0.12
-				local sway = math.sin(now * 0.7 + phase) * 0.12
-				model:PivotTo(base * CFrame.new(0, lift, 0) * CFrame.Angles(0, sway, 0))
+		ui.photoRingStroke.Transparency = 1 - focusProgress
+	elseif ui.finder and ui.finder.Visible then
+		ui.finder.Visible = false
+		ui.photoRingStroke.Transparency = 1
+	end
+
+	-- Blickrichtung an den Server (Monster schleichen nur, wenn du wegsiehst)
+	aimAcc += dt
+	if aimAcc >= 0.2 and (inDimension() or blackHoleActive()) then
+		aimAcc = 0
+		R.Aim:FireServer(camera.CFrame.LookVector)
+	end
+
+	-- Jagd-Anzeige
+	if root then
+		local target = huntDanger(root)
+		danger += (target - danger) * math.clamp(dt * 4, 0, 1)
+		heartbeat.Volume = danger * 0.9
+		heartbeat.PlaybackSpeed = 0.9 + danger * 0.7
+		if danger > 0.02 and not heartbeat.IsPlaying then
+			heartbeat:Play()
+		elseif danger <= 0.02 and heartbeat.IsPlaying then
+			heartbeat:Stop()
+		end
+		if ui.overlay then
+			if not huntVignette or huntVignette.Parent ~= ui.overlay then
+				huntVignette = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 49, Parent = ui.overlay })
+				for k = 0, 3 do
+					new("Frame", { AnchorPoint = Vector2.new(if k == 1 then 1 else 0, if k == 3 then 1 else 0), Position = UDim2.fromScale(if k == 1 then 1 else 0, if k == 3 then 1 else 0), Size = if k % 2 == 0 then UDim2.fromScale(1, 0.25) else UDim2.fromScale(0.2, 1), BackgroundColor3 = PAL.Red, BorderSizePixel = 0, ZIndex = 49, Parent = huntVignette }, {
+						new("UIGradient", { Rotation = ({ 90, 180, 270, 0 })[k + 1], Transparency = NumberSequence.new(0, 1) }),
+					})
+				end
+			end
+			local pulse = danger * (0.55 + 0.45 * math.abs(math.sin(now * (3 + danger * 5))))
+			for _, f in (huntVignette :: Frame):GetChildren() do
+				if f:IsA("Frame") then
+					f.BackgroundTransparency = 1 - pulse * 0.6
+				end
 			end
 		end
 	end
+
+	-- lebendige Welt (10 × pro Sekunde reicht)
+	livingAcc += dt
+	if livingAcc >= 0.1 then
+		local step = livingAcc
+		livingAcc = 0
+		for p, f in flickers do
+			if (p.Position - camPos).Magnitude < 260 then
+				local n = 0.75 + 0.25 * math.sin(now * 9 + f.phase) * math.sin(now * 3.3 + f.phase * 2)
+				if math.random() < 0.015 then
+					n = 0.1
+				end
+				if f.light then
+					(f.light :: Light).Brightness = f.base * n
+				end
+				p.Transparency = math.clamp(f.transp + (1 - n) * 0.5, 0, 1)
+			end
+		end
+		for _, p in blinkers do
+			if p.Parent then
+				p.Transparency = if math.sin(now * 0.9 + p.Position.X) > 0.93 then 1 else 0
+			end
+		end
+		for p, f in floats do
+			p.CFrame = f.base * CFrame.new(math.sin(now * 0.5 + f.phase) * 2, math.sin(now * 0.9 + f.phase) * 1.2, math.cos(now * 0.4 + f.phase) * 2)
+		end
+		for _, model in CollectionService:GetTagged("GalleryDisplay") do
+			local base = model:GetAttribute("BaseCF")
+			if model:IsA("Model") and typeof(base) == "CFrame" and (base.Position - camPos).Magnitude < 120 then
+				local style = model:GetAttribute("Style")
+				local phase = base.Position.X * 0.13 + base.Position.Z * 0.07
+				local floaty = style == "wraith" or style == "witch"
+				local lift = if floaty then 0.6 + math.sin(now * 1.2 + phase) * 0.4 else 0
+				-- sie stehen still – und drehen manchmal ganz langsam den Kopf zu dir
+				local toCam = (camPos - base.Position) * Vector3.new(1, 0, 1)
+				local turn = 0
+				if toCam.Magnitude < 30 and toCam.Magnitude > 0.1 then
+					local localDir = base:VectorToObjectSpace(toCam.Unit)
+					turn = math.clamp(math.atan2(-localDir.X, -localDir.Z), -0.7, 0.7)
+				end
+				model:PivotTo(base * CFrame.new(0, lift, 0) * CFrame.Angles(0, turn + math.sin(now * 0.3 + phase) * 0.04, 0))
+			end
+		end
+		updateBlackHole(now, step, state == nil or state.planet == 0)
+	end
+	updateBalls(dt)
 
 	envAcc += dt
 	if envAcc < 0.25 or not root or not humanoid then
@@ -2469,40 +2949,28 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 	envAcc = 0
 	local onPlanet = state ~= nil and state.planet > 0
-	local inSpace = root.Position.Y > 500 and not onPlanet
-	snowfall.Enabled = not inSpace and (not onPlanet or state.planet == 1)
-	setEnvironment(if onPlanet then state.planet elseif inSpace then -1 else 0)
+	snowfall.Enabled = not onPlanet or state.planet == 1
+	setEnvironment(if onPlanet then state.planet else 0)
 
 	-- Kamera weiter weg, wenn der Schneeball groß ist
 	local minZoom = 0.5
-	if state and state.snow > 0 and root.Position.Y < 300 then
-		minZoom = math.clamp(Config.BallDiameter(state.snow) * 2.4 + 8, 0.5, 70)
+	if state and state.snow > 0 and not onPlanet then
+		minZoom = math.clamp(Config.BallDiameter(state.snow) * 2.4 + 8, 0.5, 60)
 	end
 	if player.CameraMinZoomDistance ~= minZoom then
 		player.CameraMinZoomDistance = minZoom
 	end
 
-	local jump = 50
-	for _, def in Config.Planets do
-		local offset = root.Position - def.position
-		if Vector3.new(offset.X, 0, offset.Z).Magnitude < def.radius + 20 and offset.Y > -30 and offset.Y < 200 then
-			jump = def.jumpPower
-		end
-	end
-	humanoid.UseJumpPower = true
-	if humanoid.JumpPower ~= jump then
-		humanoid.JumpPower = jump
-	end
-
-	-- Waffe automatisch in die Hand auf Planeten
+	-- Kamera in die Hand, wo es Monster gibt
 	local tool = character:FindFirstChildOfClass("Tool")
-	if onPlanet and not tool then
+	local needCamera = onPlanet or blackHoleActive()
+	if needCamera and not tool then
 		local backpack = player:FindFirstChildOfClass("Backpack")
 		local item = backpack and backpack:FindFirstChildOfClass("Tool")
 		if item then
 			humanoid:EquipTool(item)
 		end
-	elseif not onPlanet and tool and not inSpace then
+	elseif not needCamera and tool then
 		humanoid:UnequipTools()
 	end
 
@@ -2510,27 +2978,35 @@ RunService.RenderStepped:Connect(function(dt)
 		if context() ~= ui.actionKey then
 			refresh()
 		end
-		updateGuide(if state.tutorial then state.tutorial.target else nil)
+		local hunted = danger > 0.05 or (state.carry and #state.carry.list > 0)
+		updateGuide(if hunted then safePoint() elseif state.tutorial then state.tutorial.target else nil)
 	end
 end)
 
--- Tastatur am PC
+-- Tastatur am PC: E halten = Foto, F = Notblitz
 local KEYS = { [Enum.KeyCode.B] = "Base", [Enum.KeyCode.P] = "Planets", [Enum.KeyCode.C] = "Collection", [Enum.KeyCode.G] = "Collection", [Enum.KeyCode.J] = "Quests", [Enum.KeyCode.V] = "Weapons", [Enum.KeyCode.N] = "Shop" }
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
 		return
 	end
 	local key = input.KeyCode
-	if key == Enum.KeyCode.F then
-		useAbility()
-	elseif key == Enum.KeyCode.Q then
-		dodge()
+	if key == Enum.KeyCode.E then
+		startFocus()
+	elseif key == Enum.KeyCode.F then
+		if os.clock() >= abilityReadyAt then
+			R.Emergency:FireServer()
+		end
 	elseif KEYS[key] then
 		openWindow(KEYS[key], if key == Enum.KeyCode.G then "Eier" else nil)
 	elseif key == Enum.KeyCode.H then
 		R.Teleport:FireServer("base")
 	elseif key == Enum.KeyCode.Escape then
 		closeWindows()
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.E then
+		stopFocus()
 	end
 end)
 

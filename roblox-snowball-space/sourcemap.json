@@ -7,6 +7,13 @@
             {
               "className": "ModuleScript",
               "filePaths": [
+                "src/ReplicatedStorage/Shared/Cameras.luau"
+              ],
+              "name": "Cameras"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
                 "src/ReplicatedStorage/Shared/Config.luau"
               ],
               "name": "Config"
@@ -52,13 +59,6 @@
                 "src/ReplicatedStorage/Shared/Util.luau"
               ],
               "name": "Util"
-            },
-            {
-              "className": "ModuleScript",
-              "filePaths": [
-                "src/ReplicatedStorage/Shared/Weapons.luau"
-              ],
-              "name": "Weapons"
             }
           ],
           "className": "Folder",
@@ -89,9 +89,9 @@
             {
               "className": "ModuleScript",
               "filePaths": [
-                "src/ServerScriptService/Modules/CombatService.luau"
+                "src/ServerScriptService/Modules/BlackHoleService.luau"
               ],
-              "name": "CombatService"
+              "name": "BlackHoleService"
             },
             {
               "className": "ModuleScript",

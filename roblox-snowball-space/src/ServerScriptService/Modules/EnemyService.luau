@@ -1,238 +1,266 @@
--- EnemyService: Spawnen, KI mit angekündigten Angriffen, Bosse mit Spezialattacken, Treffer, Einfangen.
--- Die gesamte Kampfberechnung läuft auf dem Server. Optische Effekte schickt ctx.FX an die Clients in der Nähe.
+-- EnemyService: Monster in den Dimensionen – und die Foto-Mechanik.
+--   Ruhe:    Monster wandern, drehen den Kopf zu dir. Seltene schleichen näher, wenn du wegschaust. Sie greifen NIE von selbst an.
+--   Foto:    FOTO halten, bis der Sucher scharf ist (Server prüft Reichweite, Blickkegel, Sichtlinie, Fokuszeit).
+--   Blitz:   Das Monster ist kurz geblendet – dann JAGT es dich. Tempo = dein Lauftempo × Faktor (<1): immer schaffbar, aber knapp.
+--   Rettung: Erreichst du den Lichtkreis, ist das Foto gerettet: das Monster erscheint auf einem Podest deiner Scheune.
+--   Gefangen: Schreck-Moment, mitgetragene Fotos sind verloren, du wachst im Lichtkreis auf. Kein Tod, kein Blut.
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
-local TweenService = game:GetService("TweenService")
-local Debris = game:GetService("Debris")
 
 local Config = require(ReplicatedStorage.Shared.Config)
-local Util = require(ReplicatedStorage.Shared.Util)
-local Weapons = require(ReplicatedStorage.Shared.Weapons)
+local Cameras = require(ReplicatedStorage.Shared.Cameras)
 local Models = require(ReplicatedStorage.Shared.Models)
 
 local EnemyService = {}
 
 type Enemy = {
+	uid: number,
 	id: string,
 	def: Config.EnemyDef,
 	model: Model,
 	planet: any,
-	hp: number,
-	maxHp: number,
 	pos: Vector3,
 	yaw: CFrame,
+	home: Vector3,
 	wander: Vector3?,
-	lastAttack: number,
-	nextSpecial: number,
-	specialIndex: number,
+	state: string, -- "idle" | "stunned" | "hunt"
+	stunUntil: number,
+	hunter: Player?,
 	isBoss: boolean,
 	isEvent: boolean,
 	isAmbush: boolean,
-	lastHitBy: Player?,
-	attackers: { [Player]: number },
-	fill: Frame,
-	hpText: TextLabel,
+	isVoid: boolean,
+	bornAt: number,
 	height: number,
 	phase: number,
+	lungeUntil: number,
+	nextLunge: number,
 	dead: boolean,
-	-- Zustände
-	stunUntil: number,
-	slowUntil: number,
-	windup: { at: Vector3, radius: number, resolve: number, damage: number, kind: string, dir: Vector3?, length: number? }?,
-	charge: { from: Vector3, to: Vector3, start: number, duration: number, hit: { [Player]: boolean } }?,
-	summoned: { [number]: boolean },
 }
 
-export type HitShape = {
-	kind: string, -- "cone" | "circle" | "line"
-	origin: Vector3,
-	dir: Vector3?,
-	range: number,
-	arc: number?,
-	width: number?,
-}
-
-export type HitOptions = {
-	damage: number,
-	critChance: number,
-	critMult: number,
-	knockback: number,
-	stun: number?,
-	slow: number?,
-	execute: number?,
-	maxTargets: number?,
-}
+type Carried = { uid: number, id: string, enemy: Enemy, boss: boolean, event: boolean }
 
 local ctx: any
 local enemies: { Enemy } = {}
+local byUid: { [number]: Enemy } = {}
+local nextUid = 0
+local folder: Folder
+local hubPlanet: any
 local bossNextSpawn: { [number]: number } = {}
 local bossAlive: { [number]: boolean } = {}
 local eventBossNext = 0
 local eventBossAlive = false
 local rng = Random.new()
 
+local carried: { [Player]: { Carried } } = {}
+local focusStart: { [Player]: number } = {}
+local aims: { [Player]: { dir: Vector3, t: number } } = {}
+local lastPhoto: { [Player]: number } = {}
+local emergencyReady: { [Player]: number } = {}
+local catching: { [Player]: boolean } = {}
+
 local TICK = 1 / 20
 local FLAT = Vector3.new(1, 0, 1)
+local P = Config.Photo
 
 ----------------------------------------------------------------------
--- Aufbau
+-- Hilfen
 ----------------------------------------------------------------------
-local function makeHealthBar(enemy: Enemy, root: BasePart)
-	local def = enemy.def
-	local color = Config.RarityColors[def.rarity] or Color3.new(1, 1, 1)
-	local gui = Instance.new("BillboardGui")
-	-- Größe in Studs: wirkt aus jeder Entfernung gleich groß zur Figur
-	gui.Size = if enemy.isBoss then UDim2.fromScale(16, 3) else UDim2.fromScale(6.5, 1.5)
-	gui.StudsOffset = Vector3.new(0, enemy.height * 0.5 + (if enemy.isBoss then 2.5 else 1.2), 0)
-	gui.MaxDistance = if enemy.isBoss then 500 else 120
-	gui.LightInfluence = 0
-	gui.Parent = root
-
-	local name = Instance.new("TextLabel")
-	name.Size = UDim2.fromScale(1, 0.52)
-	name.BackgroundTransparency = 1
-	name.Text = (if enemy.isBoss then "👑 " elseif def.rarity == "Secret" then "✨ " else "") .. def.name
-	name.TextColor3 = color
-	name.TextScaled = true
-	name.Font = Enum.Font.FredokaOne
-	name.TextStrokeTransparency = 0.2
-	name.Parent = gui
-
-	local bg = Instance.new("Frame")
-	bg.Size = UDim2.fromScale(1, 0.4)
-	bg.Position = UDim2.fromScale(0, 0.58)
-	bg.BackgroundColor3 = Color3.fromRGB(20, 20, 28)
-	bg.BorderSizePixel = 0
-	bg.Parent = gui
-	local corner = Instance.new("UICorner")
-	corner.CornerRadius = UDim.new(0.5, 0)
-	corner.Parent = bg
-	local strokeLine = Instance.new("UIStroke")
-	strokeLine.Color = color
-	strokeLine.Thickness = 1.5
-	strokeLine.Parent = bg
-
-	local fill = Instance.new("Frame")
-	fill.Size = UDim2.fromScale(1, 1)
-	fill.BackgroundColor3 = if enemy.isBoss then Color3.fromRGB(255, 60, 70) else Color3.fromRGB(235, 70, 70)
-	fill.BorderSizePixel = 0
-	fill.Parent = bg
-	local corner2 = Instance.new("UICorner")
-	corner2.CornerRadius = UDim.new(0.5, 0)
-	corner2.Parent = fill
-
-	local hpText = Instance.new("TextLabel")
-	hpText.Size = UDim2.fromScale(1, 1)
-	hpText.BackgroundTransparency = 1
-	hpText.Text = Util.Format(enemy.hp)
-	hpText.TextColor3 = Color3.new(1, 1, 1)
-	hpText.TextScaled = true
-	hpText.Font = Enum.Font.FredokaOne
-	hpText.TextStrokeTransparency = 0.4
-	hpText.ZIndex = 2
-	hpText.Parent = bg
-
-	enemy.fill = fill
-	enemy.hpText = hpText
+local function flatDist(a: Vector3, b: Vector3): number
+	return ((a - b) * FLAT).Magnitude
 end
 
-local function randomPointOnPlanet(planet: any, minDistFromLanding: number): Vector3
-	for _ = 1, 20 do
-		local a = rng:NextNumber(0, math.pi * 2)
-		local d = math.sqrt(rng:NextNumber()) * (planet.radius - 15)
-		local p = planet.center + Vector3.new(math.cos(a) * d, 0, math.sin(a) * d)
-		if ((p - planet.landing.Position) * FLAT).Magnitude > minDistFromLanding then
+local function safeRadius(planet: any): number
+	return if planet.index == 0 then Config.HubSafeRadius else P.safeRadius
+end
+
+local function clampToArea(planet: any, p: Vector3): Vector3
+	local r = planet.radius - 6
+	local c = planet.center
+	return Vector3.new(math.clamp(p.X, c.X - r, c.X + r), c.Y, math.clamp(p.Z, c.Z - r, c.Z + r))
+end
+
+-- Monster betreten den Lichtkreis nie
+local function keepOutOfLight(planet: any, p: Vector3): Vector3
+	local off = (p - planet.safe) * FLAT
+	local minD = safeRadius(planet) + 2.5
+	if off.Magnitude < minD then
+		local dir = if off.Magnitude > 0.01 then off.Unit else Vector3.new(1, 0, 0)
+		return planet.safe + dir * minD + Vector3.new(0, p.Y - planet.safe.Y, 0)
+	end
+	return p
+end
+
+local function randomPoint(planet: any, minDistFromSafe: number): Vector3
+	for _ = 1, 25 do
+		local r = planet.radius - 12
+		local p = planet.center + Vector3.new(rng:NextNumber(-r, r), 0, rng:NextNumber(-r, r))
+		if flatDist(p, planet.safe) > minDistFromSafe then
 			return p
 		end
 	end
 	return planet.center
 end
 
-local function addRarityGlow(model: Model, def: Config.EnemyDef)
-	local fx = Config.RarityFx[def.rarity] or 0
-	if fx < 2 then
-		return
+local function rootOf(player: Player): (BasePart?, Humanoid?)
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if root and humanoid and humanoid.Health > 0 then
+		return root, humanoid
 	end
+	return nil, nil
+end
+
+local function planetOf(player: Player): any
+	if ctx.Flying[player] then
+		return nil
+	end
+	local planet = ctx.LastPlanet[player]
+	if planet then
+		return planet
+	end
+	local root = rootOf(player)
+	if root and math.abs(root.Position.X) < 400 and math.abs(root.Position.Z) < 400 then
+		return hubPlanet
+	end
+	return nil
+end
+
+local function inLight(planet: any, pos: Vector3): boolean
+	return flatDist(pos, planet.safe) <= safeRadius(planet)
+end
+
+local function playersOn(planet: any): { Player }
+	local list = {}
+	for _, player in Players:GetPlayers() do
+		if planetOf(player) == planet and rootOf(player) then
+			table.insert(list, player)
+		end
+	end
+	return list
+end
+
+local function cameraOf(data: any): any
+	return Cameras.ById[data.equippedCamera] or Cameras.ById[Cameras.Default]
+end
+
+local function aimDir(player: Player, root: BasePart): Vector3
+	local a = aims[player]
+	if a and os.clock() - a.t < 1.5 then
+		return a.dir
+	end
+	return root.CFrame.LookVector
+end
+
+----------------------------------------------------------------------
+-- Aufbau
+----------------------------------------------------------------------
+local function addPresence(model: Model, def: Config.EnemyDef)
+	local fx = Config.RarityFx[def.rarity] or 0
 	local root = model.PrimaryPart :: BasePart
-	local color = Config.RarityColors[def.rarity]
-	local sparkle = Instance.new("ParticleEmitter")
-	sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	sparkle.Color = ColorSequence.new(color)
-	sparkle.LightEmission = 1
-	sparkle.Size = NumberSequence.new(0.8, 0)
-	sparkle.Rate = if fx >= 3 then 18 else 8
-	sparkle.Lifetime = NumberRange.new(0.8, 1.4)
-	sparkle.Speed = NumberRange.new(1, 3)
-	sparkle.SpreadAngle = Vector2.new(180, 180)
-	sparkle.Parent = root
-	local light = Instance.new("PointLight")
-	light.Color = color
-	light.Range = 14
-	light.Brightness = 2
-	light.Shadows = false
-	light.Parent = root
-	if fx >= 3 then
-		-- Mythic/Secret: leuchtende Kontur, auch im Getümmel sofort erkennbar
-		local outline = Instance.new("Highlight")
-		outline.FillTransparency = 1
-		outline.OutlineColor = color
-		outline.OutlineTransparency = 0.25
-		outline.DepthMode = Enum.HighlightDepthMode.Occluded
-		outline.Parent = model
+	if fx >= 2 then
+		local light = Instance.new("PointLight")
+		light.Color = Config.RarityColors[def.rarity]
+		light.Range = 10
+		light.Brightness = 0.6
+		light.Shadows = false
+		light.Parent = root
+	end
+	if fx >= 3 or def.boss then
+		-- Nebelschleier um große Monster
+		local mist = Instance.new("ParticleEmitter")
+		mist.Texture = "rbxasset://textures/particles/smoke_main.dds"
+		mist.Color = ColorSequence.new(Color3.fromRGB(20, 18, 26))
+		mist.Size = NumberSequence.new(3, 7)
+		mist.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.3, 0.7), NumberSequenceKeypoint.new(1, 1) })
+		mist.Rate = 4
+		mist.Lifetime = NumberRange.new(2, 3)
+		mist.Speed = NumberRange.new(0.5, 1.5)
+		mist.SpreadAngle = Vector2.new(180, 30)
+		mist.Parent = root
 	end
 end
 
 local function spawnEnemy(planet: any, id: string, isBoss: boolean, at: Vector3?, isAmbush: boolean?, isEvent: boolean?): Enemy
 	local def = Config.Enemies[id]
 	local model = Models.Build(id)
-	local pos = at or randomPointOnPlanet(planet, 45)
+	local pos = keepOutOfLight(planet, clampToArea(planet, at or randomPoint(planet, 50)))
 	local yaw = CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0)
 	model:PivotTo(CFrame.new(pos) * yaw)
-	local root = model.PrimaryPart :: BasePart
-
+	nextUid += 1
 	local enemy: Enemy = {
+		uid = nextUid,
 		id = id,
 		def = def,
 		model = model,
 		planet = planet,
-		hp = def.hp,
-		maxHp = def.hp,
 		pos = pos,
 		yaw = yaw,
+		home = pos,
 		wander = nil,
-		lastAttack = 0,
-		nextSpecial = os.clock() + 5,
-		specialIndex = 0,
+		state = "idle",
+		stunUntil = 0,
+		hunter = nil,
 		isBoss = isBoss,
 		isEvent = isEvent == true,
 		isAmbush = isAmbush == true,
-		lastHitBy = nil,
-		attackers = {},
-		fill = nil :: any,
-		hpText = nil :: any,
+		isVoid = id == Config.BlackHole.creature,
+		bornAt = os.clock(),
 		height = model:GetAttribute("Height") or 6,
 		phase = rng:NextNumber(0, 10),
+		lungeUntil = 0,
+		nextLunge = 0,
 		dead = false,
-		stunUntil = 0,
-		slowUntil = 0,
-		windup = nil,
-		charge = nil,
-		summoned = {},
 	}
-	makeHealthBar(enemy, root)
-	addRarityGlow(model, def)
-	model.Parent = planet.folder
+	model:SetAttribute("Uid", enemy.uid)
+	model:SetAttribute("EnemyId", id)
+	model:SetAttribute("Boss", isBoss)
+	model:SetAttribute("State", "idle")
+	model:SetAttribute("Planet", planet.index)
+	addPresence(model, def)
+	model.Parent = folder
 	table.insert(enemies, enemy)
+	byUid[enemy.uid] = enemy
 	return enemy
 end
 
--- normales Monster des Planeten, mit kleiner Chance auf eine Secret-Variante
+local function setState(enemy: Enemy, state: string)
+	enemy.state = state
+	enemy.model:SetAttribute("State", state)
+	enemy.model:SetAttribute("Hunter", if enemy.hunter then enemy.hunter.UserId else 0)
+end
+
+local function despawn(enemy: Enemy, vanish: boolean)
+	if enemy.dead then
+		return
+	end
+	enemy.dead = true
+	byUid[enemy.uid] = nil
+	local i = table.find(enemies, enemy)
+	if i then
+		table.remove(enemies, i)
+	end
+	if vanish then
+		ctx.FX(enemy.pos, { kind = "vanish", at = enemy.pos + Vector3.new(0, enemy.height * 0.5, 0), size = enemy.height })
+	end
+	if enemy.isBoss and not enemy.isEvent then
+		bossAlive[enemy.planet.index] = false
+		bossNextSpawn[enemy.planet.index] = os.clock() + Config.BossRespawnSeconds
+	elseif enemy.isEvent then
+		eventBossAlive = false
+	end
+	enemy.model:Destroy()
+end
+
+-- normales Monster der Dimension, mit kleiner Chance auf eine Secret-Variante (Glück-Boost verdoppelt sie)
 local function rollPlanetEnemy(planet: any): string
 	local secrets = planet.def.secrets
 	if secrets then
+		local mult = if workspace:GetAttribute("BlackHoleActive") then Config.BlackHole.secretMult else 1
 		for _, s in secrets do
-			if rng:NextNumber() < s.chance then
+			if rng:NextNumber() < s.chance * mult then
 				return s.id
 			end
 		end
@@ -240,233 +268,274 @@ local function rollPlanetEnemy(planet: any): string
 	return planet.def.enemies[rng:NextInteger(1, #planet.def.enemies)]
 end
 
-type Target = { player: Player, root: BasePart, humanoid: Humanoid }
+----------------------------------------------------------------------
+-- Gefangen / Gerettet
+----------------------------------------------------------------------
+local function releaseHunters(player: Player, stun: number)
+	local now = os.clock()
+	for _, enemy in enemies do
+		if enemy.hunter == player then
+			enemy.hunter = nil
+			enemy.stunUntil = now + stun
+			setState(enemy, "idle")
+			enemy.wander = enemy.home
+		end
+	end
+end
 
-local function playersOnPlanet(planet: any): { Target }
-	local list = {}
-	for _, player in Players:GetPlayers() do
-		local character = player.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-		if root and humanoid and humanoid.Health > 0 then
-			local offset = root.Position - planet.center
-			if Vector3.new(offset.X, 0, offset.Z).Magnitude <= planet.radius + 30 and offset.Y > -40 and offset.Y < 120 then
-				table.insert(list, { player = player, root = root, humanoid = humanoid })
+local function catchPlayer(player: Player, enemy: Enemy)
+	if catching[player] then
+		return
+	end
+	catching[player] = true
+	local data = ctx.Data.Get(player)
+	local lost = carried[player] and #carried[player] or 0
+	carried[player] = {}
+	player:SetAttribute("Carried", 0)
+	releaseHunters(player, 3)
+	if data then
+		data.stats.caught = (data.stats.caught or 0) + 1
+	end
+	local planet = enemy.planet
+	ctx.Remotes.FX:FireClient(player, { kind = "jumpscare", id = enemy.id, lost = lost })
+	ctx.Sound(player, "scream")
+	local root = rootOf(player)
+	if root then
+		root.Anchored = true
+	end
+	task.delay(1.6, function()
+		catching[player] = nil
+		local r = rootOf(player)
+		if r then
+			r.Anchored = false
+			local land = if planet.index == 0 then ctx.World.hubSpawn else planet.landing
+			r.Parent:PivotTo(land)
+			r.AssemblyLinearVelocity = Vector3.zero
+		end
+		if lost > 0 then
+			ctx.Notify(player, string.format("%s hat dich erwischt. %d Foto%s verloren. Tipp: Laufschuhe und Blitzbirne helfen beim Entkommen.", enemy.def.name, lost, if lost == 1 then "" else "s"), Color3.fromRGB(230, 110, 110))
+		end
+	end)
+	ctx.MarkDirty(player)
+end
+
+function EnemyService.Bank(player: Player)
+	local list = carried[player]
+	local data = ctx.Data.Get(player)
+	if not list or #list == 0 or not data then
+		return
+	end
+	carried[player] = {}
+	player:SetAttribute("Carried", 0)
+	local results = {}
+	local totalCoins = 0
+	for _, c in list do
+		local def = Config.Enemies[c.id]
+		local isNew = (data.monsters[c.id] or 0) == 0
+		data.monsters[c.id] = (data.monsters[c.id] or 0) + 1
+		data.discovered[c.id] = true
+		data.totalCaptured += 1
+		totalCoins += ctx.AddCoins(player, def.coins, true)
+		ctx.Progress.AddXp(player, if c.boss then Config.Xp.boss else Config.Xp.photo)
+		ctx.Progress.Track(player, "photo", c.id, 1)
+		if c.boss then
+			data.stats.bossKills = (data.stats.bossKills or 0) + 1
+			ctx.Progress.Track(player, "boss", c.id, 1)
+		end
+		if c.event then
+			local event = ctx.Events.Current()
+			if event and event.bossEgg then
+				ctx.Progress.Grant(player, { eggs = { [event.bossEgg] = 1 } }, event.name)
 			end
 		end
-	end
-	return list
-end
-
-----------------------------------------------------------------------
--- Schaden an Spielern (mit Ausweich-Unverwundbarkeit)
-----------------------------------------------------------------------
-local function damagePlayer(t: Target, amount: number, from: Vector3, knock: number)
-	if ctx.Combat.IsInvulnerable(t.player) then
-		ctx.FX(t.root.Position, { kind = "text", at = t.root.Position + Vector3.new(0, 4, 0), text = "AUSGEWICHEN!", color = Color3.fromRGB(150, 255, 200) }, t.player)
-		return
-	end
-	t.humanoid:TakeDamage(amount)
-	local away = (t.root.Position - from) * FLAT
-	local dir = if away.Magnitude > 0.1 then away.Unit else Vector3.new(0, 0, 1)
-	-- Rückstoß setzt der Client um (er besitzt die Physik seines Charakters)
-	ctx.Remotes.Hit:FireClient(t.player, amount, dir * knock + Vector3.new(0, if knock > 0 then knock * 0.6 else 0, 0))
-end
-
-local function inCircle(t: Target, at: Vector3, radius: number): boolean
-	return ((t.root.Position - at) * FLAT).Magnitude <= radius + 1.2 and math.abs(t.root.Position.Y - at.Y) < 14
-end
-
-local function distanceToSegment(p: Vector3, a: Vector3, b: Vector3): number
-	local ab = (b - a) * FLAT
-	local ap = (p - a) * FLAT
-	local len2 = ab:Dot(ab)
-	local t = if len2 > 0 then math.clamp(ap:Dot(ab) / len2, 0, 1) else 0
-	return (ap - ab * t).Magnitude
-end
-
-----------------------------------------------------------------------
--- Boss-Spezialangriffe
-----------------------------------------------------------------------
-local function bossSpecial(enemy: Enemy, targets: { Target }, now: number)
-	enemy.specialIndex += 1
-	local nearest: Target? = nil
-	local best = math.huge
-	for _, t in targets do
-		local d = ((t.root.Position - enemy.pos) * FLAT).Magnitude
-		if d < best then
-			nearest, best = t, d
+		-- Beute: die Geisterlinse vom Dunklen Weihnachtsmann
+		for _, cam in Cameras.List do
+			if cam.source == "drop" and not data.cameras[cam.id] and c.id == "dark_santa" then
+				data.cameras[cam.id] = true
+				ctx.Remotes.Reward:FireClient(player, { kind = "camera", id = cam.id })
+				ctx.Notify(player, "Beute: " .. cam.name .. "! Du findest sie unter „Kameras“.", cam.color)
+			end
 		end
+		table.insert(results, { id = c.id, new = isNew, coins = def.coins })
+		despawn(c.enemy, true)
 	end
-	local useCharge = enemy.specialIndex % 2 == 0 and nearest ~= nil and best > 12
-	if useCharge and nearest then
-		-- Sturmangriff: rote Linie, dann rast der Boss hindurch
-		local dir = ((nearest.root.Position - enemy.pos) * FLAT).Unit
-		local length = math.min(best + 14, 60)
-		local to = enemy.pos + dir * length
-		local fromCenter = (to - enemy.planet.center) * FLAT
-		if fromCenter.Magnitude > enemy.planet.radius - 8 then
-			to = enemy.planet.center + fromCenter.Unit * (enemy.planet.radius - 8)
-			to = Vector3.new(to.X, enemy.planet.center.Y, to.Z)
-		end
-		enemy.windup = { at = enemy.pos, radius = 5, resolve = now + 1.1, damage = enemy.def.damage * 1.4, kind = "charge", dir = dir, length = (to - enemy.pos).Magnitude }
-		ctx.FX(enemy.pos, { kind = "teleLine", from = enemy.pos, to = to, width = 8, duration = 1.1 })
+	data.stats.escapes = (data.stats.escapes or 0) + 1
+	releaseHunters(player, 0)
+	ctx.Remotes.Capture:FireClient(player, { kind = "bank", list = results, coins = totalCoins })
+	ctx.Sound(player, "bank")
+	ctx.Bases.Refresh(player)
+	ctx.UpdateLeaderstats(player)
+	ctx.MarkDirty(player)
+end
+
+function EnemyService.IsCarrying(player: Player): boolean
+	return carried[player] ~= nil and #carried[player] > 0
+end
+
+function EnemyService.CarryState(player: Player): any
+	local data = ctx.Data.Get(player)
+	local list = {}
+	for _, c in (carried[player] or {}) :: { Carried } do
+		table.insert(list, c.id)
+	end
+	return {
+		list = list,
+		max = if data then Config.Carry(data.upgrades.film or 0) else 2,
+		emergency = math.max(0, (emergencyReady[player] or 0) - os.clock()),
+	}
+end
+
+----------------------------------------------------------------------
+-- Fotografieren (Remotes aus Main)
+----------------------------------------------------------------------
+function EnemyService.Aim(player: Player, dir: Vector3)
+	aims[player] = { dir = dir.Unit, t = os.clock() }
+end
+
+function EnemyService.Focus(player: Player, on: boolean)
+	if on then
+		focusStart[player] = os.clock()
 	else
-		local radius = 14 + enemy.height
-		enemy.windup = { at = enemy.pos, radius = radius, resolve = now + 1.2, damage = enemy.def.damage * 1.3, kind = "stomp" }
-		ctx.FX(enemy.pos, { kind = "tele", at = enemy.pos, radius = radius, duration = 1.2, boss = true })
+		focusStart[player] = nil
 	end
 end
 
-local function summonMinions(enemy: Enemy)
-	local list = enemy.planet.def.enemies
-	for i = 1, 3 do
-		local a = i / 3 * math.pi * 2
-		spawnEnemy(enemy.planet, list[rng:NextInteger(1, #list)], false, enemy.pos + Vector3.new(math.cos(a) * 12, 0, math.sin(a) * 12), true)
+-- bestes Ziel im Sucher (dieselbe Regel nutzt der Client für die Anzeige)
+local function findTarget(player: Player, root: BasePart, dir: Vector3, range: number): Enemy?
+	local planet = planetOf(player)
+	if not planet then
+		return nil
 	end
-	ctx.FX(enemy.pos, { kind = "summon", at = enemy.pos, color = enemy.planet.def.accentColor })
-	for _, t in playersOnPlanet(enemy.planet) do
-		ctx.Notify(t.player, "⚠️ " .. enemy.def.name .. " ruft Verstärkung!", Color3.fromRGB(255, 120, 80))
-	end
-end
-
-local function resolveWindup(enemy: Enemy, targets: { Target }, now: number)
-	local w = enemy.windup
-	if not w then
-		return
-	end
-	enemy.windup = nil
-	if w.kind == "charge" and w.dir and w.length then
-		enemy.charge = { from = enemy.pos, to = enemy.pos + w.dir * w.length, start = now, duration = 0.45, hit = {} }
-		return
-	end
-	if w.kind == "stomp" then
-		ctx.FX(w.at, { kind = "shock", at = w.at, radius = w.radius, color = enemy.planet.def.accentColor })
-	else
-		ctx.FX(w.at, { kind = "slam", at = w.at, radius = w.radius, color = Color3.fromRGB(255, 90, 90) })
-	end
-	for _, t in targets do
-		if inCircle(t, w.at, w.radius) then
-			damagePlayer(t, w.damage, enemy.pos, if w.kind == "stomp" then 70 else 25)
+	local head = root.Position + Vector3.new(0, 1.5, 0)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	local exclude: { Instance } = { folder }
+	for _, p in Players:GetPlayers() do
+		if p.Character then
+			table.insert(exclude, p.Character)
 		end
+	end
+	params.FilterDescendantsInstances = exclude
+	local best, bestScore = nil, -1
+	for _, enemy in enemies do
+		if enemy.planet ~= planet or enemy.state ~= "idle" or enemy.dead then
+			continue
+		end
+		local center = enemy.pos + Vector3.new(0, enemy.height * 0.55, 0)
+		local to = center - head
+		local dist = to.Magnitude
+		if dist > range + enemy.height * 0.3 then
+			continue
+		end
+		local dot = dir:Dot(to.Unit)
+		if dot < P.coneDot then
+			continue
+		end
+		local hit = workspace:Raycast(head, to, params)
+		if hit and (hit.Position - head).Magnitude < dist - enemy.height * 0.4 - 1 then
+			continue
+		end
+		local score = dot - dist / (range * 4)
+		if score > bestScore then
+			best, bestScore = enemy, score
+		end
+	end
+	return best
+end
+
+function EnemyService.Photo(player: Player, dir: Vector3, uid: number?)
+	local data = ctx.Data.Get(player)
+	local root = rootOf(player)
+	local now = os.clock()
+	if not data or not root or catching[player] then
+		return
+	end
+	if (lastPhoto[player] or 0) > now then
+		return
+	end
+	lastPhoto[player] = now + 0.6
+	local planet = planetOf(player)
+	if not planet then
+		return
+	end
+	if inLight(planet, root.Position) then
+		ctx.Notify(player, "Im Lichtkreis ist dein Blitz zu schwach. Trau dich hinaus.", Color3.fromRGB(230, 200, 140))
+		return
+	end
+	local list = carried[player] or {}
+	carried[player] = list
+	local max = Config.Carry(data.upgrades.film or 0)
+	if #list >= max then
+		ctx.Notify(player, string.format("Dein Film ist voll (%d/%d). Bring die Fotos erst in den Lichtkreis.", #list, max), Color3.fromRGB(230, 170, 120))
+		return
+	end
+	local cam = cameraOf(data)
+	local range = Config.PhotoRange(data.upgrades.flash or 0, cam.range)
+	local target = findTarget(player, root, dir.Unit, range)
+	-- der Client darf sein Ziel nennen, aber der Server prüft es trotzdem
+	if uid and byUid[uid] and target ~= byUid[uid] then
+		local wanted = byUid[uid]
+		local again = findTarget(player, root, (wanted.pos + Vector3.new(0, wanted.height * 0.55, 0) - root.Position).Unit, range)
+		if again == wanted and dir.Unit:Dot((wanted.pos - root.Position).Unit) > P.coneDot - 0.1 then
+			target = wanted
+		end
+	end
+	if not target then
+		return
+	end
+	local need = Config.FocusTime(target.id, data.upgrades.lens or 0, cam.focus)
+	local started = focusStart[player]
+	if not started or now - started < need * 0.8 - 0.2 then
+		return
+	end
+	focusStart[player] = nil
+
+	-- Blitz! Das Monster ist geblendet – und danach auf der Jagd.
+	target.hunter = player
+	target.stunUntil = now + Config.StunTime(data.upgrades.flash or 0, cam.flash)
+	setState(target, "stunned")
+	table.insert(list, { uid = target.uid, id = target.id, enemy = target, boss = target.isBoss, event = target.isEvent })
+	player:SetAttribute("Carried", #list)
+	data.totalPhotos = (data.totalPhotos or 0) + 1
+	ctx.FX(root.Position, { kind = "flash", at = root.Position + Vector3.new(0, 1.5, 0), target = target.pos + Vector3.new(0, target.height * 0.55, 0), color = cam.color, owner = player.UserId }, nil, 200)
+	ctx.Remotes.Capture:FireClient(player, { kind = "snap", id = target.id, uid = target.uid, carried = #list, max = max, stun = target.stunUntil - now, boss = target.isBoss })
+	ctx.Sound(player, "shutter")
+	ctx.Progress.Track(player, "snap", target.id, 1)
+	ctx.MarkDirty(player)
+end
+
+function EnemyService.Emergency(player: Player)
+	local data = ctx.Data.Get(player)
+	local root = rootOf(player)
+	local now = os.clock()
+	if not data or not root or (emergencyReady[player] or 0) > now then
+		return
+	end
+	emergencyReady[player] = now + P.emergencyCooldown
+	local cam = cameraOf(data)
+	local n = 0
+	for _, enemy in enemies do
+		if flatDist(enemy.pos, root.Position) <= P.emergencyRange and (enemy.hunter == player or enemy.state == "idle") then
+			enemy.stunUntil = math.max(enemy.stunUntil, now + P.emergencyStun * cam.flash)
+			if (enemy.state :: string) == "hunt" then
+				setState(enemy, "stunned")
+			end
+			n += 1
+		end
+	end
+	ctx.FX(root.Position, { kind = "emergency", at = root.Position + Vector3.new(0, 2, 0), color = cam.color }, nil, 200)
+	ctx.Sound(player, "flash")
+	ctx.Remotes.AbilityState:FireClient(player, P.emergencyCooldown)
+	if n == 0 then
+		ctx.Notify(player, "Notblitz verpufft – nichts in der Nähe.", Color3.fromRGB(180, 180, 200))
 	end
 end
 
 ----------------------------------------------------------------------
 -- KI
 ----------------------------------------------------------------------
-local function updateEnemy(enemy: Enemy, targets: { Target }, dt: number, now: number)
+local function animate(enemy: Enemy, moving: boolean, now: number)
 	local def = enemy.def
-	local planet = enemy.planet
-
-	-- Sturmangriff läuft
-	if enemy.charge then
-		local c = enemy.charge
-		local t = math.clamp((now - c.start) / c.duration, 0, 1)
-		enemy.pos = c.from:Lerp(c.to, t)
-		for _, target in targets do
-			if not c.hit[target.player] and distanceToSegment(target.root.Position, c.from, enemy.pos) <= 5 then
-				c.hit[target.player] = true
-				damagePlayer(target, def.damage * 1.4, enemy.pos, 80)
-			end
-		end
-		enemy.model:PivotTo(CFrame.new(enemy.pos) * enemy.yaw)
-		if t >= 1 then
-			enemy.charge = nil
-			ctx.FX(enemy.pos, { kind = "slam", at = enemy.pos, radius = 8, color = planet.def.accentColor })
-		end
-		return
-	end
-
-	-- angekündigter Angriff
-	if enemy.windup then
-		if now >= enemy.windup.resolve then
-			resolveWindup(enemy, targets, now)
-		end
-		enemy.model:PivotTo(CFrame.new(enemy.pos + Vector3.new(0, math.sin(now * 30) * 0.15, 0)) * enemy.yaw)
-		return
-	end
-
-	if now < enemy.stunUntil then
-		enemy.model:PivotTo(CFrame.new(enemy.pos) * enemy.yaw * CFrame.Angles(0, math.sin(now * 25) * 0.15, 0))
-		return
-	end
-
-	local aggro = if enemy.isBoss then 120 else 70
-	local attackRange = 4 + enemy.height * 0.35
-
-	local best: Target? = nil
-	local bestDist = aggro
-	for _, t in targets do
-		local dist = ((t.root.Position - enemy.pos) * FLAT).Magnitude
-		if dist < bestDist then
-			best, bestDist = t, dist
-		end
-	end
-
-	local moveTo: Vector3? = nil
-	local speed = def.speed * (if now < enemy.slowUntil then 0.45 else 1)
-	if best then
-		if bestDist > attackRange * 0.8 then
-			moveTo = best.root.Position
-		end
-		-- Bosse: Verstärkung bei 50 % und 25 % Leben
-		if enemy.isBoss then
-			for _, threshold in { 0.5, 0.25 } do
-				if enemy.hp / enemy.maxHp <= threshold and not enemy.summoned[threshold] then
-					enemy.summoned[threshold] = true
-					summonMinions(enemy)
-				end
-			end
-			if now >= enemy.nextSpecial then
-				enemy.nextSpecial = now + 6.5
-				bossSpecial(enemy, targets, now)
-				return
-			end
-		end
-		-- normaler Angriff mit Vorwarnung: roter Kreis, dann Treffer
-		local cooldown = if enemy.isBoss then 1.8 else 1.5
-		if bestDist <= attackRange and now - enemy.lastAttack >= cooldown then
-			enemy.lastAttack = now
-			local look = ((best.root.Position - enemy.pos) * FLAT)
-			look = if look.Magnitude > 0.1 then look.Unit else enemy.yaw.LookVector
-			local at = enemy.pos + look * attackRange * 0.55
-			local radius = attackRange * 0.6 + 1.5
-			local windupTime = if enemy.isBoss then 0.75 else 0.5
-			enemy.windup = { at = at, radius = radius, resolve = now + windupTime, damage = def.damage, kind = "melee" }
-			ctx.FX(at, { kind = "tele", at = at, radius = radius, duration = windupTime })
-			return
-		end
-	else
-		if not enemy.wander or ((enemy.wander :: Vector3) - enemy.pos).Magnitude < 3 then
-			enemy.wander = randomPointOnPlanet(planet, 0)
-		end
-		moveTo = enemy.wander
-		speed *= 0.35
-	end
-
-	local moving = false
-	if moveTo then
-		local delta = (moveTo - enemy.pos) * FLAT
-		if delta.Magnitude > 0.5 then
-			local step = math.min(delta.Magnitude, speed * dt)
-			local newPos = enemy.pos + delta.Unit * step
-			local fromCenter = (newPos - planet.center) * FLAT
-			if fromCenter.Magnitude > planet.radius - 8 then
-				newPos = planet.center + fromCenter.Unit * (planet.radius - 8)
-			end
-			enemy.pos = Vector3.new(newPos.X, planet.center.Y, newPos.Z)
-			enemy.yaw = CFrame.lookAt(Vector3.zero, delta.Unit).Rotation
-			moving = true
-		end
-	end
-	if best then
-		local face = (best.root.Position - enemy.pos) * FLAT
-		if face.Magnitude > 0.1 then
-			enemy.yaw = CFrame.lookAt(Vector3.zero, face.Unit).Rotation
-		end
-	end
-
 	-- Persönliche Bewegung je Kreaturtyp (Silhouette in Bewegung = Wiedererkennung)
 	local t = now + enemy.phase
 	local bob = if moving then math.abs(math.sin(t * 8)) * 0.6 else math.sin(t * 2) * 0.1
@@ -502,344 +571,245 @@ local function updateEnemy(enemy: Enemy, targets: { Target }, dt: number, now: n
 		-- hüpfender, krümeliger Gang
 		bob += if moving then math.abs(math.sin(t * 10)) * 0.5 else 0
 	end
+	if enemy.state == "stunned" then
+		tilt = tilt * CFrame.Angles(math.sin(now * 31) * 0.05, math.sin(now * 23) * 0.12, 0)
+	elseif enemy.state == "hunt" then
+		tilt = tilt * CFrame.Angles(-0.2, 0, 0)
+	end
 	enemy.model:PivotTo(CFrame.new(enemy.pos + Vector3.new(0, bob, 0)) * enemy.yaw * tilt)
 end
 
-----------------------------------------------------------------------
--- Seelenkugel zum Einfangen
-----------------------------------------------------------------------
-local function spawnOrb(enemy: Enemy, owner: Player, offset: Vector3)
-	local def = enemy.def
-	local color = Config.RarityColors[def.rarity] or Color3.new(1, 1, 1)
-	local fx = Config.RarityFx[def.rarity] or 0
-	local orb = Instance.new("Part")
-	orb.Name = "SoulOrb"
-	orb.Shape = Enum.PartType.Ball
-	orb.Size = Vector3.new(3, 3, 3) * (1 + fx * 0.15)
-	orb.Material = Enum.Material.Neon
-	orb.Color = color
-	orb.Anchored = true
-	orb.CanCollide = false
-	orb.CanQuery = false
-	orb.Position = enemy.pos + Vector3.new(0, 3, 0) + offset
-	local light = Instance.new("PointLight")
-	light.Color = color
-	light.Range = 16 + fx * 6
-	light.Brightness = 3
-	light.Parent = orb
-	local sparkle = Instance.new("ParticleEmitter")
-	sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	sparkle.Color = ColorSequence.new(color)
-	sparkle.LightEmission = 1
-	sparkle.Size = NumberSequence.new(1, 0)
-	sparkle.Rate = 10 + fx * 10
-	sparkle.Lifetime = NumberRange.new(0.6, 1.2)
-	sparkle.Speed = NumberRange.new(2, 5)
-	sparkle.SpreadAngle = Vector2.new(180, 180)
-	sparkle.Parent = orb
-	if fx >= 1 then
-		-- Lichtsäule für seltene Fänge: von weitem sichtbar
-		local pillar = Instance.new("Part")
-		pillar.Name = "Pillar"
-		pillar.Anchored = true
-		pillar.CanCollide = false
-		pillar.CanQuery = false
-		pillar.CanTouch = false
-		pillar.CastShadow = false
-		pillar.Material = Enum.Material.Neon
-		pillar.Color = color
-		pillar.Transparency = 0.6
-		pillar.Shape = Enum.PartType.Cylinder
-		pillar.Size = Vector3.new(60, 1.2, 1.2)
-		pillar.CFrame = CFrame.new(orb.Position + Vector3.new(0, 30, 0)) * CFrame.Angles(0, 0, math.rad(90))
-		pillar.Parent = orb
-	end
-	local gui = Instance.new("BillboardGui")
-	gui.Size = UDim2.fromScale(10, 2.4)
-	gui.StudsOffset = Vector3.new(0, 3.2, 0)
-	gui.LightInfluence = 0
-	gui.MaxDistance = 160
-	gui.Parent = orb
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Text = def.name .. " · " .. def.rarity .. "\nfür " .. owner.DisplayName
-	label.TextColor3 = color
-	label.TextScaled = true
-	label.Font = Enum.Font.FredokaOne
-	label.TextStrokeTransparency = 0.2
-	label.Parent = gui
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.ActionText = "Einfangen"
-	prompt.ObjectText = def.name
-	prompt.HoldDuration = 0.6
-	prompt.MaxActivationDistance = 14
-	prompt.RequiresLineOfSight = false
-	prompt.Parent = orb
-	orb.Parent = enemy.planet.folder
-
-	TweenService:Create(orb, TweenInfo.new(1, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {
-		Position = orb.Position + Vector3.new(0, 1.5, 0),
-	}):Play()
-
-	local taken = false
-	prompt.Triggered:Connect(function(player)
-		if taken then
-			return
-		end
-		if player ~= owner then
-			ctx.Notify(player, "Diese Seele gehört " .. owner.DisplayName .. "!", Color3.fromRGB(255, 150, 150))
-			return
-		end
-		local data = ctx.Data.Get(player)
-		if not data then
-			return
-		end
-		taken = true
-		local isNew = (data.monsters[enemy.id] or 0) == 0
-		data.monsters[enemy.id] = (data.monsters[enemy.id] or 0) + 1
-		data.discovered[enemy.id] = true
-		data.totalCaptured += 1
-		ctx.Remotes.Capture:FireClient(player, enemy.id, isNew)
-		ctx.Sound(player, "capture")
-		ctx.Bases.Refresh(player)
-		ctx.Progress.AddXp(player, Config.Xp.capture)
-		ctx.Progress.Track(player, "capture", enemy.id, 1)
-		orb:Destroy()
-	end)
-	Debris:AddItem(orb, 45)
-end
-
-----------------------------------------------------------------------
--- Tod & Belohnung
-----------------------------------------------------------------------
-local function rewardPlayer(player: Player, enemy: Enemy, isKiller: boolean, orbOffset: Vector3)
-	local data = ctx.Data.Get(player)
-	if not data then
-		return
-	end
-	local def = enemy.def
-	data.totalKills += 1
-	data.discovered[enemy.id] = true
-	local paid = ctx.AddCoins(player, def.coins, true)
-	ctx.Popup(player, enemy.pos + Vector3.new(0, enemy.height + 2, 0), "+" .. Util.Format(paid) .. " 💰", Color3.fromRGB(255, 220, 60))
-	ctx.Progress.AddXp(player, if enemy.isBoss then Config.Xp.bossKill else Config.Xp.kill)
-	ctx.Progress.Track(player, "kill", enemy.id, 1)
-	if enemy.isBoss then
-		data.stats.bossKills = (data.stats.bossKills or 0) + 1
-		ctx.Progress.Track(player, "boss", enemy.id, 1)
-	end
-
-	-- Einfangen: Tutorial garantiert den ersten Fang, Glück verdoppelt die Chance
-	local chance = def.captureChance
-	if ctx.HasBoost(player, "luck") then
-		chance = math.min(1, chance * 2)
-	end
-	if ctx.Tutorial.IsAt(player, "kill") or ctx.Tutorial.IsAt(player, "capture") then
-		chance = 1
-	end
-	if rng:NextNumber() < chance then
-		spawnOrb(enemy, player, orbOffset)
-		ctx.Notify(player, "👻 Seele erschienen – halte die Taste / tippe zum Einfangen!", Config.RarityColors[def.rarity])
-	end
-
-	-- Legendäre Waffe als seltene Beute
-	local drop = Weapons.LegendaryDrop
-	if enemy.id == drop.enemy and not data.weapons[drop.weapon] and rng:NextNumber() < drop.chance then
-		data.weapons[drop.weapon] = true
-		ctx.Remotes.Reward:FireClient(player, { kind = "weapon", id = drop.weapon })
-		ctx.Notify(player, "🌌 LEGENDÄR! Du hast die " .. Weapons.ById[drop.weapon].name .. " erbeutet!", Color3.fromRGB(90, 255, 200))
-	end
-
-	-- Event-Boss: jedes beteiligte Mitglied bekommt ein Event-Ei
-	if enemy.isEvent and ctx.Events.Current() then
-		local event = ctx.Events.Current()
-		if event.bossEgg then
-			ctx.Progress.Grant(player, { eggs = { [event.bossEgg] = 1 } }, event.name)
-		end
-	end
-	ctx.MarkDirty(player)
-	if not isKiller then
-		ctx.Notify(player, "🤝 Boss-Beteiligung: volle Belohnung!", Color3.fromRGB(150, 255, 180))
+local function face(enemy: Enemy, toward: Vector3, dt: number, rate: number)
+	local d = (toward - enemy.pos) * FLAT
+	if d.Magnitude > 0.1 then
+		local want = CFrame.lookAt(Vector3.zero, d.Unit).Rotation
+		enemy.yaw = enemy.yaw:Lerp(want, math.clamp(dt * rate, 0, 1))
 	end
 end
 
-local function kill(enemy: Enemy)
-	if enemy.dead then
-		return
-	end
-	enemy.dead = true
-	local idx = table.find(enemies, enemy)
-	if idx then
-		table.remove(enemies, idx)
-	end
-	local def = enemy.def
-	if enemy.isBoss and not enemy.isEvent then
-		bossAlive[enemy.planet.index] = false
-		bossNextSpawn[enemy.planet.index] = os.clock() + Config.BossRespawnSeconds
-	end
-	if enemy.isEvent then
-		eventBossAlive = false
-	end
-
-	for _, d in enemy.model:GetDescendants() do
-		if d:IsA("BasePart") then
-			d.CanCollide = false
-			TweenService:Create(d, TweenInfo.new(0.4), { Transparency = 1 }):Play()
-		end
-	end
-	Debris:AddItem(enemy.model, 0.5)
-	ctx.FX(enemy.pos, { kind = "death", at = enemy.pos + Vector3.new(0, enemy.height * 0.5, 0), color = Config.RarityColors[def.rarity], big = enemy.isBoss })
-
-	local killer = enemy.lastHitBy
-	if enemy.isBoss then
-		-- alle, die mindestens 5 % Schaden gemacht haben, bekommen die volle Belohnung
-		local i = 0
-		for player, dealt in enemy.attackers do
-			if player.Parent and dealt >= enemy.maxHp * 0.05 then
-				i += 1
-				local a = i * 1.3
-				rewardPlayer(player, enemy, player == killer, Vector3.new(math.cos(a) * 5, 0, math.sin(a) * 5))
-			end
-		end
-		if killer and killer.Parent then
-			for _, t in playersOnPlanet(enemy.planet) do
-				ctx.Notify(t.player, "🏆 " .. def.name .. " wurde besiegt!", Color3.fromRGB(255, 210, 60))
-			end
-		end
-	elseif killer and killer.Parent then
-		rewardPlayer(killer, enemy, true, Vector3.zero)
-	end
-end
-
-----------------------------------------------------------------------
--- Treffer durch Spieler (von CombatService berechnet und aufgerufen)
-----------------------------------------------------------------------
-local function inShape(enemy: Enemy, shape: HitShape): boolean
-	local offset = (enemy.pos - shape.origin) * FLAT
-	local dist = offset.Magnitude
-	local reach = shape.range + enemy.height * 0.3
-	if math.abs(enemy.pos.Y - shape.origin.Y) > 15 + enemy.height then
+local function moveToward(enemy: Enemy, goal: Vector3, speed: number, dt: number): boolean
+	local delta = (goal - enemy.pos) * FLAT
+	if delta.Magnitude < 0.4 then
 		return false
 	end
-	if shape.kind == "circle" then
-		return dist <= reach
-	elseif shape.kind == "line" then
-		local dir = shape.dir or Vector3.new(0, 0, -1)
-		local along = offset:Dot(dir)
-		if along < -2 or along > reach then
-			return false
-		end
-		return (offset - dir * along).Magnitude <= (shape.width or 4) + enemy.height * 0.25
-	else
-		if dist > reach then
-			return false
-		end
-		if dist < 4 then
-			return true
-		end
-		return (shape.dir or Vector3.new(0, 0, -1)):Dot(offset.Unit) > (shape.arc or 0.15)
-	end
+	local step = math.min(delta.Magnitude, speed * dt)
+	local p = enemy.pos + delta.Unit * step
+	p = keepOutOfLight(enemy.planet, clampToArea(enemy.planet, p))
+	enemy.pos = Vector3.new(p.X, enemy.planet.center.Y, p.Z)
+	return true
 end
 
-function EnemyService.HitEnemies(player: Player, shape: HitShape, opts: HitOptions): number
-	local now = os.clock()
-	local hits = 0
-	local candidates = {}
-	for _, enemy in enemies do
-		if not enemy.dead and inShape(enemy, shape) then
-			table.insert(candidates, enemy)
+local function updateEnemy(enemy: Enemy, players: { Player }, dt: number, now: number)
+	local def = enemy.def
+	local planet = enemy.planet
+	local moving = false
+
+	if enemy.state == "stunned" then
+		if now >= enemy.stunUntil then
+			if enemy.hunter then
+				setState(enemy, "hunt")
+				ctx.Remotes.FX:FireClient(enemy.hunter, { kind = "hunt", uid = enemy.uid, id = enemy.id, boss = enemy.isBoss })
+			else
+				setState(enemy, "idle")
+			end
 		end
+		animate(enemy, false, now)
+		return
 	end
-	table.sort(candidates, function(a, b)
-		return ((a.pos - shape.origin) * FLAT).Magnitude < ((b.pos - shape.origin) * FLAT).Magnitude
-	end)
-	for _, enemy in candidates do
-		if opts.maxTargets and hits >= opts.maxTargets then
-			break
-		end
-		hits += 1
-		local damage = opts.damage
-		if opts.execute and enemy.hp / enemy.maxHp < 0.3 then
-			damage *= 1 + opts.execute
-		end
-		local crit = rng:NextNumber() < opts.critChance
-		if crit then
-			damage *= opts.critMult
-		end
-		damage = math.max(1, math.floor(damage))
-		enemy.hp -= damage
-		enemy.lastHitBy = player
-		enemy.attackers[player] = (enemy.attackers[player] or 0) + damage
-		ctx.Popup(player, enemy.pos + Vector3.new(rng:NextNumber(-1.5, 1.5), enemy.height + 0.5, 0), (if crit then "💥 " else "") .. Util.Format(damage), if crit then Color3.fromRGB(255, 210, 40) else Color3.fromRGB(255, 255, 255), crit)
-		ctx.FX(enemy.pos, { kind = "hit", at = enemy.pos + Vector3.new(0, enemy.height * 0.5, 0), crit = crit })
 
-		local away = (enemy.pos - shape.origin) * FLAT
-		if away.Magnitude > 0.1 and not enemy.charge then
-			enemy.pos += away.Unit * (if enemy.isBoss then opts.knockback * 0.12 else opts.knockback)
+	if enemy.state == "hunt" then
+		local hunter = enemy.hunter
+		local root, humanoid = if hunter then rootOf(hunter) else nil, nil
+		if not hunter or not root or not humanoid or planetOf(hunter) ~= planet or catching[hunter] then
+			enemy.hunter = nil
+			setState(enemy, "idle")
+			animate(enemy, false, now)
+			return
 		end
-		if opts.stun and not enemy.isBoss then
-			enemy.stunUntil = math.max(enemy.stunUntil, now + opts.stun)
-		elseif opts.stun then
-			enemy.stunUntil = math.max(enemy.stunUntil, now + opts.stun * 0.3)
+		local dist = flatDist(root.Position, enemy.pos)
+		local speed = humanoid.WalkSpeed * ((P.huntFactor[def.rarity] or 0.8) + (if enemy.isBoss then P.bossBonus else 0))
+		if dist < 11 and now >= enemy.nextLunge then
+			enemy.lungeUntil = now + 0.45
+			enemy.nextLunge = now + 4.5
+			ctx.Remotes.FX:FireClient(hunter, { kind = "lunge", uid = enemy.uid })
 		end
-		if opts.slow then
-			enemy.slowUntil = math.max(enemy.slowUntil, now + opts.slow)
+		if now < enemy.lungeUntil then
+			speed *= 1.4
 		end
-
-		local hl = Instance.new("Highlight")
-		hl.FillColor = if crit then Color3.fromRGB(255, 220, 60) else Color3.fromRGB(255, 60, 60)
-		hl.FillTransparency = 0.3
-		hl.OutlineTransparency = 1
-		hl.DepthMode = Enum.HighlightDepthMode.Occluded
-		hl.Parent = enemy.model
-		Debris:AddItem(hl, 0.12)
-		if enemy.hp <= 0 then
-			kill(enemy)
-		else
-			enemy.fill.Size = UDim2.fromScale(math.max(enemy.hp / enemy.maxHp, 0), 1)
-			enemy.hpText.Text = Util.Format(enemy.hp)
+		moving = moveToward(enemy, root.Position, speed, dt)
+		face(enemy, root.Position, dt, 12)
+		if flatDist(root.Position, enemy.pos) <= P.catchDistance + enemy.height * 0.12 and not inLight(planet, root.Position) then
+			catchPlayer(hunter, enemy)
 		end
+		animate(enemy, moving, now)
+		return
 	end
-	return hits
-end
 
--- Für den Schattensprung: nächster Gegner im Kegel vor dem Spieler
-function EnemyService.NearestInFront(origin: Vector3, dir: Vector3, range: number): Vector3?
-	local best, bestDist = nil, range
-	for _, enemy in enemies do
-		if not enemy.dead then
-			local offset = (enemy.pos - origin) * FLAT
-			local d = offset.Magnitude
-			if d < bestDist and d > 0.1 and dir:Dot(offset.Unit) > 0.3 and math.abs(enemy.pos.Y - origin.Y) < 20 then
-				best, bestDist = enemy.pos, d
+	-- Ruhe: beobachten, schleichen, wandern
+	local nearest: Player? = nil
+	local nearestRoot: BasePart? = nil
+	local nearestDist = math.huge
+	for _, player in players do
+		local root = rootOf(player)
+		if root then
+			local d = flatDist(root.Position, enemy.pos)
+			if d < nearestDist then
+				nearest, nearestRoot, nearestDist = player, root, d
 			end
 		end
 	end
-	return best
+	local creeper = enemy.isBoss or enemy.isVoid or (Config.RarityOrder[def.rarity] or 1) >= 3
+	if nearest and nearestRoot and nearestDist < P.watchRange then
+		face(enemy, nearestRoot.Position, dt, 3)
+		if creeper and nearestDist < P.creepRange and nearestDist > 9 then
+			local look = aimDir(nearest, nearestRoot)
+			local toEnemy = ((enemy.pos - nearestRoot.Position) * FLAT).Unit
+			local watched = (look * FLAT).Unit:Dot(toEnemy) > 0.35
+			if not watched then
+				-- es schleicht sich an, solange du nicht hinsiehst
+				moving = moveToward(enemy, nearestRoot.Position, def.speed * P.creepFactor, dt)
+				enemy.model:SetAttribute("Creeping", true)
+			else
+				enemy.model:SetAttribute("Creeping", false)
+			end
+		end
+	else
+		if enemy.isBoss and flatDist(enemy.pos, enemy.home) > 26 then
+			enemy.wander = enemy.home
+		end
+		if not enemy.wander or flatDist(enemy.wander :: Vector3, enemy.pos) < 3 then
+			local radius = if enemy.isBoss then 22 else 45
+			local w = enemy.home + Vector3.new(rng:NextNumber(-radius, radius), 0, rng:NextNumber(-radius, radius))
+			enemy.wander = keepOutOfLight(planet, clampToArea(planet, w))
+		end
+		moving = moveToward(enemy, enemy.wander :: Vector3, def.speed * 0.3, dt)
+		if moving then
+			face(enemy, enemy.wander :: Vector3, dt, 4)
+		end
+	end
+	animate(enemy, moving, now)
 end
 
+----------------------------------------------------------------------
+-- Kameras (Ausrüstung)
+----------------------------------------------------------------------
+function EnemyService.GiveCamera(player: Player)
+	local data = ctx.Data.Get(player)
+	local character = player.Character
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not data or not character or not backpack then
+		return
+	end
+	for _, container in { character, backpack } do
+		for _, tool in container:GetChildren() do
+			if tool:IsA("Tool") and tool:GetAttribute("CameraId") then
+				tool:Destroy()
+			end
+		end
+	end
+	if not Cameras.ById[data.equippedCamera] or not data.cameras[data.equippedCamera] then
+		data.equippedCamera = Cameras.Default
+	end
+	local tool = Models.Camera(data.equippedCamera)
+	tool.CanBeDropped = false
+	tool.Parent = backpack
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid:EquipTool(tool)
+	end
+end
+
+function EnemyService.BuyCamera(player: Player, id: any): (boolean, string)
+	local data = ctx.Data.Get(player)
+	local cam = type(id) == "string" and Cameras.ById[id]
+	if not data or not cam then
+		return false, "Ungültig"
+	end
+	if data.cameras[cam.id] then
+		return EnemyService.EquipCamera(player, id)
+	end
+	if cam.source ~= "shop" then
+		return false, if cam.source == "drop" then "Nur als Beute erhältlich." else "Nicht im Laden erhältlich."
+	end
+	if data.maxPlanet < cam.requiresPlanet then
+		return false, "Öffne zuerst den Riss Nr. " .. cam.requiresPlanet .. "."
+	end
+	if data.coins < cam.price then
+		return false, "Nicht genug Münzen!"
+	end
+	data.coins -= cam.price
+	data.cameras[cam.id] = true
+	data.equippedCamera = cam.id
+	EnemyService.GiveCamera(player)
+	ctx.UpdateLeaderstats(player)
+	ctx.Progress.Track(player, "camera", cam.id, 1)
+	ctx.Progress.CheckState(player)
+	ctx.Sound(player, "upgrade")
+	ctx.MarkDirty(player)
+	return true, cam.name .. " gekauft!"
+end
+
+function EnemyService.EquipCamera(player: Player, id: any): (boolean, string)
+	local data = ctx.Data.Get(player)
+	if not data or type(id) ~= "string" or not Cameras.ById[id] or not data.cameras[id] then
+		return false, "Diese Kamera besitzt du nicht."
+	end
+	data.equippedCamera = id
+	EnemyService.GiveCamera(player)
+	ctx.MarkDirty(player)
+	return true, Cameras.ById[id].name .. " ausgerüstet."
+end
+
+----------------------------------------------------------------------
+-- Öffentliche Helfer
+----------------------------------------------------------------------
 function EnemyService.SpawnAmbush(planet: any, at: Vector3, count: number)
 	for i = 1, count do
 		local id = planet.def.enemies[rng:NextInteger(1, #planet.def.enemies)]
 		local a = i / count * math.pi * 2
-		spawnEnemy(planet, id, false, at + Vector3.new(math.cos(a) * 10, 0, math.sin(a) * 10), true)
+		spawnEnemy(planet, id, false, at + Vector3.new(math.cos(a) * 14, 0, math.sin(a) * 14), true)
+	end
+end
+
+-- Schwarzes Loch: der Schlundwandler erscheint in Frosthain
+function EnemyService.SpawnVoid()
+	local at = Vector3.new(rng:NextNumber(-60, 60), 0, rng:NextNumber(-60, 60))
+	local enemy = spawnEnemy(hubPlanet, Config.BlackHole.creature, false, at)
+	ctx.FX(enemy.pos, { kind = "bossSpawn", at = enemy.pos, color = Config.RarityColors.Secret }, nil, 600)
+end
+
+function EnemyService.ClearHub()
+	for _, enemy in table.clone(enemies) do
+		if enemy.planet == hubPlanet and enemy.state == "idle" then
+			despawn(enemy, true)
+		end
 	end
 end
 
 function EnemyService.CleanupPlayer(player: Player)
-	for _, enemy in enemies do
-		enemy.attackers[player] = nil
-		if enemy.lastHitBy == player then
-			enemy.lastHitBy = nil
-		end
+	releaseHunters(player, 0)
+	carried[player] = nil
+	focusStart[player] = nil
+	aims[player] = nil
+	lastPhoto[player] = nil
+	emergencyReady[player] = nil
+	catching[player] = nil
+end
+
+-- beim Verlassen einer Dimension (Teleport/Heimweg): Jäger geben auf, mitgetragene Fotos gehen verloren
+function EnemyService.LeftDimension(player: Player)
+	if EnemyService.IsCarrying(player) then
+		carried[player] = {}
+		player:SetAttribute("Carried", 0)
+		ctx.Notify(player, "Deine ungeretteten Fotos sind im Riss verblasst.", Color3.fromRGB(200, 160, 160))
 	end
+	releaseHunters(player, 0)
 end
 
 local function countFor(planetIndex: number): number
 	local n = 0
 	for _, e in enemies do
-		if e.planet.index == planetIndex and not e.isBoss and not e.isAmbush then
+		if e.planet.index == planetIndex and not e.isBoss and not e.isAmbush and not e.isEvent then
 			n += 1
 		end
 	end
@@ -848,43 +818,53 @@ end
 
 local function announceBoss(planet: any, def: Config.EnemyDef, pos: Vector3)
 	ctx.FX(pos, { kind = "bossSpawn", at = pos, color = Config.RarityColors[def.rarity] }, nil, 2000)
-	for _, t in playersOnPlanet(planet) do
-		ctx.Remotes.Banner:FireClient(t.player, "⚠️ BOSS: " .. string.upper(def.name), Color3.fromRGB(255, 80, 80))
-		ctx.Sound(t.player, "boss")
+	for _, player in playersOn(planet) do
+		ctx.Remotes.Banner:FireClient(player, "DER WÄCHTER ERWACHT: " .. string.upper(def.name), Color3.fromRGB(220, 60, 60))
+		ctx.Sound(player, "boss")
 	end
 end
 
 function EnemyService.Init(c: any)
 	ctx = c
+	folder = Instance.new("Folder")
+	folder.Name = "Monsters"
+	folder.Parent = workspace
+	hubPlanet = {
+		index = 0,
+		def = { name = "Frosthain", enemies = {}, accentColor = Color3.fromRGB(255, 170, 90) },
+		center = Vector3.zero,
+		radius = 170,
+		safe = ctx.World.hubSafe,
+		landing = ctx.World.hubSpawn,
+	}
+	EnemyService.Hub = hubPlanet
 	for _, planet in ctx.World.planets do
-		bossNextSpawn[planet.index] = os.clock() + 20
+		bossNextSpawn[planet.index] = os.clock() + 30
 		for _ = 1, planet.def.maxEnemies do
 			spawnEnemy(planet, rollPlanetEnemy(planet), false)
 		end
 	end
-	eventBossNext = os.clock() + 60
+	eventBossNext = os.clock() + 90
 
-	-- Nachschub, Bosse, Event-Boss
+	-- Nachschub, Wächter, Event-Boss, verirrte Hinterhalt-Monster aufräumen
 	task.spawn(function()
 		while true do
-			task.wait(3)
+			task.wait(4)
 			local now = os.clock()
 			for _, planet in ctx.World.planets do
 				if countFor(planet.index) < planet.def.maxEnemies then
-					local id = rollPlanetEnemy(planet)
-					local enemy = spawnEnemy(planet, id, false)
+					local enemy = spawnEnemy(planet, rollPlanetEnemy(planet), false)
 					if enemy.def.rarity == "Secret" then
-						for _, t in playersOnPlanet(planet) do
-							ctx.Notify(t.player, "✨ Ein SECRET-Monster ist erschienen: " .. enemy.def.name .. "!", Config.RarityColors.Secret)
+						for _, player in playersOn(planet) do
+							ctx.Notify(player, "Etwas Seltenes ist erschienen: " .. enemy.def.name .. ". Halte die Kamera bereit.", Config.RarityColors.Secret)
 						end
 					end
 				end
 				local bossId = planet.def.boss
 				if bossId and not bossAlive[planet.index] and now >= bossNextSpawn[planet.index] then
 					bossAlive[planet.index] = true
-					local pos = planet.arena or (planet.center + Vector3.new(0, 0, -planet.radius * 0.35))
-					spawnEnemy(planet, bossId, true, pos)
-					announceBoss(planet, Config.Enemies[bossId], pos)
+					spawnEnemy(planet, bossId, true, planet.arena)
+					announceBoss(planet, Config.Enemies[bossId], planet.arena)
 				end
 			end
 			local event = ctx.Events.Current()
@@ -893,18 +873,39 @@ function EnemyService.Init(c: any)
 				if planet then
 					eventBossAlive = true
 					eventBossNext = now + event.bossEverySeconds
-					local pos = planet.center + Vector3.new(planet.radius * 0.3, 0, -planet.radius * 0.1)
+					local pos = planet.center + Vector3.new(planet.radius * 0.4, 0, -planet.radius * 0.1)
 					spawnEnemy(planet, event.boss, true, pos, false, true)
 					announceBoss(planet, Config.Enemies[event.boss], pos)
 					for _, player in Players:GetPlayers() do
-						ctx.Notify(player, event.icon .. " EVENT-BOSS " .. Config.Enemies[event.boss].name .. " ist auf dem " .. planet.def.name .. " erschienen!", event.color)
+						ctx.Notify(player, event.name .. ": " .. Config.Enemies[event.boss].name .. " wandert über den " .. planet.def.name .. ".", event.color)
+					end
+				end
+			end
+			for _, enemy in table.clone(enemies) do
+				if enemy.isAmbush and enemy.state == "idle" and now - enemy.bornAt > 90 then
+					despawn(enemy, true)
+				end
+			end
+		end
+	end)
+
+	-- Lichtkreis-Prüfung: wer mit Fotos im Kreis steht, rettet sie
+	task.spawn(function()
+		while true do
+			task.wait(0.2)
+			for player, list in carried do
+				if #list > 0 and not catching[player] then
+					local root = rootOf(player)
+					local planet = planetOf(player)
+					if root and planet and inLight(planet, root.Position) then
+						EnemyService.Bank(player)
 					end
 				end
 			end
 		end
 	end)
 
-	-- KI-Schleife (nur Planeten mit Spielern werden berechnet)
+	-- KI-Schleife (nur Orte mit Spielern werden berechnet)
 	local acc = 0
 	RunService.Heartbeat:Connect(function(dt)
 		acc += dt
@@ -914,14 +915,18 @@ function EnemyService.Init(c: any)
 		local step = math.min(acc, 0.2)
 		acc = 0
 		local now = os.clock()
-		local targetsByPlanet = {}
-		for _, planet in ctx.World.planets do
-			targetsByPlanet[planet.index] = playersOnPlanet(planet)
-		end
+		local present: { [any]: { Player } } = {}
 		for _, enemy in table.clone(enemies) do
-			local targets = targetsByPlanet[enemy.planet.index]
-			if #targets > 0 and not enemy.dead then
-				updateEnemy(enemy, targets, step, now)
+			if enemy.dead then
+				continue
+			end
+			local list = present[enemy.planet]
+			if not list then
+				list = playersOn(enemy.planet)
+				present[enemy.planet] = list
+			end
+			if #list > 0 then
+				updateEnemy(enemy, list, step, now)
 			end
 		end
 	end)

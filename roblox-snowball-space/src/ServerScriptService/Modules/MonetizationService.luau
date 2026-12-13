@@ -10,7 +10,6 @@ local MarketplaceService = game:GetService("MarketplaceService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shop = require(ReplicatedStorage.Shared.Shop)
-local Weapons = require(ReplicatedStorage.Shared.Weapons)
 local Config = require(ReplicatedStorage.Shared.Config)
 
 local MonetizationService = {}
@@ -71,12 +70,6 @@ function MonetizationService.EquipSkin(player: Player, kind: any, skinId: any): 
 		end
 		data.equippedBall = skinId
 		ctx.Snow.RefreshSkin(player)
-	elseif kind == "weapon" then
-		if not Weapons.SkinById[skinId] or not (skinId == "none" or data.weaponSkins[skinId]) then
-			return false, "Diesen Skin besitzt du noch nicht."
-		end
-		data.equippedWeaponSkin = skinId
-		ctx.Combat.GiveWeapon(player)
 	else
 		return false, "Ungültig"
 	end
@@ -122,23 +115,18 @@ local function grantProduct(player: Player, product: Shop.ProductDef)
 		data.equippedBall = g.ballSkin
 		ctx.Snow.RefreshSkin(player)
 	end
-	if g.weapon then
-		data.weapons[g.weapon] = true
-		data.equippedWeapon = g.weapon
-		ctx.Combat.GiveWeapon(player)
-	end
-	if g.weaponSkin then
-		data.weaponSkins[g.weaponSkin] = true
-		data.equippedWeaponSkin = g.weaponSkin
-		ctx.Combat.GiveWeapon(player)
+	if g.camera then
+		data.cameras[g.camera] = true
+		data.equippedCamera = g.camera
+		ctx.Photo.GiveCamera(player)
 	end
 	if g.title then
 		data.title = g.title
 		ctx.UpdateTitle(player)
 	end
 	ctx.Progress.Grant(player, { coins = g.coins, eggs = g.eggs, boost = g.boost }, "Danke für deinen Kauf: " .. product.name)
-	ctx.Remotes.Banner:FireClient(player, "⭐ " .. string.upper(product.name) .. " ⭐", Color3.fromRGB(255, 215, 80))
-	ctx.Sound(player, "capture")
+	ctx.Remotes.Banner:FireClient(player, string.upper(product.name), Color3.fromRGB(255, 215, 80))
+	ctx.Sound(player, "bank")
 end
 
 local function processReceipt(info: any): Enum.ProductPurchaseDecision
@@ -203,7 +191,7 @@ function MonetizationService.Init(c: any)
 			if def.id ~= 0 and def.id == passId then
 				passes[player] = passes[player] or {}
 				passes[player][def.key] = true
-				ctx.Remotes.Banner:FireClient(player, "⭐ " .. string.upper(def.name) .. " AKTIV ⭐", Color3.fromRGB(255, 215, 80))
+				ctx.Remotes.Banner:FireClient(player, string.upper(def.name) .. " AKTIV", Color3.fromRGB(255, 215, 80))
 				ctx.Notify(player, "Danke! " .. def.name .. " ist jetzt aktiv.", Color3.fromRGB(255, 220, 60))
 				if def.key == "VIP" then
 					ctx.UpdateTitle(player)

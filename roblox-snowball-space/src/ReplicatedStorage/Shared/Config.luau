@@ -1,10 +1,10 @@
 -- Config: alle Spielwerte an einer Stelle. Hier kannst du das Balancing ändern.
 local Config = {}
 
-Config.GameName = "Snowball to Space: Krampus Planets"
-Config.DataStoreName = "SnowballSpace_v1"
+Config.GameName = "Snowball to Space: Die Nacht der Risse"
+Config.DataStoreName = "SnowballSpace_v2" -- v2: neues Balancing und Foto-Mechanik, alle starten neu
 
-Config.StartCoins = 100
+Config.StartCoins = 60
 Config.OfflineEarningsRate = 0.5 -- 50 % des Einkommens, solange man offline ist
 Config.OfflineEarningsCapSeconds = 2 * 60 * 60 -- maximal 2 Stunden
 
@@ -15,19 +15,19 @@ export type UpgradeDef = {
 	id: string,
 	name: string,
 	desc: string,
-	icon: string,
 	baseCost: number,
 	costMult: number,
 	max: number,
 }
 
 Config.Upgrades = {
-	{ id = "growth", name = "Schneewachstum", desc = "Mehr Schnee pro Flocke", icon = "❄️", baseCost = 40, costMult = 1.5, max = 50 },
-	{ id = "booster", name = "Raketen-Booster", desc = "Mehr Startkraft an der Rampe", icon = "🚀", baseCost = 120, costMult = 1.55, max = 40 },
-	{ id = "sword", name = "Waffenschmiede", desc = "Mehr Schaden mit jeder Waffe", icon = "⚒️", baseCost = 80, costMult = 1.45, max = 60 },
-	{ id = "health", name = "Lebkuchen-Rüstung", desc = "Mehr Leben", icon = "🛡️", baseCost = 100, costMult = 1.45, max = 40 },
-	{ id = "speed", name = "Schlittschuhe", desc = "Schneller laufen", icon = "⛸️", baseCost = 75, costMult = 1.7, max = 15 },
-	{ id = "base", name = "Basis-Ausbau", desc = "Mehr Sockel und Einkommen", icon = "🏰", baseCost = 400, costMult = 2.3, max = 10 },
+	{ id = "growth", name = "Schneeschaufel", desc = "Mehr Schnee pro Schneehaufen", baseCost = 60, costMult = 1.32, max = 50 },
+	{ id = "booster", name = "Torstein", desc = "Mehr Torkraft, um weitere Risse zu öffnen", baseCost = 150, costMult = 1.4, max = 40 },
+	{ id = "lens", name = "Fokus-Linse", desc = "Schneller scharfstellen", baseCost = 120, costMult = 1.45, max = 25 },
+	{ id = "flash", name = "Blitzbirne", desc = "Längeres Blenden und mehr Reichweite", baseCost = 140, costMult = 1.45, max = 25 },
+	{ id = "speed", name = "Laufschuhe", desc = "Schneller fliehen", baseCost = 100, costMult = 1.6, max = 15 },
+	{ id = "film", name = "Filmrollen", desc = "Mehr Fotos auf einmal tragen", baseCost = 600, costMult = 3.2, max = 4 },
+	{ id = "base", name = "Scheunen-Ausbau", desc = "Mehr Podeste und Einkommen", baseCost = 400, costMult = 2.3, max = 10 },
 } :: { UpgradeDef }
 
 function Config.GetUpgrade(id: string): UpgradeDef?
@@ -44,23 +44,24 @@ function Config.UpgradeCost(def: UpgradeDef, level: number): number
 end
 
 -- Formeln
-function Config.SnowPerFlake(growthLevel: number): number
-	return 1 + growthLevel
+function Config.SnowPerPile(growthLevel: number): number
+	return 2 + growthLevel * 2
 end
+Config.SnowPerFlake = Config.SnowPerPile -- alter Name
 
--- Durchmesser des rollenden Schneeballs (Client nutzt das für den Kamera-Abstand)
+-- Durchmesser des rollenden Schneeballs
 function Config.BallDiameter(snow: number): number
-	return math.clamp(2 + snow ^ 0.35, 2, 22)
+	return math.clamp(2 + snow ^ 0.3, 2, 18)
 end
 
--- Wachstumsstufen des Schneeballs: jede Stufe wird sichtbar und hörbar gefeiert
+-- Wachstumsstufen des Schneeballs
 Config.BallTiers = {
 	{ diameter = 0, name = "Flocke" },
 	{ diameter = 4, name = "Schneekugel" },
-	{ diameter = 7, name = "Schneewalze" },
-	{ diameter = 11, name = "Lawine" },
-	{ diameter = 16, name = "Gletscher" },
-	{ diameter = 21, name = "Kosmische Kugel" },
+	{ diameter = 6.5, name = "Schneewalze" },
+	{ diameter = 9.5, name = "Lawine" },
+	{ diameter = 13, name = "Gletscher" },
+	{ diameter = 17, name = "Kosmische Kugel" },
 }
 function Config.BallTier(snow: number): number
 	local d = Config.BallDiameter(snow)
@@ -73,43 +74,87 @@ function Config.BallTier(snow: number): number
 	return tier
 end
 
+-- Torkraft: wie weit der Schneeball das Tor aufstößt
 function Config.LaunchPower(snow: number, boosterLevel: number): number
-	return math.floor(snow * (1 + 0.2 * boosterLevel))
-end
-
-function Config.SwordDamage(level: number): number
-	return math.floor(12 * 1.15 ^ level)
-end
-
-function Config.MaxHealth(level: number): number
-	return math.floor(100 * 1.12 ^ level)
+	return math.floor(snow * (1 + 0.15 * boosterLevel))
 end
 
 function Config.WalkSpeed(level: number): number
-	return 16 + level * 1.5
+	return 16 + level * 1.2
 end
 
 function Config.BaseSlots(level: number): number
-	return 4 + level * 2
+	return 4 + math.floor(level * 1.2)
 end
 
 function Config.BaseIncomeMult(level: number): number
 	return 1 + level * 0.25
 end
 
+----------------------------------------------------------------------
+-- Fotografieren statt Kämpfen
+----------------------------------------------------------------------
+Config.Photo = {
+	range = 40, -- Studs
+	rangePerFlash = 1.2,
+	focusBase = 1.4, -- Sekunden für ein Common-Monster ohne Linse
+	lensPerLevel = 0.07, -- jede Stufe Fokus-Linse: +7 % Tempo
+	rarityFocus = { Common = 1, Uncommon = 1.3, Rare = 1.7, Epic = 2.2, Legendary = 2.8, Mythic = 3.4, Secret = 2.6 },
+	bossFocus = 1.4,
+	coneDot = 0.55, -- das Monster muss ungefähr vor dir sein
+	decay = 0.6, -- Fokus geht verloren, wenn es aus dem Bild läuft
+	stunBase = 1.6, -- Sekunden geblendet nach dem Blitz
+	stunPerFlash = 0.12,
+	-- Jagd-Tempo = dein Lauftempo × Faktor (<1): immer schaffbar, aber knapp
+	huntFactor = { Common = 0.76, Uncommon = 0.8, Rare = 0.84, Epic = 0.88, Legendary = 0.91, Mythic = 0.94, Secret = 0.9 },
+	bossBonus = 0.03,
+	catchDistance = 4.5,
+	baseCarry = 2, -- Fotos gleichzeitig (Filmrollen +1 je Stufe)
+	safeRadius = 18, -- Lichtkreis
+	emergencyCooldown = 25, -- Notblitz
+	emergencyStun = 2.2,
+	emergencyRange = 32,
+	creepRange = 45, -- ab Rare: schleichen sich an, wenn du wegschaust
+	creepFactor = 0.45,
+	watchRange = 38, -- Monster drehen den Kopf zu dir
+}
+
+function Config.FocusTime(enemyId: string, lensLevel: number, cameraFocus: number): number
+	local def = Config.Enemies[enemyId]
+	local r = Config.Photo.rarityFocus[def.rarity] or 1
+	if def.boss then
+		r *= Config.Photo.bossFocus
+	end
+	return Config.Photo.focusBase * r / ((1 + lensLevel * Config.Photo.lensPerLevel) * cameraFocus)
+end
+
+function Config.StunTime(flashLevel: number, cameraFlash: number): number
+	return (Config.Photo.stunBase + flashLevel * Config.Photo.stunPerFlash) * cameraFlash
+end
+
+function Config.PhotoRange(flashLevel: number, cameraRange: number): number
+	return (Config.Photo.range + flashLevel * Config.Photo.rangePerFlash) * cameraRange
+end
+
+function Config.Carry(filmLevel: number): number
+	return Config.Photo.baseCarry + filmLevel
+end
+
 function Config.UpgradeEffectText(id: string, level: number): string
 	if id == "growth" then
-		return string.format("%d Schnee pro Flocke", Config.SnowPerFlake(level))
+		return string.format("%d Schnee pro Haufen", Config.SnowPerPile(level))
 	elseif id == "booster" then
-		return string.format("x%.1f Startkraft", 1 + 0.2 * level)
-	elseif id == "sword" then
-		return string.format("%d Grundschaden", Config.SwordDamage(level))
-	elseif id == "health" then
-		return string.format("%d Leben", Config.MaxHealth(level))
+		return string.format("x%.2f Torkraft", 1 + 0.15 * level)
+	elseif id == "lens" then
+		return string.format("+%d %% Fokus-Tempo", math.floor(level * Config.Photo.lensPerLevel * 100 + 0.5))
+	elseif id == "flash" then
+		return string.format("%.1f s Blenden · %d m", Config.StunTime(level, 1), math.floor(Config.PhotoRange(level, 1)))
 	elseif id == "speed" then
 		return string.format("%.1f Tempo", Config.WalkSpeed(level))
+	elseif id == "film" then
+		return string.format("%d Fotos tragen", Config.Carry(level))
 	elseif id == "base" then
-		return string.format("%d Sockel, x%.2f Einkommen", Config.BaseSlots(level), Config.BaseIncomeMult(level))
+		return string.format("%d Podeste, x%.2f Einkommen", Config.BaseSlots(level), Config.BaseIncomeMult(level))
 	end
 	return ""
 end
@@ -120,44 +165,43 @@ end
 export type EnemyDef = {
 	name: string,
 	style: string,
-	hp: number,
-	damage: number,
-	speed: number,
-	coins: number,
-	income: number, -- Münzen pro Sekunde in der Basis
-	captureChance: number,
+	speed: number, -- Schlendern
+	coins: number, -- Belohnung für ein gerettetes Foto
+	income: number, -- Münzen pro Sekunde in der Scheune
 	scale: number,
 	boss: boolean?,
 	rarity: string,
 	tint: Color3?, -- Sonderfarbe (Secret-/Event-Varianten)
 	tintMaterial: Enum.Material?,
 	eventOnly: boolean?,
-	location: string, -- Fundort für das Bestiarium
+	location: string, -- Fundort für das Fotoalbum
+	lore: string, -- Eintrag in Opas Tagebuch
 }
 
 Config.Enemies = {
-	evil_elf = { name = "Böser Elf", style = "elf", hp = 40, damage = 6, speed = 13, coins = 10, income = 2, captureChance = 0.5, scale = 0.9, rarity = "Common", location = "Frostmond" },
-	haunted_snowman = { name = "Spuk-Schneemann", style = "snowman", hp = 75, damage = 9, speed = 10, coins = 18, income = 4, captureChance = 0.4, scale = 1.1, rarity = "Common", location = "Frostmond" },
-	frost_wraith = { name = "Frostgeist", style = "wraith", hp = 600, damage = 20, speed = 15, coins = 150, income = 20, captureChance = 0.6, scale = 1.6, boss = true, rarity = "Rare", location = "Frostmond (Boss)" },
+	evil_elf = { name = "Böser Elf", style = "elf", speed = 9, coins = 25, income = 2, scale = 1.3, rarity = "Common", location = "Frostmond", lore = "Kichert hinter Bäumen. Wer zurückkichert, hört nie wieder auf." },
+	haunted_snowman = { name = "Spuk-Schneemann", style = "snowman", speed = 6, coins = 40, income = 4, scale = 1.5, rarity = "Common", location = "Frostmond", lore = "Steht immer ein Stück näher, wenn du dich umdrehst." },
+	frost_wraith = { name = "Frostgeist", style = "wraith", speed = 10, coins = 400, income = 25, scale = 2.2, boss = true, rarity = "Rare", location = "Frostmond (Wächter)", lore = "Der Hüter des ersten Risses. Sein Atem lässt Herzen gefrieren." },
 
-	gingerbread_ghoul = { name = "Lebkuchen-Ghoul", style = "gingerbread", hp = 320, damage = 22, speed = 15, coins = 70, income = 15, captureChance = 0.35, scale = 1.0, rarity = "Uncommon", location = "Lebkuchen-Planet" },
-	nutcracker_zombie = { name = "Nussknacker-Zombie", style = "nutcracker", hp = 480, damage = 28, speed = 12, coins = 100, income = 25, captureChance = 0.3, scale = 1.2, rarity = "Rare", location = "Lebkuchen-Planet" },
-	candy_witch = { name = "Zuckerhexe", style = "witch", hp = 4000, damage = 55, speed = 14, coins = 1200, income = 140, captureChance = 0.75, scale = 1.8, boss = true, rarity = "Epic", location = "Lebkuchen-Planet (Boss)" },
+	gingerbread_ghoul = { name = "Lebkuchen-Ghoul", style = "gingerbread", speed = 9, coins = 220, income = 15, scale = 1.5, rarity = "Uncommon", location = "Lebkuchenland", lore = "Riecht nach Zimt. Und nach etwas anderem." },
+	nutcracker_zombie = { name = "Nussknacker-Zombie", style = "nutcracker", speed = 7, coins = 330, income = 25, scale = 1.7, rarity = "Rare", location = "Lebkuchenland", lore = "Seine Kiefer knacken keine Nüsse mehr." },
+	candy_witch = { name = "Zuckerhexe", style = "witch", speed = 8, coins = 3000, income = 150, scale = 2.4, boss = true, rarity = "Epic", location = "Lebkuchenland (Wächterin)", lore = "Sie baute das Lebkuchenhaus. Opa hat es von innen gesehen." },
 
-	perchta = { name = "Schiach-Percht", style = "perchta", hp = 1600, damage = 65, speed = 16, coins = 320, income = 80, captureChance = 0.3, scale = 1.2, rarity = "Rare", location = "Krampus-Planet" },
-	krampus = { name = "Krampus", style = "krampus", hp = 2500, damage = 90, speed = 14, coins = 520, income = 150, captureChance = 0.25, scale = 1.4, rarity = "Epic", location = "Krampus-Planet & Schwarzer Nordpol" },
-	krampus_king = { name = "Krampus-König", style = "krampus", hp = 18000, damage = 150, speed = 13, coins = 7000, income = 1200, captureChance = 1, scale = 2.6, boss = true, rarity = "Legendary", location = "Krampus-Planet (Boss)" },
+	perchta = { name = "Schiach-Percht", style = "perchta", speed = 10, coins = 1100, income = 80, scale = 1.8, rarity = "Rare", location = "Krampusland", lore = "Ihre Glocken läuten nur für dich." },
+	krampus = { name = "Krampus", style = "krampus", speed = 9, coins = 1800, income = 150, scale = 2.0, rarity = "Epic", location = "Krampusland & Schwarzer Nordpol", lore = "Er trägt eine Rute und einen leeren Sack. Noch." },
+	krampus_king = { name = "Krampus-König", style = "krampus", speed = 9, coins = 25000, income = 1300, scale = 3.2, boss = true, rarity = "Legendary", location = "Krampusland (Wächter)", lore = "Krone aus Kettengliedern. Er hat Opas Laterne." },
 
-	shadow_reindeer = { name = "Schatten-Rentier", style = "reindeer", hp = 6500, damage = 170, speed = 20, coins = 1500, income = 400, captureChance = 0.25, scale = 1.3, rarity = "Legendary", location = "Schwarzer Nordpol" },
-	dark_santa = { name = "Der Dunkle Weihnachtsmann", style = "santa", hp = 70000, damage = 330, speed = 12, coins = 30000, income = 5000, captureChance = 1, scale = 3.0, boss = true, rarity = "Mythic", location = "Schwarzer Nordpol (Endboss)" },
+	shadow_reindeer = { name = "Schatten-Rentier", style = "reindeer", speed = 12, coins = 6000, income = 420, scale = 1.9, rarity = "Legendary", location = "Schwarzer Nordpol", lore = "Zog einst den Schlitten. Jetzt zieht es Schatten." },
+	dark_santa = { name = "Der Dunkle Weihnachtsmann", style = "santa", speed = 8, coins = 120000, income = 5200, scale = 3.6, boss = true, rarity = "Mythic", location = "Schwarzer Nordpol (Endgegner)", lore = "Er hat Weihnachten in das Schwarze Loch geworfen." },
 
-	-- Secret: extrem seltene Varianten (Spawn-Chance pro Planet siehe Config.Planets[...].secrets)
-	golden_elf = { name = "Goldener Elf", style = "elf", hp = 220, damage = 10, speed = 17, coins = 600, income = 75, captureChance = 0.8, scale = 1.0, rarity = "Secret", tint = Color3.fromRGB(255, 205, 60), tintMaterial = Enum.Material.Foil, location = "Frostmond (sehr selten)" },
-	crystal_krampus = { name = "Kristall-Krampus", style = "krampus", hp = 9000, damage = 110, speed = 15, coins = 6000, income = 1600, captureChance = 0.6, scale = 1.5, rarity = "Secret", tint = Color3.fromRGB(150, 230, 255), tintMaterial = Enum.Material.Glass, location = "Krampus-Planet (sehr selten)" },
+	-- Secret: extrem seltene Varianten (Spawn-Chance pro Dimension siehe Config.Planets[...].secrets)
+	golden_elf = { name = "Goldener Elf", style = "elf", speed = 12, coins = 2500, income = 80, scale = 1.4, rarity = "Secret", tint = Color3.fromRGB(255, 205, 60), tintMaterial = Enum.Material.Foil, location = "Frostmond (sehr selten)", lore = "Glänzt nur, wenn niemand hinsieht." },
+	crystal_krampus = { name = "Kristall-Krampus", style = "krampus", speed = 10, coins = 22000, income = 1700, scale = 2.1, rarity = "Secret", tint = Color3.fromRGB(150, 230, 255), tintMaterial = Enum.Material.Glass, location = "Krampusland (sehr selten)", lore = "Man sieht durch ihn hindurch. Er sieht durch dich hindurch." },
+	void_wanderer = { name = "Der Schlundwandler", style = "wraith", speed = 11, coins = 15000, income = 900, scale = 2.4, rarity = "Secret", tint = Color3.fromRGB(20, 6, 40), tintMaterial = Enum.Material.Glass, eventOnly = true, location = "Schwarzes-Loch-Event (Frosthain)", lore = "Fällt aus dem Schlund, wenn er sich öffnet. Hat kein Gesicht. Nur Augen." },
 
 	-- Event-Monster (nur während eines aktiven Events, siehe Events.luau)
-	frost_golem = { name = "Eis-Golem", style = "snowman", hp = 3000, damage = 30, speed = 11, coins = 900, income = 90, captureChance = 0.5, scale = 2.4, boss = true, rarity = "Legendary", tint = Color3.fromRGB(120, 200, 255), tintMaterial = Enum.Material.Ice, eventOnly = true, location = "Weihnachts-Event (Frostmond)" },
-	cursed_wichtel = { name = "Fluch-Wichtel", style = "elf", hp = 300, damage = 12, speed = 15, coins = 120, income = 45, captureChance = 1, scale = 1.0, rarity = "Epic", tint = Color3.fromRGB(150, 20, 40), eventOnly = true, location = "Weihnachts-Ei" },
+	frost_golem = { name = "Eis-Golem", style = "snowman", speed = 7, coins = 3000, income = 95, scale = 3.0, boss = true, rarity = "Legendary", tint = Color3.fromRGB(120, 200, 255), tintMaterial = Enum.Material.Ice, eventOnly = true, location = "Weihnachts-Event (Frostmond)", lore = "Gebaut von Kindern, die nie nach Hause kamen." },
+	cursed_wichtel = { name = "Fluch-Wichtel", style = "elf", speed = 10, coins = 400, income = 45, scale = 1.3, rarity = "Epic", tint = Color3.fromRGB(150, 20, 40), eventOnly = true, location = "Weihnachts-Ei", lore = "Klopft dreimal an. Mach nicht auf." },
 } :: { [string]: EnemyDef }
 
 -- Seltenheiten: Reihenfolge = Wertigkeit. "fx" steuert Effekte in Basis, Fang und Sammlung.
@@ -185,11 +229,13 @@ end
 ----------------------------------------------------------------------
 -- Planeten
 ----------------------------------------------------------------------
+-- Dimensionen („Planeten“ im Code): flache, abgeschlossene Welten hinter den Rissen, weit weg vom Dorf.
+-- Man sieht sie nie von außen – man kommt nur durch das Tor hinein.
 export type PlanetDef = {
 	name: string,
-	required: number, -- benötigte Startkraft
-	position: Vector3, -- Mitte der Oberfläche
-	radius: number,
+	required: number, -- benötigte Torkraft
+	position: Vector3, -- Mitte der Fläche
+	radius: number, -- halbe Kantenlänge der Fläche
 	groundColor: Color3,
 	groundMaterial: Enum.Material,
 	planetColor: Color3,
@@ -200,150 +246,150 @@ export type PlanetDef = {
 	chestCoins: number,
 	maxChests: number,
 	jumpPower: number,
-	terrain: Enum.Material,
-	terrainColor: Color3,
 	secrets: { { id: string, chance: number } }?,
 	chestName: string,
-	-- Licht, wenn man auf dem Planeten steht (Client)
-	ambient: Color3,
-	fog: Color3,
 	music: number, -- Audio-Asset-ID (0 = keine Musik, siehe README)
-	epithet: string, -- Untertitel für die Ankunfts-Inszenierung
-	look: any, -- Licht, Nebel und Farbstimmung des Planeten
+	epithet: string,
+	look: any, -- Licht, Nebel und Farbstimmung
 }
 
 Config.Planets = {
 	{
 		name = "Frostmond",
-		required = 30,
-		position = Vector3.new(-700, 1400, -1900),
-		radius = 150,
-		groundColor = Color3.fromRGB(205, 215, 230),
-		groundMaterial = Enum.Material.Slate,
-		planetColor = Color3.fromRGB(170, 180, 200),
-		accentColor = Color3.fromRGB(120, 200, 255),
+		required = 150,
+		position = Vector3.new(6000, 0, 0),
+		radius = 140,
+		groundColor = Color3.fromRGB(150, 165, 185),
+		groundMaterial = Enum.Material.Snow,
+		planetColor = Color3.fromRGB(120, 140, 170),
+		accentColor = Color3.fromRGB(120, 200, 235),
 		enemies = { "evil_elf", "haunted_snowman" },
 		boss = "frost_wraith",
-		maxEnemies = 9,
-		chestCoins = 45,
-		maxChests = 5,
-		jumpPower = 85,
-		terrain = Enum.Material.Glacier,
-		terrainColor = Color3.fromRGB(150, 200, 235),
+		maxEnemies = 8,
+		chestCoins = 40,
+		maxChests = 4,
+		jumpPower = 50,
 		secrets = { { id = "golden_elf", chance = 0.008 } },
 		chestName = "Eis-Truhe",
-		ambient = Color3.fromRGB(150, 175, 215),
-		fog = Color3.fromRGB(120, 170, 230),
 		music = 0,
-		epithet = "Mond der ewigen Stille",
-		look = { clock = 0.5, brightness = 2.4, ambient = Color3.fromRGB(80, 110, 165), outdoor = Color3.fromRGB(120, 155, 210), atmos = Color3.fromRGB(150, 200, 245), decay = Color3.fromRGB(40, 70, 140), density = 0.32, haze = 1.6, glare = 0.4, tint = Color3.fromRGB(225, 240, 255), aurora = true },
+		epithet = "Wo das Flüstern unter dem Eis wohnt",
+		look = { clock = 0, brightness = 1.2, ambient = Color3.fromRGB(28, 38, 58), outdoor = Color3.fromRGB(46, 62, 92), atmos = Color3.fromRGB(60, 82, 112), decay = Color3.fromRGB(14, 22, 40), density = 0.42, haze = 2.2, glare = 0, tint = Color3.fromRGB(200, 215, 235) },
 	},
 	{
-		name = "Lebkuchen-Planet",
-		required = 300,
-		position = Vector3.new(450, 1750, -2500),
-		radius = 160,
-		groundColor = Color3.fromRGB(160, 100, 55),
+		name = "Lebkuchenland",
+		required = 2500,
+		position = Vector3.new(12000, 0, 0),
+		radius = 150,
+		groundColor = Color3.fromRGB(96, 56, 34),
 		groundMaterial = Enum.Material.Sand,
-		planetColor = Color3.fromRGB(130, 75, 40),
-		accentColor = Color3.fromRGB(255, 120, 200),
+		planetColor = Color3.fromRGB(120, 70, 40),
+		accentColor = Color3.fromRGB(230, 110, 150),
 		enemies = { "gingerbread_ghoul", "nutcracker_zombie" },
 		boss = "candy_witch",
-		maxEnemies = 10,
-		chestCoins = 300,
-		maxChests = 5,
-		jumpPower = 60,
-		terrain = Enum.Material.Sandstone,
-		terrainColor = Color3.fromRGB(170, 105, 55),
+		maxEnemies = 9,
+		chestCoins = 400,
+		maxChests = 4,
+		jumpPower = 50,
 		chestName = "Lebkuchen-Truhe",
-		ambient = Color3.fromRGB(200, 160, 150),
-		fog = Color3.fromRGB(255, 140, 200),
 		music = 0,
 		epithet = "Die süße Falle",
-		look = { clock = 18.1, brightness = 2.2, ambient = Color3.fromRGB(150, 100, 105), outdoor = Color3.fromRGB(190, 130, 140), atmos = Color3.fromRGB(255, 175, 200), decay = Color3.fromRGB(120, 40, 80), density = 0.36, haze = 2, glare = 0.6, tint = Color3.fromRGB(255, 236, 240) },
+		look = { clock = 23.5, brightness = 1.1, ambient = Color3.fromRGB(56, 30, 34), outdoor = Color3.fromRGB(84, 46, 50), atmos = Color3.fromRGB(120, 62, 70), decay = Color3.fromRGB(40, 10, 20), density = 0.45, haze = 2.4, glare = 0.2, tint = Color3.fromRGB(240, 210, 205) },
 	},
 	{
-		name = "Krampus-Planet",
-		required = 2000,
-		position = Vector3.new(-250, 2150, -3200),
-		radius = 170,
-		groundColor = Color3.fromRGB(70, 35, 35),
+		name = "Krampusland",
+		required = 30000,
+		position = Vector3.new(18000, 0, 0),
+		radius = 155,
+		groundColor = Color3.fromRGB(40, 22, 20),
 		groundMaterial = Enum.Material.Basalt,
-		planetColor = Color3.fromRGB(110, 30, 30),
-		accentColor = Color3.fromRGB(255, 80, 20),
+		planetColor = Color3.fromRGB(90, 24, 20),
+		accentColor = Color3.fromRGB(240, 80, 30),
 		enemies = { "perchta", "krampus" },
 		boss = "krampus_king",
-		maxEnemies = 10,
-		chestCoins = 1800,
-		maxChests = 5,
-		jumpPower = 55,
-		terrain = Enum.Material.CrackedLava,
-		terrainColor = Color3.fromRGB(90, 35, 30),
+		maxEnemies = 9,
+		chestCoins = 3500,
+		maxChests = 4,
+		jumpPower = 50,
 		secrets = { { id = "crystal_krampus", chance = 0.006 } },
 		chestName = "Höllen-Truhe",
-		ambient = Color3.fromRGB(200, 120, 100),
-		fog = Color3.fromRGB(255, 80, 30),
 		music = 0,
 		epithet = "Wo die Glocken brennen",
-		look = { clock = 18.6, brightness = 1.8, ambient = Color3.fromRGB(130, 55, 45), outdoor = Color3.fromRGB(170, 80, 60), atmos = Color3.fromRGB(255, 110, 60), decay = Color3.fromRGB(90, 20, 10), density = 0.45, haze = 2.6, glare = 1, tint = Color3.fromRGB(255, 222, 208) },
+		look = { clock = 0.5, brightness = 0.9, ambient = Color3.fromRGB(60, 22, 16), outdoor = Color3.fromRGB(90, 32, 22), atmos = Color3.fromRGB(110, 34, 20), decay = Color3.fromRGB(40, 6, 2), density = 0.5, haze = 2.8, glare = 0.4, tint = Color3.fromRGB(245, 205, 190) },
 	},
 	{
 		name = "Schwarzer Nordpol",
-		required = 10000,
-		position = Vector3.new(700, 2650, -3900),
-		radius = 180,
-		groundColor = Color3.fromRGB(35, 30, 50),
+		required = 250000,
+		position = Vector3.new(24000, 0, 0),
+		radius = 160,
+		groundColor = Color3.fromRGB(26, 22, 36),
 		groundMaterial = Enum.Material.Glacier,
-		planetColor = Color3.fromRGB(45, 25, 70),
-		accentColor = Color3.fromRGB(170, 60, 255),
+		planetColor = Color3.fromRGB(36, 20, 60),
+		accentColor = Color3.fromRGB(160, 70, 255),
 		enemies = { "shadow_reindeer", "krampus" },
 		boss = "dark_santa",
-		maxEnemies = 10,
-		chestCoins = 9000,
-		maxChests = 5,
+		maxEnemies = 9,
+		chestCoins = 25000,
+		maxChests = 4,
 		jumpPower = 50,
-		terrain = Enum.Material.Basalt,
-		terrainColor = Color3.fromRGB(45, 30, 70),
 		chestName = "Schatten-Truhe",
-		ambient = Color3.fromRGB(150, 120, 200),
-		fog = Color3.fromRGB(170, 60, 255),
 		music = 0,
 		epithet = "Das Ende aller Weihnacht",
-		look = { clock = 0, brightness = 1.6, ambient = Color3.fromRGB(60, 45, 100), outdoor = Color3.fromRGB(90, 70, 140), atmos = Color3.fromRGB(70, 40, 120), decay = Color3.fromRGB(10, 0, 30), density = 0.5, haze = 3, glare = 0.2, tint = Color3.fromRGB(222, 208, 255), aurora = true },
+		look = { clock = 0, brightness = 0.8, ambient = Color3.fromRGB(26, 16, 44), outdoor = Color3.fromRGB(40, 26, 66), atmos = Color3.fromRGB(34, 16, 56), decay = Color3.fromRGB(6, 0, 16), density = 0.5, haze = 2.6, glare = 0, tint = Color3.fromRGB(215, 200, 240), blackHole = true },
 	},
 } :: { PlanetDef }
 
-Config.BossRespawnSeconds = 120
-Config.ChestRespawnSeconds = 40
+Config.BossRespawnSeconds = 150
+Config.ChestRespawnSeconds = 45
 Config.CursedChestChance = 0.08
 
 ----------------------------------------------------------------------
--- Erde / Basis
+-- Frosthain (Dorf) / Scheunen
 ----------------------------------------------------------------------
-Config.SnowfieldMin = Vector3.new(-220, 0, -430)
-Config.SnowfieldMax = Vector3.new(220, 0, -110)
-Config.MaxFlakes = 80
-Config.GoldenFlakeChance = 0.06
-Config.GoldenFlakeMult = 10
-Config.RampPosition = Vector3.new(0, 0, -480)
+Config.SnowfieldMin = Vector3.new(-62, 0, -150)
+Config.SnowfieldMax = Vector3.new(62, 0, -68)
+Config.MaxPiles = 22
+Config.MaxFlakes = Config.MaxPiles
+Config.GoldenPileChance = 0.06
+Config.GoldenFlakeChance = Config.GoldenPileChance
+Config.GoldenPileMult = 5
+Config.GoldenFlakeMult = Config.GoldenPileMult
+Config.PortalPosition = Vector3.new(0, 0, -178)
+Config.RampPosition = Config.PortalPosition -- alter Name
+Config.PlazaPosition = Vector3.new(0, 0, 0)
+Config.HubSafeRadius = 20 -- Lichtkreis am Weihnachtsbaum (Schwarzes-Loch-Event)
 
-Config.PlotSize = 100
-Config.MaxPedestals = 28 -- 24 über Basis-Stufen + 4 durch "Extra Monster Storage"
+Config.PlotSize = 54
+Config.MaxPedestals = 20 -- 12 in der Scheune + 8 im Vorgarten
 Config.ExtraStorageSlots = 4
-Config.EarthLook = { clock = 20.4, brightness = 2.6, ambient = Color3.fromRGB(70, 88, 128), outdoor = Color3.fromRGB(118, 138, 188), atmos = Color3.fromRGB(150, 180, 230), decay = Color3.fromRGB(50, 64, 120), density = 0.26, haze = 1.4, glare = 0.3, tint = Color3.fromRGB(232, 242, 255), aurora = true }
-Config.EarthMusic = 0 -- Audio-Asset-ID für die Erde (0 = aus)
+Config.EarthLook = { clock = 0, brightness = 1.4, ambient = Color3.fromRGB(22, 26, 40), outdoor = Color3.fromRGB(44, 52, 78), atmos = Color3.fromRGB(26, 30, 46), decay = Color3.fromRGB(8, 10, 20), density = 0.26, haze = 1.2, glare = 0, tint = Color3.fromRGB(210, 218, 235) }
+Config.EarthMusic = 0 -- Audio-Asset-ID für das Dorf (0 = aus)
 
 ----------------------------------------------------------------------
--- Spielerlevel (XP aus Kämpfen, Fängen, Quests)
+-- Schwarzes-Loch-Event „Der Schlund“: öffnet sich regelmäßig über Frosthain
+----------------------------------------------------------------------
+Config.BlackHole = {
+	firstAfter = 5 * 60, -- Sekunden nach Serverstart
+	every = 18 * 60,
+	duration = 4 * 60,
+	warning = 30, -- Sekunden Vorwarnung (Himmel bebt)
+	position = Vector3.new(60, 330, -620),
+	size = 420, -- Durchmesser der Erscheinung in Studs
+	snowMult = 2,
+	secretMult = 4,
+	creature = "void_wanderer",
+}
+
+----------------------------------------------------------------------
+-- Spielerlevel (XP aus Fotos, Truhen, Quests)
 ----------------------------------------------------------------------
 function Config.XpForLevel(level: number): number
-	return math.floor(40 * level ^ 1.55)
+	return math.floor(50 * level ^ 1.6)
 end
 
-Config.Xp = { kill = 2, bossKill = 25, capture = 8, launch = 5, chest = 3, hatch = 4 }
+Config.Xp = { photo = 10, boss = 60, launch = 5, chest = 3, hatch = 4, page = 40 }
 
 -- Belohnungen skalieren mit dem Fortschritt (höchster Planet), damit Quests nie wertlos werden
-Config.TierCoinMult = { [0] = 1, [1] = 1, [2] = 7, [3] = 45, [4] = 260 }
+Config.TierCoinMult = { [0] = 1, [1] = 1, [2] = 9, [3] = 80, [4] = 600 }
 function Config.TierCoins(maxPlanet: number, base: number): number
 	return math.floor(base * (Config.TierCoinMult[math.clamp(maxPlanet, 0, 4)] or 1))
 end
@@ -382,16 +428,16 @@ Config.LuckRareBonus = 2 -- Rare+ Gewichte ×2 mit Lucky Hatch oder Glücks-Boos
 -- Basis-Dekoration: wird mit jeder Basis-Stufe sichtbar ausgebaut
 ----------------------------------------------------------------------
 Config.BaseDecorText = {
-	[1] = "Lichterketten am Zaun",
+	[1] = "Kürbislaternen am Zaun",
 	[2] = "Laternen am Weg",
-	[3] = "Weihnachtsbaum",
-	[4] = "Roter Teppich",
-	[5] = "Eisskulpturen",
-	[6] = "Goldener Zaun",
-	[7] = "Funkenfontänen",
-	[8] = "Nordlicht-Bogen",
-	[9] = "Kristall-Pyramide",
-	[10] = "Legendärer Thron-Sockel",
+	[3] = "Vogelscheuche",
+	[4] = "Kerzen in den Fenstern",
+	[5] = "Rabenschwarm",
+	[6] = "Eiserner Zaun",
+	[7] = "Irrlichter",
+	[8] = "Geisterlicht-Bogen",
+	[9] = "Kristall-Grabsteine",
+	[10] = "Glockenturm",
 }
 
 return Config

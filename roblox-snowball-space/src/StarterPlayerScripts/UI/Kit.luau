@@ -25,7 +25,7 @@ Kit.FontDisplay = Theme.Fonts.Display
 Kit.Colors = {
 	Panel = PAL.Midnight,
 	PanelLight = PAL.Dusk,
-	Card = Color3.fromRGB(22, 32, 64),
+	Card = Color3.fromRGB(14, 14, 20),
 	Night = PAL.Night,
 	Text = PAL.Ice,
 	Muted = PAL.Frost,
@@ -228,9 +228,9 @@ function Kit.panel(props: { [string]: any }, accent: Color3?): Frame
 	end
 	local frame = new("Frame", defaults)
 	Kit.corner(4).Parent = frame
-	Kit.stroke(accent or Color3.fromRGB(90, 120, 180), 1, if accent then 0.45 else 0.7).Parent = frame
+	Kit.stroke(accent or Color3.fromRGB(58, 58, 70), 1, if accent then 0.45 else 0.7).Parent = frame
 	new("UIGradient", {
-		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(165, 175, 200)),
+		Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(150, 150, 160)),
 		Rotation = 90,
 		Parent = frame,
 	})
@@ -261,11 +261,11 @@ function Kit.tone(b: GuiButton, color: Color3, style: string?)
 		b.BackgroundColor3 = PAL.Night
 		b.BackgroundTransparency = 0.35
 		if stroke then
-			stroke.Color = Color3.fromRGB(70, 82, 112)
+			stroke.Color = Color3.fromRGB(50, 50, 60)
 			stroke.Transparency = 0.4
 		end
 		if label:IsA("TextButton") then
-			label.TextColor3 = Color3.fromRGB(120, 134, 166)
+			label.TextColor3 = Color3.fromRGB(100, 100, 112)
 		end
 	else
 		b.BackgroundColor3 = PAL.Night
@@ -342,7 +342,7 @@ function Kit.bar(parent: Instance, props: { [string]: any }, a: Color3, b: Color
 		defaults[k] = v
 	end
 	local bg = new("Frame", defaults, { Kit.corner(2) })
-	Kit.stroke(Color3.fromRGB(70, 90, 140), 1, 0.6).Parent = bg
+	Kit.stroke(Color3.fromRGB(48, 48, 58), 1, 0.6).Parent = bg
 	local fill = new("Frame", { Size = UDim2.fromScale(0, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0, ZIndex = bg.ZIndex, Parent = bg }, { Kit.corner(2), Kit.gradient(a, b, 0) })
 	new("Frame", { Name = "Head", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromScale(1, 0.5), Size = UDim2.new(0, math.max(2, Kit.px(3)), 1, Kit.px(4)), BackgroundColor3 = PAL.Ice, BorderSizePixel = 0, ZIndex = bg.ZIndex + 1, Parent = fill })
 	local text = Kit.label({ Size = UDim2.fromScale(1, 1), ZIndex = bg.ZIndex + 2, TextColor3 = PAL.Ice, MaxText = 11, Parent = bg })
@@ -447,10 +447,21 @@ Kit.Glyphs = {
 		bar(g, 0.1, 0.3, 0.7, 0.16, 0, PAL.Red, 3)
 	end,
 	weapons = function(g, c)
-		-- Klinge mit Parierstange und Goldknauf
-		bar(g, 0.1, 0.8, 0.52, 0.44, 45, c)
-		bar(g, 0.44, 0.08, 0.32, 0.68, -45, c)
-		bar(g, 0.14, 0.14, 0.18, 0.82, 45, PAL.Gold)
+		-- alte Blitzkamera: Gehäuse, Objektiv, Blitz
+		local body = bar(g, 0.86, 0.56, 0.5, 0.58, 0, c)
+		body.BackgroundTransparency = 1
+		outlined(body, c, 2)
+		bar(g, 0.26, 0.12, 0.3, 0.24, 0, c)
+		ring(g, 0.34, 0.34, 0.5, 0.58, c, 2)
+		bar(g, 0.12, 0.08, 0.78, 0.4, 0, PAL.GoldBright)
+	end,
+	camera = function(g, c)
+		local body = bar(g, 0.86, 0.56, 0.5, 0.58, 0, c)
+		body.BackgroundTransparency = 1
+		outlined(body, c, 2)
+		bar(g, 0.26, 0.12, 0.3, 0.24, 0, c)
+		ring(g, 0.34, 0.34, 0.5, 0.58, c, 2)
+		bar(g, 0.12, 0.08, 0.78, 0.4, 0, PAL.GoldBright)
 	end,
 	base = function(g, c)
 		-- Galerie-Tor: zwei Säulen, Sturz, Raute

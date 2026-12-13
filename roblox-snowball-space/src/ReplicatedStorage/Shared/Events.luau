@@ -5,23 +5,21 @@ local Events = {}
 export type EventDef = {
 	id: string,
 	name: string,
-	icon: string,
 	color: Color3,
 	startsAt: number,
 	endsAt: number,
 	coinMult: number, -- Bonus auf alle Münzen
 	boss: string?, -- Event-Boss (Config.Enemies)
-	bossPlanet: number, -- auf welchem Planeten er erscheint
+	bossPlanet: number, -- in welcher Dimension er erscheint
 	bossEverySeconds: number,
-	bossEgg: string?, -- Ei, das jeder Teilnehmer beim Sieg bekommt
+	bossEgg: string?, -- Ei, das jeder bekommt, der den Boss fotografiert und heimbringt
 	desc: string,
 }
 
 Events.List = {
 	{
 		id = "christmas2026",
-		name = "Horror-Weihnachten",
-		icon = "🎄",
+		name = "Die Rauhnächte",
 		color = Color3.fromRGB(255, 70, 90),
 		startsAt = 1796083200, -- 01.12.2026 00:00 UTC
 		endsAt = 1799280000, -- 07.01.2027 00:00 UTC
@@ -30,7 +28,7 @@ Events.List = {
 		bossPlanet = 1,
 		bossEverySeconds = 8 * 60,
 		bossEgg = "christmas",
-		desc = "+25 % Münzen · Eis-Golem auf dem Frostmond · Weihnachts-Eier mit Fluch-Wichteln",
+		desc = "+25 % Münzen · der Eis-Golem wandert über den Frostmond · Rauhnacht-Eier mit Fluch-Wichteln",
 	},
 } :: { EventDef }
 

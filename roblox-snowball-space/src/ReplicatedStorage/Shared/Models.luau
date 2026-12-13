@@ -1,8 +1,9 @@
--- Models: baut alle Monster aus einfachen Bauteilen (keine externen Assets nötig).
+-- Models: baut alle Monster, die Kamera und den Schneeball aus Bauteilen (keine externen Assets nötig).
+-- Stil: ausgemergelt, überlang, zerfetzt – Horror für Kinder: unheimlich, aber nie blutig.
 -- Jedes Modell steht mit den Füßen auf y = 0 und schaut in Richtung -Z.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.Config)
-local Weapons = require(ReplicatedStorage.Shared.Weapons)
+local Cameras = require(ReplicatedStorage.Shared.Cameras)
 local Shop = require(ReplicatedStorage.Shared.Shop)
 
 local Models = {}
@@ -55,281 +56,466 @@ local function rgb(r: number, g: number, b: number): Color3
 	return Color3.fromRGB(r, g, b)
 end
 
--- Zwei leuchtende Augen
-local function eyes(model: Model, y: number, z: number, spread: number, size: number, color: Color3)
-	for _, side in { -1, 1 } do
-		P(model, Vector3.new(size, size, size), at(side * spread, y, z), color, NEON, BALL)
+----------------------------------------------------------------------
+-- Organische Helfer: Gliedmaßen als Zylinder zwischen zwei Punkten, Gelenke, Klauen, zerfetzter Stoff
+----------------------------------------------------------------------
+local function limb(m: Model, a: Vector3, b: Vector3, t: number, color: Color3, material: Enum.Material?): Part
+	local len = (b - a).Magnitude
+	return P(m, Vector3.new(len, t, t), CFrame.lookAt((a + b) / 2, b) * CFrame.Angles(0, rad(90), 0), color, material or SMOOTH, CYL)
+end
+
+local function ball(m: Model, pos: Vector3, d: number, color: Color3, material: Enum.Material?): Part
+	return P(m, Vector3.new(d, d, d), CFrame.new(pos), color, material or SMOOTH, BALL)
+end
+
+-- Gelenkiger Arm/Bein: Schulter -> Ellbogen -> Hand, mit Kugelgelenk
+local function chain(m: Model, points: { Vector3 }, t: number, color: Color3, material: Enum.Material?)
+	for i = 1, #points - 1 do
+		limb(m, points[i], points[i + 1], t * (1 - (i - 1) * 0.12), color, material)
+		if i > 1 then
+			ball(m, points[i], t * 1.05, color, material)
+		end
 	end
-	local glow = P(model, Vector3.new(0.1, 0.1, 0.1), at(0, y, z), color)
+end
+
+-- lange Klauenfinger, die von der Hand nach vorne/unten auffächern
+local function claws(m: Model, hand: Vector3, dir: Vector3, count: number, len: number, color: Color3)
+	local d = dir.Unit
+	local side = d:Cross(Vector3.yAxis)
+	if side.Magnitude < 0.01 then
+		side = Vector3.xAxis
+	end
+	side = side.Unit
+	for i = 1, count do
+		local spread = (i - (count + 1) / 2) * 0.35
+		local tip = hand + (d + side * spread).Unit * len + Vector3.new(0, -len * 0.25, 0)
+		local mid = hand + (d + side * spread).Unit * len * 0.55
+		limb(m, hand, mid, 0.13, color)
+		limb(m, mid, tip, 0.09, color)
+	end
+end
+
+-- zerfetzter Stoff: herabhängende Streifen rund um einen Mittelpunkt
+local function strips(m: Model, center: Vector3, radius: number, top: number, bottom: number, count: number, color: Color3, material: Enum.Material?, transparency: number?)
+	for i = 1, count do
+		local a = (i / count) * math.pi * 2
+		local len = (top - bottom) * (0.65 + ((i * 37) % 10) / 28)
+		local x, z = math.cos(a) * radius, math.sin(a) * radius
+		local part = P(m, Vector3.new(radius * 0.75, len, 0.12), CFrame.new(center.X + x, top - len / 2, center.Z + z) * CFrame.Angles(0, -a + math.pi / 2, 0) * CFrame.Angles(rad(((i * 13) % 9) - 4), 0, 0), color:Lerp(Color3.new(0, 0, 0), ((i * 7) % 5) / 14), material or FABRIC)
+		if transparency then
+			part.Transparency = transparency
+		end
+	end
+end
+
+-- Augen: dunkle Höhlen mit glühendem Punkt
+local function sockets(m: Model, y: number, z: number, spread: number, size: number, color: Color3, x: number?)
+	local cx = x or 0
+	for _, s in { -1, 1 } do
+		P(m, Vector3.new(size * 1.6, size * 1.3, 0.15), at(cx + s * spread, y, z + 0.05), rgb(4, 2, 4))
+	end
+	for _, s in { -1, 1 } do
+		P(m, Vector3.new(size * 0.55, size * 0.55, size * 0.55), at(cx + s * spread, y, z - 0.05), color, NEON, BALL)
+	end
+	local glow = P(m, Vector3.new(0.1, 0.1, 0.1), at(cx, y, z - 0.3), color)
 	glow.Transparency = 1
 	local light = Instance.new("PointLight")
 	light.Color = color
-	light.Range = 8
-	light.Brightness = 2
+	light.Range = 10
+	light.Brightness = 2.5
+	light.Shadows = false
 	light.Parent = glow
 end
 
--- Zähnefletschender Mund
-local function grin(model: Model, y: number, z: number, width: number)
-	P(model, Vector3.new(width, 0.35, 0.1), at(0, y, z), rgb(20, 0, 0))
-	local count = math.max(2, math.floor(width / 0.3))
+-- spitze Zähne in einem dunklen Maul
+local function fangs(m: Model, y: number, z: number, width: number, height: number, toothColor: Color3?, x: number?)
+	local cx = x or 0
+	P(m, Vector3.new(width, height, 0.12), at(cx, y, z + 0.04), rgb(16, 0, 4))
+	local count = math.max(3, math.floor(width / 0.22))
 	for i = 0, count - 1 do
-		local x = -width / 2 + (i + 0.5) * (width / count)
+		local tx = cx - width / 2 + (i + 0.5) * (width / count)
 		local up = i % 2 == 0
-		P(model, Vector3.new(width / count * 0.6, 0.16, 0.12), at(x, y + (if up then 0.1 else -0.1), z - 0.02), rgb(245, 245, 230))
+		local cf = at(tx, y + (if up then height / 2 - height * 0.18 else -height / 2 + height * 0.18), z - 0.03)
+		W(m, Vector3.new(width / count * 0.8, height * 0.45, 0.1), cf * CFrame.Angles(if up then rad(180) else 0, 0, 0), toothColor or rgb(232, 226, 205))
 	end
 end
 
-local function legsAndArms(model: Model, legColor: Color3, armColor: Color3, hipY: number, shoulderY: number, bodyHalfWidth: number)
-	for _, s in { -1, 1 } do
-		P(model, Vector3.new(0.7, hipY, 0.7), at(s * 0.45, hipY / 2, 0), legColor)
-		P(model, Vector3.new(0.6, 1.8, 0.6), at(s * (bodyHalfWidth + 0.35), shoulderY - 0.8, -0.2) * CFrame.Angles(rad(-25), 0, 0), armColor)
-	end
-end
-
--- Spitzer Hut aus gestapelten Blöcken
-local function coneHat(model: Model, baseY: number, baseSize: number, height: number, color: Color3, tip: Color3?)
-	local steps = 5
-	for i = 0, steps - 1 do
-		local t = i / steps
-		local s = baseSize * (1 - t * 0.85)
-		P(model, Vector3.new(s, height / steps, s), at(t * 0.25, baseY + (i + 0.5) * height / steps, t * 0.2) * CFrame.Angles(0, rad(i * 8), rad(-t * 12)), color)
-	end
-	if tip then
-		P(model, Vector3.new(0.6, 0.6, 0.6), at(0.4, baseY + height + 0.2, 0.25), tip, SMOOTH, BALL)
+-- gebogenes Horn aus Segmenten
+local function horn(m: Model, base: Vector3, dirs: { Vector3 }, t: number, color: Color3)
+	local p = base
+	for i, d in dirs do
+		local nextP = p + d
+		limb(m, p, nextP, t * (1 - (i - 1) * 0.2), color)
+		ball(m, nextP, t * (1 - (i - 1) * 0.2) * 0.95, color)
+		p = nextP
 	end
 end
 
 local Styles: { [string]: (Model) -> () } = {}
 
+-- Böser Elf: bucklig, Spitzohren, riesige Augen, viel zu breites Grinsen, Krallen bis zu den Knien
 Styles.elf = function(m)
-	local skin = rgb(160, 185, 140)
-	legsAndArms(m, rgb(150, 20, 30), rgb(30, 110, 50), 1.6, 3.3, 0.9)
-	P(m, Vector3.new(1.8, 1.8, 1.1), at(0, 2.5, 0), rgb(30, 110, 50))
-	P(m, Vector3.new(1.85, 0.3, 1.15), at(0, 2.0, 0), rgb(25, 20, 20))
-	P(m, Vector3.new(0.4, 0.3, 0.05), at(0, 2.0, -0.6), rgb(230, 190, 40), NEON)
-	P(m, Vector3.new(1.4, 1.4, 1.3), at(0, 4.1, 0), skin)
+	local skin = rgb(118, 132, 104)
+	local tunic = rgb(30, 58, 38)
+	local v = Vector3.new
 	for _, s in { -1, 1 } do
-		W(m, Vector3.new(0.2, 0.6, 1.1), at(s * 0.85, 4.4, 0.1) * CFrame.Angles(0, rad(s * 90), rad(s * 20)), skin)
+		chain(m, { v(s * 0.35, 2.0, 0.1), v(s * 0.5, 1.1, -0.35), v(s * 0.4, 0.25, 0.05) }, 0.34, rgb(70, 18, 24), FABRIC)
+		P(m, Vector3.new(0.5, 0.28, 1.3), at(s * 0.4, 0.14, -0.35), rgb(40, 14, 16))
+		ball(m, v(s * 0.4, 0.4, -1.0), 0.3, rgb(170, 140, 40), Enum.Material.Metal)
 	end
-	eyes(m, 4.3, -0.67, 0.32, 0.32, rgb(255, 30, 30))
-	grin(m, 3.75, -0.67, 0.9)
-	P(m, Vector3.new(1.6, 0.3, 1.5), at(0, 4.9, 0), rgb(235, 235, 235))
-	coneHat(m, 5.0, 1.4, 1.6, rgb(170, 20, 30), rgb(240, 240, 240))
-	P(m, Vector3.new(0.18, 1.3, 0.25), at(1.45, 2.0, -1.0) * CFrame.Angles(rad(-60), 0, 0), rgb(190, 195, 200), Enum.Material.Metal)
+	ball(m, v(0, 2.55, 0), 1.75, tunic, FABRIC)
+	limb(m, v(0, 2.5, 0.1), v(0, 3.55, -0.35), 1.25, tunic, FABRIC)
+	strips(m, v(0, 0, 0), 0.85, 2.3, 1.5, 9, tunic, FABRIC)
+	P(m, Vector3.new(1.9, 0.25, 1.9), at(0, 2.25, 0), rgb(24, 16, 12))
+	ball(m, v(0, 3.75, -0.55), 0.7, skin)
+	ball(m, v(0, 4.3, -0.75), 1.65, skin)
+	P(m, Vector3.new(1.3, 0.55, 1.0), at(0, 3.8, -0.9), skin)
+	for _, s in { -1, 1 } do
+		W(m, Vector3.new(0.14, 0.55, 1.7), at(s * 1.25, 4.4, -0.55) * CFrame.Angles(0, rad(s * 95), rad(s * -25)), skin)
+	end
+	sockets(m, 4.45, -1.5, 0.36, 0.4, rgb(255, 196, 40))
+	fangs(m, 3.82, -1.4, 1.15, 0.38)
+	limb(m, v(0, 4.2, -1.5), v(0, 3.95, -2.05), 0.22, skin)
+	for _, s in { -1, 1 } do
+		local hand = v(s * 0.95, 1.45, -0.95)
+		chain(m, { v(s * 0.75, 3.5, -0.4), v(s * 1.1, 2.5, -0.6), hand }, 0.26, skin)
+		claws(m, hand, v(0, -1, -0.6), 3, 0.75, rgb(30, 26, 20))
+	end
+	-- herabhängende Zipfelmütze mit Glocke
+	local hat = rgb(96, 14, 20)
+	P(m, Vector3.new(1.7, 0.35, 1.7), at(0, 5.0, -0.7), rgb(190, 180, 160), FABRIC)
+	local pts = { v(0, 5.1, -0.7), v(0.1, 5.9, -0.4), v(0.4, 6.4, 0.2), v(0.8, 6.3, 0.8) }
+	for i = 1, #pts - 1 do
+		limb(m, pts[i], pts[i + 1], 1.2 - i * 0.33, hat, FABRIC)
+	end
+	ball(m, v(0.85, 6.15, 0.95), 0.38, rgb(180, 150, 50), Enum.Material.Metal)
 end
 
+-- Spuk-Schneemann: klumpig, schief, hohle Augen, Eiszapfenzähne, Äste als Finger
 Styles.snowman = function(m)
-	local snow = rgb(235, 240, 248)
-	P(m, Vector3.new(3.6, 3.6, 3.6), at(0, 1.8, 0), snow, Enum.Material.Snow, BALL)
-	P(m, Vector3.new(2.8, 2.8, 2.8), at(0, 4.5, 0), snow, Enum.Material.Snow, BALL)
-	P(m, Vector3.new(2.1, 2.1, 2.1), at(0, 6.5, 0), snow, Enum.Material.Snow, BALL)
-	eyes(m, 6.75, -0.88, 0.4, 0.42, rgb(255, 20, 20))
-	for i = -2, 2 do
-		P(m, Vector3.new(0.22, 0.22, 0.22), at(i * 0.28, 6.05 - math.abs(i) * -0.07, -0.95), rgb(20, 20, 20), SMOOTH, BALL)
-	end
-	P(m, Vector3.new(1.1, 0.3, 0.3), at(0, 6.5, -1.4) * CFrame.Angles(0, rad(90), 0), rgb(235, 120, 20), SMOOTH, CYL)
-	P(m, Vector3.new(0.25, 2.6, 2.6), at(0, 7.5, 0) * CFrame.Angles(0, 0, rad(90)), rgb(20, 20, 25), SMOOTH, CYL)
-	P(m, Vector3.new(1.6, 1.6, 1.6), at(0, 8.3, 0) * CFrame.Angles(0, 0, rad(90)), rgb(20, 20, 25), SMOOTH, CYL)
-	P(m, Vector3.new(0.3, 1.62, 1.62), at(0, 7.8, 0) * CFrame.Angles(0, 0, rad(90)), rgb(140, 10, 20), SMOOTH, CYL)
-	for _, s in { -1, 1 } do
-		P(m, Vector3.new(3, 0.25, 0.25), at(s * 2.4, 5.0, 0) * CFrame.Angles(0, 0, rad(s * 30)), rgb(90, 55, 30))
-		P(m, Vector3.new(0.9, 0.2, 0.2), at(s * 3.6, 6.0, 0) * CFrame.Angles(0, 0, rad(s * 70)), rgb(90, 55, 30))
-	end
+	local snow = rgb(196, 202, 212)
+	local v = Vector3.new
+	ball(m, v(0, 1.7, 0), 3.6, snow, Enum.Material.Snow)
+	ball(m, v(0.9, 1.1, -0.8), 1.5, snow, Enum.Material.Snow)
+	ball(m, v(-1.0, 0.9, 0.6), 1.3, snow, Enum.Material.Snow)
+	ball(m, v(0.15, 4.25, 0), 2.7, snow, Enum.Material.Snow)
+	ball(m, v(-0.55, 4.6, -0.7), 1.1, snow, Enum.Material.Snow)
+	local hx = -0.3
+	ball(m, v(hx, 6.3, -0.1), 2.05, snow, Enum.Material.Snow)
+	sockets(m, 6.55, -1.02, 0.42, 0.45, rgb(255, 30, 30), hx)
+	fangs(m, 5.85, -0.98, 1.2, 0.45, rgb(210, 235, 255), hx)
+	limb(m, v(hx, 6.3, -1.0), v(hx + 0.2, 6.05, -1.95), 0.26, rgb(160, 72, 26))
+	-- schiefer Hut
+	local hatCf = CFrame.new(hx + 0.15, 7.35, 0) * CFrame.Angles(0, 0, rad(-14))
+	P(m, Vector3.new(0.22, 2.5, 2.5), hatCf * CFrame.Angles(0, 0, rad(90)), rgb(14, 14, 16), SMOOTH, CYL)
+	P(m, Vector3.new(1.6, 1.55, 1.55), hatCf * CFrame.new(0, 0.85, 0) * CFrame.Angles(0, 0, rad(90)), rgb(14, 14, 16), SMOOTH, CYL)
+	P(m, Vector3.new(0.3, 1.58, 1.58), hatCf * CFrame.new(0, 0.3, 0) * CFrame.Angles(0, 0, rad(90)), rgb(90, 8, 14), SMOOTH, CYL)
+	-- zerfetzter Schal
+	P(m, Vector3.new(2.1, 0.45, 2.1), at(-0.1, 5.35, -0.05), rgb(100, 14, 20), FABRIC)
+	P(m, Vector3.new(0.5, 1.8, 0.15), at(0.6, 4.5, -1.15) * CFrame.Angles(rad(-8), 0, rad(10)), rgb(90, 12, 18), FABRIC)
 	for i = 0, 2 do
-		P(m, Vector3.new(0.35, 0.35, 0.35), at(0, 3.9 + i * 0.5, -1.35 + i * 0.05), rgb(20, 20, 20), SMOOTH, BALL)
+		ball(m, v(0.15, 3.6 + i * 0.55, -1.35 + i * 0.05), 0.34, rgb(18, 16, 18))
+	end
+	for _, s in { -1, 1 } do
+		local hand = v(s * 3.1, 5.4, -0.7)
+		chain(m, { v(s * 1.2, 4.6, 0), v(s * 2.2, 5.3, -0.3), hand }, 0.22, rgb(54, 36, 24), Enum.Material.Wood)
+		claws(m, hand, v(s, 0.2, -0.4), 4, 0.9, rgb(46, 30, 20))
 	end
 end
 
+-- Frostgeist: schwebendes Leichentuch aus Eis-Fetzen, Kapuze ohne Gesicht, Skelettarme
 Styles.wraith = function(m)
-	local ice = rgb(170, 220, 255)
-	for i = 0, 4 do
-		local s = 3.2 - i * 0.45
-		local part = P(m, Vector3.new(s, 1.1, s * 0.8), at(0, 1.4 + i * 1.0, 0) * CFrame.Angles(0, rad(i * 12), 0), ice, Enum.Material.Ice)
-		part.Transparency = 0.25
+	local ice = rgb(130, 170, 200)
+	local v = Vector3.new
+	local core = limb(m, v(0, 1.6, 0), v(0, 6.2, 0), 1.5, rgb(16, 22, 40), FABRIC)
+	core.Transparency = 0.15
+	strips(m, v(0, 0, 0), 1.35, 6.0, 0.2, 16, ice, FABRIC, 0.35)
+	strips(m, v(0, 0, 0), 0.9, 5.6, 1.2, 10, rgb(60, 80, 110), FABRIC, 0.2)
+	P(m, Vector3.new(2.8, 0.9, 1.5), at(0, 5.9, 0), ice, FABRIC)
+	ball(m, v(0, 7.0, 0.1), 2.3, rgb(30, 40, 62), FABRIC)
+	P(m, Vector3.new(1.4, 1.7, 0.4), at(0, 6.9, -0.95), rgb(2, 2, 6))
+	sockets(m, 7.05, -1.15, 0.34, 0.36, rgb(110, 230, 255))
+	for i = 0, 6 do
+		local a = rad(-90 + i * 30)
+		W(m, Vector3.new(0.25, 1.1 + (i % 2) * 0.5, 0.35), CFrame.new(math.sin(a) * 1.0, 8.2 + (i % 2) * 0.2, math.cos(a) * 0.4 + 0.2) * CFrame.Angles(0, 0, -a * 0.4), rgb(190, 235, 255), Enum.Material.Ice)
 	end
-	P(m, Vector3.new(2.0, 2.2, 1.8), at(0, 6.4, 0.1), rgb(30, 40, 70), FABRIC)
-	P(m, Vector3.new(1.6, 1.6, 0.2), at(0, 6.3, -0.85), rgb(5, 5, 15))
-	eyes(m, 6.5, -0.98, 0.35, 0.35, rgb(90, 230, 255))
 	for _, s in { -1, 1 } do
-		P(m, Vector3.new(0.5, 2.6, 0.5), at(s * 1.7, 4.4, -0.6) * CFrame.Angles(rad(-50), 0, rad(s * 15)), ice, Enum.Material.Ice)
-		for f = -1, 1 do
-			P(m, Vector3.new(0.12, 0.9, 0.12), at(s * 1.75 + f * 0.18, 3.6, -1.8) * CFrame.Angles(rad(-80), 0, 0), rgb(230, 250, 255), NEON)
-		end
+		local hand = v(s * 1.7, 3.9, -2.3)
+		chain(m, { v(s * 1.3, 5.8, -0.2), v(s * 2.1, 4.7, -1.1), hand }, 0.24, rgb(205, 220, 230))
+		claws(m, hand, v(0, -0.4, -1), 4, 1.3, rgb(225, 240, 250))
 	end
 	local light = Instance.new("PointLight")
-	light.Color = ice
+	light.Color = rgb(110, 200, 255)
 	light.Range = 18
-	light.Brightness = 1.5
-	light.Parent = m:FindFirstChildWhichIsA("BasePart")
+	light.Brightness = 1.2
+	light.Shadows = false
+	light.Parent = core
 end
 
+-- Lebkuchen-Ghoul: rissiger Keks, Zuckerguss wie Narben, ein abgebissener Arm, riesiges Maul
 Styles.gingerbread = function(m)
-	local dough = rgb(165, 98, 45)
-	local icing = rgb(250, 250, 250)
-	legsAndArms(m, dough, dough, 1.8, 3.8, 1.0)
-	P(m, Vector3.new(2.0, 2.2, 1.0), at(0, 2.9, 0), dough)
-	P(m, Vector3.new(1.9, 1.8, 1.0), at(0, 5.0, 0), dough)
+	local dough = rgb(128, 70, 34)
+	local icing = rgb(236, 232, 222)
+	local v = Vector3.new
 	for _, s in { -1, 1 } do
+		chain(m, { v(s * 0.55, 2.2, 0), v(s * 0.65, 1.1, -0.2), v(s * 0.55, 0.3, 0) }, 0.85, dough, Enum.Material.Sand)
 		for k = 0, 2 do
-			P(m, Vector3.new(0.65, 0.12, 0.05), at(s * 0.45, 0.4 + k * 0.4, -0.37) * CFrame.Angles(0, 0, rad((k % 2 == 0 and 1 or -1) * 25)), icing)
+			P(m, Vector3.new(0.75, 0.1, 0.06), at(s * 0.62, 0.6 + k * 0.45, -0.46) * CFrame.Angles(0, 0, rad((k % 2 == 0 and 1 or -1) * 28)), icing)
 		end
 	end
-	local gum = { rgb(220, 30, 40), rgb(40, 200, 80), rgb(240, 200, 30) }
+	P(m, Vector3.new(2.3, 2.6, 0.95), at(0, 3.4, 0) * CFrame.Angles(rad(-10), 0, 0), dough, Enum.Material.Sand)
+	-- Risse
+	for i = 0, 3 do
+		P(m, Vector3.new(0.08, 0.9, 0.05), at(-0.6 + i * 0.45, 3.2 + (i % 2) * 0.4, -0.55) * CFrame.Angles(0, 0, rad(i * 25 - 30)), rgb(40, 18, 8))
+	end
+	local gum = { rgb(150, 20, 30), rgb(30, 120, 60), rgb(170, 140, 20) }
 	for i = 1, 3 do
-		P(m, Vector3.new(0.35, 0.35, 0.35), at(0, 2.2 + i * 0.5, -0.52), gum[i], SMOOTH, BALL)
+		ball(m, v(0, 2.6 + i * 0.55, -0.58), 0.36, gum[i], Enum.Material.Glass)
 	end
-	eyes(m, 5.3, -0.52, 0.45, 0.4, rgb(190, 255, 60))
-	P(m, Vector3.new(1.2, 0.6, 0.08), at(0, 4.55, -0.52), rgb(30, 5, 5))
-	for i = 0, 4 do
-		P(m, Vector3.new(0.12, 0.25, 0.1), at(-0.45 + i * 0.22, 4.75, -0.56), icing)
-		P(m, Vector3.new(0.12, 0.25, 0.1), at(-0.35 + i * 0.22, 4.35, -0.56), icing)
+	-- runder Kekskopf
+	P(m, Vector3.new(0.95, 2.5, 2.5), at(0, 5.55, -0.25) * CFrame.Angles(0, rad(90), 0), dough, Enum.Material.Sand, CYL)
+	P(m, Vector3.new(1.0, 0.7, 0.7), at(0.95, 6.55, -0.25) * CFrame.Angles(0, rad(90), 0), rgb(20, 10, 6), SMOOTH, CYL)
+	for _, s in { -1, 1 } do
+		P(m, Vector3.new(0.75, 0.75, 0.08), at(s * 0.5, 5.95, -0.74), icing)
 	end
-	P(m, Vector3.new(0.5, 0.25, 0.3), at(0.7, 5.95, -0.1) * CFrame.Angles(0, 0, rad(25)), dough)
+	sockets(m, 5.95, -0.8, 0.5, 0.38, rgb(170, 255, 60))
+	fangs(m, 5.05, -0.8, 1.5, 0.6, icing)
+	-- ein langer Arm, ein abgebissener Stumpf
+	local hand = v(-1.6, 2.5, -1.6)
+	chain(m, { v(-1.15, 4.1, 0), v(-1.7, 3.4, -0.7), hand }, 0.6, dough, Enum.Material.Sand)
+	claws(m, hand, v(0, -0.6, -1), 3, 0.8, icing)
+	limb(m, v(1.15, 4.1, 0), v(1.7, 3.6, -0.3), 0.6, dough, Enum.Material.Sand)
+	for i = 0, 3 do
+		ball(m, v(1.8 + (i % 2) * 0.12, 3.5 - i * 0.1, -0.3 - i * 0.12), 0.25, rgb(90, 46, 20), Enum.Material.Sand)
+	end
 end
 
+-- Nussknacker-Zombie: steif, verrottetes Holz, Unterkiefer hängt weit offen
 Styles.nutcracker = function(m)
-	local red = rgb(170, 20, 30)
-	local gold = rgb(230, 180, 40)
-	local skin = rgb(150, 175, 140)
+	local red = rgb(100, 18, 24)
+	local gold = rgb(160, 126, 50)
+	local wood = rgb(150, 128, 100)
+	local v = Vector3.new
 	for _, s in { -1, 1 } do
-		P(m, Vector3.new(0.75, 1.6, 0.75), at(s * 0.45, 0.8, 0), rgb(20, 20, 20))
-		P(m, Vector3.new(0.7, 1.3, 0.7), at(s * 0.45, 2.2, 0), rgb(240, 240, 240))
-		P(m, Vector3.new(0.6, 2.0, 0.6), at(s * 1.35, 3.6, -0.2) * CFrame.Angles(rad(-20), 0, 0), red)
-		P(m, Vector3.new(0.8, 0.3, 0.9), at(s * 1.15, 4.65, 0), gold, Enum.Material.Metal)
+		P(m, Vector3.new(0.8, 1.7, 0.85), at(s * 0.5, 0.85, 0), rgb(12, 12, 14))
+		P(m, Vector3.new(0.72, 1.6, 0.72), at(s * 0.5, 2.5, 0), rgb(190, 184, 170), FABRIC)
 	end
-	P(m, Vector3.new(2.0, 2.4, 1.2), at(0, 3.8, 0), red)
-	P(m, Vector3.new(2.05, 0.35, 1.25), at(0, 2.9, 0), gold, Enum.Material.Metal)
-	for i = 0, 2 do
-		P(m, Vector3.new(0.25, 0.25, 0.1), at(0, 3.4 + i * 0.5, -0.62), gold, NEON)
+	P(m, Vector3.new(2.2, 2.6, 1.3), at(0, 4.3, 0), red, FABRIC)
+	P(m, Vector3.new(2.25, 0.35, 1.35), at(0, 3.25, 0), gold, Enum.Material.Metal)
+	for i = 0, 3 do
+		P(m, Vector3.new(1.6, 0.1, 0.06), at(0, 3.7 + i * 0.45, -0.67), gold, Enum.Material.Metal)
 	end
-	P(m, Vector3.new(1.6, 1.4, 1.4), at(0, 5.7, 0), skin)
-	P(m, Vector3.new(1.4, 0.6, 1.0), at(0, 4.95, -0.35), rgb(230, 230, 220))
-	P(m, Vector3.new(1.3, 0.1, 0.05), at(0, 5.0, -0.86), rgb(20, 0, 0))
-	eyes(m, 5.95, -0.71, 0.38, 0.35, rgb(255, 60, 60))
-	P(m, Vector3.new(1.7, 2.2, 1.5), at(0, 7.5, 0), rgb(25, 25, 30), FABRIC)
-	P(m, Vector3.new(0.7, 0.7, 0.1), at(0, 7.3, -0.78), gold, Enum.Material.Metal)
-	P(m, Vector3.new(0.15, 3.2, 0.15), at(1.5, 3.0, -1.2), rgb(200, 200, 210), Enum.Material.Metal)
+	for _, s in { -1, 1 } do
+		P(m, Vector3.new(0.9, 0.3, 1.0), at(s * 1.25, 5.65, 0), gold, Enum.Material.Metal)
+		strips(m, v(s * 1.25, 0, 0), 0.4, 5.5, 5.0, 5, gold, Enum.Material.Metal)
+	end
+	local hand = v(1.55, 2.5, -1.2)
+	chain(m, { v(1.35, 5.4, 0), v(1.6, 4.0, -0.6), hand }, 0.55, red, FABRIC)
+	chain(m, { v(-1.35, 5.4, 0), v(-1.5, 4.0, 0.1), v(-1.4, 2.8, 0) }, 0.55, red, FABRIC)
+	limb(m, hand, hand + v(0, 2.6, -1.2), 0.14, rgb(120, 110, 100), Enum.Material.CorrodedMetal)
+	-- Kopf: Holzblock, Augenhöhlen, offener Kiefer
+	P(m, Vector3.new(1.7, 1.6, 1.5), at(0, 6.7, 0), wood, Enum.Material.Wood)
+	sockets(m, 6.9, -0.76, 0.4, 0.42, rgb(255, 50, 40))
+	P(m, Vector3.new(0.35, 0.6, 0.5), at(0, 6.55, -0.95), wood, Enum.Material.Wood)
+	fangs(m, 5.85, -0.76, 1.3, 0.5)
+	P(m, Vector3.new(1.5, 0.45, 1.2), at(0, 5.25, -0.4) * CFrame.Angles(rad(-18), 0, 0), wood, Enum.Material.Wood)
+	strips(m, v(0, 0, -0.4), 0.55, 5.3, 4.2, 7, rgb(220, 216, 205), FABRIC)
+	P(m, Vector3.new(1.75, 2.4, 1.6), at(0, 8.7, 0.05), rgb(16, 16, 20), FABRIC)
+	P(m, Vector3.new(0.8, 0.8, 0.1), at(0, 8.5, -0.82), gold, Enum.Material.Metal)
+	ball(m, v(0, 10.0, 0), 0.45, rgb(160, 20, 30), FABRIC)
 end
 
+-- Zuckerhexe: überlang, vornübergebeugt, Hakennase, Spinnenfinger, zerfetzter Umhang
 Styles.witch = function(m)
-	local robe = rgb(110, 30, 130)
-	local skin = rgb(120, 190, 90)
+	local robe = rgb(40, 16, 46)
+	local skin = rgb(110, 140, 90)
+	local v = Vector3.new
 	for i = 0, 3 do
-		local s = 2.8 - i * 0.35
-		P(m, Vector3.new(s, 1.2, s * 0.8), at(0, 0.6 + i * 1.2, 0), robe, FABRIC)
+		local s = 2.6 - i * 0.4
+		P(m, Vector3.new(s, 1.2, s * 0.8), at(0, 0.6 + i * 1.15, 0.1 * i), robe, FABRIC)
 	end
-	P(m, Vector3.new(1.5, 1.5, 1.4), at(0, 5.6, 0), skin)
-	W(m, Vector3.new(0.3, 0.5, 0.8), at(0, 5.5, -1.0) * CFrame.Angles(0, rad(180), 0), skin)
-	eyes(m, 5.9, -0.72, 0.38, 0.32, rgb(255, 80, 220))
-	grin(m, 5.15, -0.72, 0.9)
-	P(m, Vector3.new(3.4, 0.25, 3.4), at(0, 6.45, 0), rgb(30, 20, 40))
-	coneHat(m, 6.5, 1.8, 2.6, rgb(30, 20, 40), rgb(255, 80, 220))
-	for i = 0, 5 do
-		local c = if i % 2 == 0 then rgb(230, 30, 40) else rgb(250, 250, 250)
-		P(m, Vector3.new(0.35, 0.6, 0.35), at(1.8, 0.8 + i * 0.6, -0.6), c)
+	strips(m, v(0, 0, 0), 1.35, 1.6, 0, 14, robe, FABRIC)
+	limb(m, v(0, 4.4, 0.4), v(0, 5.6, -0.4), 1.5, robe, FABRIC)
+	strips(m, v(0, 0, 0.3), 1.0, 5.6, 3.4, 10, rgb(30, 10, 34), FABRIC)
+	ball(m, v(0, 6.2, -0.8), 1.5, skin)
+	limb(m, v(0, 6.2, -1.45), v(0, 5.7, -2.5), 0.3, skin)
+	ball(m, v(0, 5.65, -2.55), 0.3, rgb(90, 120, 70))
+	P(m, Vector3.new(0.9, 0.6, 0.8), at(0, 5.5, -1.2), skin)
+	sockets(m, 6.45, -1.48, 0.36, 0.34, rgb(255, 70, 210))
+	fangs(m, 5.65, -1.55, 0.8, 0.3)
+	strips(m, v(0, 0, -0.6), 0.85, 6.7, 4.6, 9, rgb(120, 120, 120), FABRIC)
+	-- krummer Hut
+	P(m, Vector3.new(3.4, 0.2, 3.4), at(0, 6.95, -0.7) * CFrame.Angles(rad(-8), 0, 0), rgb(16, 10, 20))
+	local pts = { v(0, 7.0, -0.7), v(0, 8.3, -0.6), v(0.3, 9.3, -0.2), v(0.9, 9.8, 0.4) }
+	for i = 1, #pts - 1 do
+		limb(m, pts[i], pts[i + 1], 1.6 - i * 0.45, rgb(16, 10, 20), FABRIC)
 	end
-	P(m, Vector3.new(0.35, 0.35, 1.2), at(1.8, 4.5, -1.0), rgb(230, 30, 40))
 	for _, s in { -1, 1 } do
-		P(m, Vector3.new(0.6, 2.0, 0.6), at(s * 1.4, 3.6, -0.2) * CFrame.Angles(rad(-30), 0, 0), robe, FABRIC)
+		local hand = v(s * 1.6, 3.6, -1.9)
+		chain(m, { v(s * 0.9, 5.3, -0.2), v(s * 1.7, 4.6, -1.0), hand }, 0.3, robe, FABRIC)
+		claws(m, hand, v(s * 0.2, -0.3, -1), 5, 1.1, skin)
 	end
+	-- Zuckerstangen-Stab, schwarz geworden
+	for i = 0, 7 do
+		local c = if i % 2 == 0 then rgb(120, 14, 22) else rgb(40, 36, 36)
+		P(m, Vector3.new(0.32, 0.62, 0.32), at(2.3, 0.35 + i * 0.6, -1.1), c)
+	end
+	limb(m, v(2.3, 5.0, -1.1), v(2.0, 5.6, -1.7), 0.32, rgb(120, 14, 22))
 end
 
-local function horns(m: Model, y: number, color: Color3, size: number)
-	for _, s in { -1, 1 } do
-		P(m, Vector3.new(0.35, 1.1, 0.35) * size, at(s * 0.7 * size, y + 0.4 * size, 0) * CFrame.Angles(0, 0, rad(s * -35)), color)
-		P(m, Vector3.new(0.28, 1.0, 0.28) * size, at(s * 1.15 * size, y + 1.15 * size, 0.15) * CFrame.Angles(rad(20), 0, rad(s * -5)), color)
-		P(m, Vector3.new(0.2, 0.8, 0.2) * size, at(s * 1.0 * size, y + 1.8 * size, 0.45) * CFrame.Angles(rad(45), 0, rad(s * 30)), color)
-	end
-end
-
-Styles.krampus = function(m)
-	local fur = rgb(55, 38, 30)
-	local face = rgb(35, 20, 18)
-	for _, s in { -1, 1 } do
-		P(m, Vector3.new(0.8, 1.2, 0.9), at(s * 0.55, 2.0, 0.1) * CFrame.Angles(rad(20), 0, 0), fur, FABRIC)
-		P(m, Vector3.new(0.6, 1.4, 0.6), at(s * 0.55, 0.8, 0.2) * CFrame.Angles(rad(-20), 0, 0), fur, FABRIC)
-		P(m, Vector3.new(0.6, 0.3, 0.8), at(s * 0.55, 0.15, 0), rgb(20, 15, 15))
-		P(m, Vector3.new(0.7, 2.4, 0.7), at(s * 1.65, 3.8, -0.3) * CFrame.Angles(rad(-20), 0, rad(s * 8)), fur, FABRIC)
-		P(m, Vector3.new(0.25, 0.6, 0.25), at(s * 1.75, 2.55, -0.95), rgb(230, 220, 200))
-	end
-	P(m, Vector3.new(2.6, 2.8, 1.5), at(0, 3.9, 0), fur, FABRIC)
-	P(m, Vector3.new(2.9, 1.0, 1.7), at(0, 4.9, 0.05), rgb(75, 55, 45), FABRIC)
-	for i = 0, 3 do
-		P(m, Vector3.new(0.3, 0.3, 0.3), at(-1.0 + i * 0.66, 3.2 + i * 0.35, -0.78), rgb(120, 120, 130), Enum.Material.Metal, BALL)
-	end
-	P(m, Vector3.new(0.6, 0.6, 0.6), at(0.9, 2.7, -0.8), rgb(220, 170, 40), Enum.Material.Metal, BALL)
-	P(m, Vector3.new(1.7, 1.8, 1.6), at(0, 6.0, -0.1), face)
-	W(m, Vector3.new(1.2, 0.9, 0.9), at(0, 5.5, -1.2) * CFrame.Angles(0, rad(180), 0), face)
-	eyes(m, 6.35, -0.92, 0.45, 0.36, rgb(255, 200, 20))
-	grin(m, 5.45, -1.62, 0.8)
-	P(m, Vector3.new(0.35, 0.08, 1.6), at(0, 4.9, -1.9) * CFrame.Angles(rad(-55), 0, 0), rgb(200, 30, 60))
-	horns(m, 6.7, rgb(25, 18, 15), 1)
-	for i = 0, 5 do
-		P(m, Vector3.new(0.08, 2.6, 0.08), at(2.1 + (i % 3) * 0.08, 3.4, -1.4 + math.floor(i / 3) * 0.1) * CFrame.Angles(rad(-25), 0, rad(i * 3 - 6)), rgb(110, 75, 45))
-	end
-end
-
+-- Schiach-Percht: zottiges Fell, geschnitzte Holzmaske mit vier Hörnern, Glocken, lange Zunge
 Styles.perchta = function(m)
-	local fur = rgb(225, 220, 205)
+	local fur = rgb(150, 142, 128)
+	local v = Vector3.new
 	for _, s in { -1, 1 } do
-		P(m, Vector3.new(0.8, 2.2, 0.8), at(s * 0.55, 1.1, 0), fur, FABRIC)
-		P(m, Vector3.new(0.8, 2.4, 0.8), at(s * 1.7, 3.6, -0.2) * CFrame.Angles(rad(-15), 0, 0), fur, FABRIC)
+		chain(m, { v(s * 0.6, 2.6, 0), v(s * 0.7, 1.3, -0.2), v(s * 0.6, 0.2, 0) }, 0.8, fur, FABRIC)
 	end
-	P(m, Vector3.new(2.8, 3.0, 1.8), at(0, 3.6, 0), fur, FABRIC)
-	for i = 0, 3 do
-		P(m, Vector3.new(0.5, 0.5, 0.5), at(-1.2 + i * 0.8, 2.3, -0.9), rgb(210, 160, 40), Enum.Material.Metal, BALL)
+	P(m, Vector3.new(2.8, 3.2, 1.8), at(0, 4.0, 0), fur, FABRIC)
+	strips(m, v(0, 0, 0), 1.4, 5.6, 1.6, 18, fur, FABRIC)
+	strips(m, v(0, 0, 0), 1.0, 4.0, 1.0, 10, rgb(90, 84, 74), FABRIC)
+	for i = 0, 4 do
+		ball(m, v(-1.2 + i * 0.6, 2.7, -0.95), 0.55, rgb(150, 116, 40), Enum.Material.Metal)
 	end
-	P(m, Vector3.new(1.8, 2.0, 1.4), at(0, 6.0, -0.2), rgb(150, 55, 35), Enum.Material.Wood)
-	eyes(m, 6.4, -0.93, 0.42, 0.34, rgb(255, 120, 20))
-	grin(m, 5.5, -0.93, 1.2)
-	horns(m, 6.8, rgb(240, 235, 220), 1.1)
+	-- Maske
+	P(m, Vector3.new(1.9, 2.2, 1.4), at(0, 6.6, -0.35), rgb(96, 34, 22), Enum.Material.Wood)
+	P(m, Vector3.new(0.6, 0.9, 0.7), at(0, 6.6, -1.25), rgb(80, 28, 18), Enum.Material.Wood)
+	sockets(m, 7.1, -1.08, 0.5, 0.4, rgb(255, 120, 30))
+	fangs(m, 5.9, -1.08, 1.4, 0.55)
+	limb(m, v(0, 5.75, -1.1), v(0.1, 4.2, -1.6), 0.3, rgb(130, 20, 40))
+	horn(m, v(0.55, 7.6, -0.3), { v(0.5, 0.9, 0.1), v(0.4, 0.8, 0.3), v(0, 0.7, 0.4) }, 0.45, rgb(210, 200, 180))
+	horn(m, v(-0.55, 7.6, -0.3), { v(-0.5, 0.9, 0.1), v(-0.4, 0.8, 0.3), v(0, 0.7, 0.4) }, 0.45, rgb(210, 200, 180))
+	horn(m, v(0.9, 7.2, -0.2), { v(0.8, 0.2, 0.2), v(0.5, -0.4, 0.2) }, 0.3, rgb(60, 50, 40))
+	horn(m, v(-0.9, 7.2, -0.2), { v(-0.8, 0.2, 0.2), v(-0.5, -0.4, 0.2) }, 0.3, rgb(60, 50, 40))
 	for _, s in { -1, 1 } do
-		P(m, Vector3.new(0.6, 1.6, 0.6), at(s * 1.2, 6.0, 0.1) * CFrame.Angles(0, 0, rad(s * 25)), fur, FABRIC)
+		local hand = v(s * 1.9, 2.4, -1.1)
+		chain(m, { v(s * 1.5, 5.2, 0), v(s * 2.0, 3.8, -0.5), hand }, 0.7, fur, FABRIC)
+		claws(m, hand, v(0, -1, -0.5), 4, 0.8, rgb(26, 20, 18))
 	end
 end
 
+-- Krampus: Ziegenbeine, Fellbüschel, gewundene Hörner, Kette, Rute und leerer Sack
+Styles.krampus = function(m)
+	local fur = rgb(44, 30, 24)
+	local face = rgb(30, 16, 14)
+	local v = Vector3.new
+	for _, s in { -1, 1 } do
+		chain(m, { v(s * 0.6, 2.9, 0.1), v(s * 0.7, 1.9, 0.7), v(s * 0.6, 0.9, -0.1), v(s * 0.6, 0.15, 0.2) }, 0.75, fur, FABRIC)
+		P(m, Vector3.new(0.55, 0.3, 0.75), at(s * 0.6, 0.15, 0.0), rgb(14, 10, 10))
+	end
+	P(m, Vector3.new(2.6, 2.9, 1.6), at(0, 4.3, 0) * CFrame.Angles(rad(-12), 0, 0), fur, FABRIC)
+	for i = 0, 9 do
+		local a = i * 0.63
+		ball(m, v(math.cos(a) * 1.1, 3.4 + (i % 4) * 0.6, math.sin(a) * 0.7), 1.0 + (i % 3) * 0.25, fur:Lerp(rgb(70, 52, 40), (i % 3) / 3), FABRIC)
+	end
+	strips(m, v(0, 0, 0), 1.2, 3.6, 2.2, 12, fur, FABRIC)
+	-- Kette quer über die Brust
+	for i = 0, 7 do
+		ball(m, v(-1.2 + i * 0.34, 3.5 + i * 0.3, -0.85 - (i % 2) * 0.05), 0.28, rgb(90, 90, 96), Enum.Material.CorrodedMetal)
+	end
+	ball(m, v(0.6, 3.0, -0.9), 0.6, rgb(150, 110, 30), Enum.Material.Metal)
+	-- Kopf mit Schnauze und langer Zunge
+	ball(m, v(0, 6.5, -0.4), 1.8, face, FABRIC)
+	P(m, Vector3.new(1.1, 0.9, 1.3), at(0, 6.05, -1.3), face)
+	sockets(m, 6.85, -1.18, 0.45, 0.38, rgb(255, 190, 20))
+	fangs(m, 5.85, -1.97, 1.0, 0.45)
+	limb(m, v(0, 5.7, -1.95), v(0.15, 4.4, -2.4), 0.32, rgb(150, 24, 50))
+	limb(m, v(0.15, 4.4, -2.4), v(0.05, 3.7, -2.2), 0.26, rgb(150, 24, 50))
+	for _, s in { -1, 1 } do
+		W(m, Vector3.new(0.2, 0.5, 1.1), at(s * 1.05, 6.9, -0.3) * CFrame.Angles(0, rad(s * 100), rad(s * -15)), face)
+		horn(m, v(s * 0.6, 7.3, -0.3), { v(s * 0.6, 0.9, 0.3), v(s * 0.8, 0.6, 0.6), v(s * 0.5, -0.2, 0.7), v(s * 0.1, -0.5, 0.2) }, 0.5, rgb(26, 20, 16))
+		local hand = v(s * 1.8, 2.3, -1.2)
+		chain(m, { v(s * 1.5, 5.3, 0), v(s * 2.0, 3.8, -0.4), hand }, 0.6, fur, FABRIC)
+		claws(m, hand, v(0, -1, -0.6), 4, 0.9, rgb(220, 210, 190))
+	end
+	-- Rute und Sack
+	for i = 0, 6 do
+		limb(m, v(1.8, 2.2, -1.2), v(2.1 + (i % 3) * 0.15, 4.8 + (i % 2) * 0.3, -2.4 - i * 0.05), 0.07, rgb(80, 56, 34), Enum.Material.Wood)
+	end
+	ball(m, v(0, 4.4, 1.6), 2.2, rgb(60, 46, 32), FABRIC)
+	ball(m, v(0.3, 5.5, 1.5), 1.0, rgb(52, 40, 28), FABRIC)
+end
+
+-- Schatten-Rentier: abgemagert, Rippen, Schädelkopf, riesiges Geweih, rote Nase
 Styles.reindeer = function(m)
-	local body = rgb(30, 25, 35)
-	for _, x in { -0.7, 0.7 } do
-		for _, z in { -1.4, 1.4 } do
-			P(m, Vector3.new(0.5, 2.6, 0.5), at(x, 1.3, z), body, FABRIC)
-			P(m, Vector3.new(0.55, 0.3, 0.6), at(x, 0.15, z), rgb(10, 10, 10))
+	local body = rgb(26, 22, 28)
+	local bone = rgb(200, 192, 176)
+	local v = Vector3.new
+	for _, x in { -0.65, 0.65 } do
+		for _, z in { -1.5, 1.5 } do
+			chain(m, { v(x, 3.2, z), v(x, 1.9, z + 0.35), v(x, 0.25, z) }, 0.32, body, FABRIC)
+			P(m, Vector3.new(0.4, 0.3, 0.5), at(x, 0.15, z), rgb(8, 8, 8))
 		end
 	end
-	P(m, Vector3.new(2.0, 1.9, 4.2), at(0, 3.4, 0), body, FABRIC)
-	P(m, Vector3.new(1.0, 2.0, 1.0), at(0, 4.6, -2.0) * CFrame.Angles(rad(-30), 0, 0), body, FABRIC)
-	P(m, Vector3.new(1.2, 1.1, 1.9), at(0, 5.6, -2.8), body, FABRIC)
-	P(m, Vector3.new(0.5, 0.5, 0.5), at(0, 5.5, -3.8), rgb(255, 20, 20), NEON, BALL)
-	eyes(m, 5.9, -3.2, 0.45, 0.28, rgb(255, 40, 40))
-	local antler = rgb(70, 45, 30)
-	for _, s in { -1, 1 } do
-		P(m, Vector3.new(0.18, 1.6, 0.18), at(s * 0.5, 6.8, -2.6) * CFrame.Angles(0, 0, rad(s * -25)), antler)
-		P(m, Vector3.new(0.16, 1.2, 0.16), at(s * 1.0, 7.8, -2.4) * CFrame.Angles(rad(15), 0, rad(s * -50)), antler)
-		P(m, Vector3.new(0.14, 0.8, 0.14), at(s * 0.7, 7.9, -2.9) * CFrame.Angles(rad(-30), 0, rad(s * 10)), antler)
+	limb(m, v(0, 3.6, 1.8), v(0, 3.8, -1.8), 1.5, body, FABRIC)
+	for i = 0, 5 do
+		local z = -1.3 + i * 0.5
+		for _, s in { -1, 1 } do
+			P(m, Vector3.new(0.1, 1.1, 0.14), at(s * 0.74, 3.55, z) * CFrame.Angles(0, 0, rad(s * 12)), bone)
+		end
 	end
-	P(m, Vector3.new(0.4, 0.3, 0.8), at(0, 3.9, 2.2), body, FABRIC)
+	limb(m, v(0, 4.0, -1.8), v(0, 5.6, -2.7), 0.7, body, FABRIC)
+	-- Schädel
+	P(m, Vector3.new(1.0, 1.0, 1.9), at(0, 5.75, -3.3) * CFrame.Angles(rad(15), 0, 0), bone)
+	sockets(m, 6.0, -3.0, 0.38, 0.3, rgb(255, 30, 30))
+	ball(m, v(0, 5.45, -4.25), 0.48, rgb(255, 20, 20), NEON)
+	fangs(m, 5.25, -4.0, 0.6, 0.25)
+	local antler = rgb(64, 52, 40)
+	for _, s in { -1, 1 } do
+		local b0 = v(s * 0.35, 6.3, -3.0)
+		local b1 = b0 + v(s * 0.6, 1.3, 0.3)
+		local b2 = b1 + v(s * 0.9, 1.1, 0.4)
+		local b3 = b2 + v(s * 0.5, 1.0, 0.2)
+		chain(m, { b0, b1, b2, b3 }, 0.22, antler, Enum.Material.Wood)
+		limb(m, b1, b1 + v(0, 0.9, -0.6), 0.14, antler, Enum.Material.Wood)
+		limb(m, b2, b2 + v(s * 0.2, 0.9, -0.5), 0.13, antler, Enum.Material.Wood)
+		limb(m, b2, b2 + v(s * 1.0, 0.2, 0.3), 0.12, antler, Enum.Material.Wood)
+		limb(m, b3, b3 + v(s * 0.5, 0.6, -0.3), 0.1, antler, Enum.Material.Wood)
+	end
+	-- Geschirr mit Glocken
+	P(m, Vector3.new(1.6, 0.25, 0.3), at(0, 4.2, -1.7), rgb(60, 20, 20))
+	for i = -1, 1 do
+		ball(m, v(i * 0.55, 3.85, -1.85), 0.32, rgb(140, 110, 40), Enum.Material.Metal)
+	end
+	limb(m, v(0, 3.8, 1.8), v(0, 3.2, 2.4), 0.35, body, FABRIC)
 end
 
+-- Der Dunkle Weihnachtsmann: riesig, kein Gesicht unter der Kapuze, Bart aus Schattenfäden, Sack voller Schemen
 Styles.santa = function(m)
-	local suit = rgb(120, 10, 20)
-	local trim = rgb(225, 225, 225)
+	local suit = rgb(70, 6, 12)
+	local trim = rgb(150, 144, 136)
+	local v = Vector3.new
 	for _, s in { -1, 1 } do
-		P(m, Vector3.new(1.1, 2.2, 1.1), at(s * 0.75, 1.1, 0), rgb(20, 20, 20))
-		P(m, Vector3.new(0.9, 2.8, 0.9), at(s * 2.4, 4.6, -0.3) * CFrame.Angles(rad(-20), 0, rad(s * 10)), suit, FABRIC)
-		P(m, Vector3.new(1.0, 0.5, 1.0), at(s * 2.55, 3.2, -0.8), trim, FABRIC)
+		P(m, Vector3.new(1.2, 2.4, 1.3), at(s * 0.8, 1.2, 0), rgb(10, 10, 12))
 	end
-	P(m, Vector3.new(4.0, 4.0, 2.8), at(0, 4.2, 0), suit, FABRIC)
-	P(m, Vector3.new(4.05, 0.6, 2.85), at(0, 3.0, 0), rgb(15, 15, 15))
-	P(m, Vector3.new(0.9, 0.8, 0.1), at(0, 3.0, -1.45), rgb(230, 180, 40), Enum.Material.Metal)
-	P(m, Vector3.new(4.1, 0.6, 2.9), at(0, 2.3, 0), trim, FABRIC)
-	P(m, Vector3.new(2.4, 2.3, 2.2), at(0, 7.4, 0), rgb(110, 100, 100))
-	P(m, Vector3.new(2.7, 2.0, 0.7), at(0, 6.6, -1.2), trim, FABRIC)
-	eyes(m, 7.8, -1.12, 0.55, 0.42, rgb(255, 0, 30))
-	P(m, Vector3.new(1.4, 0.35, 0.1), at(0, 7.05, -1.58), rgb(20, 0, 0))
-	P(m, Vector3.new(2.7, 0.6, 2.5), at(0, 8.6, 0), trim, FABRIC)
-	coneHat(m, 8.8, 2.3, 2.4, suit, trim)
-	P(m, Vector3.new(3.4, 3.4, 3.4), at(0, 4.8, 2.4), rgb(90, 65, 40), FABRIC, BALL)
+	P(m, Vector3.new(4.2, 4.6, 3.0), at(0, 4.6, 0), suit, FABRIC)
+	strips(m, v(0, 0, 0), 1.9, 3.2, 1.6, 16, suit, FABRIC)
+	P(m, Vector3.new(4.3, 0.6, 3.1), at(0, 3.1, 0), rgb(12, 12, 12))
+	P(m, Vector3.new(0.9, 0.8, 0.1), at(0, 3.1, -1.6), rgb(150, 120, 40), Enum.Material.Metal)
+	P(m, Vector3.new(4.4, 0.6, 3.2), at(0, 2.3, 0), trim, FABRIC)
+	-- Kapuze und leeres Gesicht
+	ball(m, v(0, 7.6, -0.1), 2.8, suit, FABRIC)
+	P(m, Vector3.new(1.9, 2.0, 0.5), at(0, 7.4, -1.3), rgb(2, 1, 3))
+	sockets(m, 7.7, -1.58, 0.55, 0.45, rgb(255, 0, 30))
+	strips(m, v(0, 0, -1.1), 0.9, 6.9, 4.4, 12, rgb(110, 106, 104), FABRIC)
+	P(m, Vector3.new(3.0, 0.6, 2.8), at(0, 9.0, -0.1), trim, FABRIC)
+	local pts = { v(0, 9.2, -0.1), v(0.2, 10.4, 0.3), v(0.9, 11.0, 1.0), v(1.6, 10.6, 1.6) }
+	for i = 1, #pts - 1 do
+		limb(m, pts[i], pts[i + 1], 2.2 - i * 0.55, suit, FABRIC)
+	end
+	ball(m, v(1.7, 10.4, 1.7), 0.7, trim, FABRIC)
+	for _, s in { -1, 1 } do
+		local hand = v(s * 2.7, 2.8, -1.5)
+		chain(m, { v(s * 2.3, 6.2, 0), v(s * 2.9, 4.6, -0.6), hand }, 0.95, suit, FABRIC)
+		P(m, Vector3.new(1.1, 0.5, 1.1), at(s * 2.85, 4.2, -0.75), trim, FABRIC)
+		claws(m, hand, v(0, -1, -0.6), 4, 1.3, rgb(16, 12, 12))
+	end
+	-- Sack mit Schemen darin
+	ball(m, v(0, 5.4, 2.6), 3.6, rgb(54, 40, 28), FABRIC)
+	ball(m, v(0.9, 6.6, 2.4), 1.6, rgb(48, 36, 24), FABRIC)
+	ball(m, v(-1.0, 6.0, 3.3), 1.4, rgb(48, 36, 24), FABRIC)
+	for i = 0, 7 do
+		ball(m, v(-1.6 + i * 0.45, 6.2 - math.abs(i - 3.5) * 0.15, -1.55), 0.3, rgb(80, 80, 86), Enum.Material.CorrodedMetal)
+	end
 end
 
 ----------------------------------------------------------------------
@@ -481,10 +667,9 @@ function Models.Snowball(diameter: number, skinId: string?): Part
 end
 
 ----------------------------------------------------------------------
--- Waffen: jedes Modell ist ein Tool. Konvention: der Griff liegt in der Hand,
--- die Klinge zeigt Richtung -Z, "oben" ist +Y (wie die ursprüngliche Zuckerstange).
+-- Kamera: das Werkzeug des Spiels. Objektiv zeigt nach -Z (nach vorne), Blitz oben.
 ----------------------------------------------------------------------
-local function weaponPart(tool: Tool, handle: BasePart, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material?, shape: Enum.PartType?, blade: boolean?): Part
+local function camPart(tool: Tool, handle: BasePart, size: Vector3, offset: CFrame, color: Color3, material: Enum.Material?, shape: Enum.PartType?): Part
 	local p = Instance.new("Part")
 	p.Size = size
 	p.Color = color
@@ -497,9 +682,6 @@ local function weaponPart(tool: Tool, handle: BasePart, size: Vector3, offset: C
 		p.Shape = shape
 	end
 	p.CFrame = handle.CFrame * offset
-	if blade then
-		p:SetAttribute("Blade", true)
-	end
 	local weld = Instance.new("WeldConstraint")
 	weld.Part0 = handle
 	weld.Part1 = p
@@ -508,166 +690,51 @@ local function weaponPart(tool: Tool, handle: BasePart, size: Vector3, offset: C
 	return p
 end
 
-local WeaponBuilders: { [string]: (Tool, BasePart, Color3) -> BasePart } = {}
-
-local function caneStripes(tool: Tool, handle: BasePart, a: Color3, b: Color3)
-	for i = -3, 3 do
-		weaponPart(tool, handle, Vector3.new(0.18, 0.56, 0.56), CFrame.new(0, 0, i * 0.6) * CFrame.Angles(0, rad(90), 0), if i % 2 == 0 then b else a, SMOOTH, CYL, true)
-	end
-	weaponPart(tool, handle, Vector3.new(0.5, 1.4, 0.5), CFrame.new(0, 0.45, -2.25), a, SMOOTH, nil, true)
-	return weaponPart(tool, handle, Vector3.new(0.5, 0.5, 1.0), CFrame.new(0, 1.15, -1.9), b, SMOOTH, nil, true)
-end
-
-WeaponBuilders.candy_cane = function(tool, handle, _)
-	handle.Size = Vector3.new(0.5, 0.5, 4.5)
-	handle.Color = rgb(230, 30, 40)
-	return caneStripes(tool, handle, rgb(230, 30, 40), rgb(250, 250, 250))
-end
-
-WeaponBuilders.star_cane = function(tool, handle, color)
-	handle.Size = Vector3.new(0.5, 0.5, 4.5)
-	handle.Color = rgb(255, 200, 50)
-	caneStripes(tool, handle, rgb(255, 200, 50), rgb(250, 250, 250))
-	return weaponPart(tool, handle, Vector3.new(0.9, 0.9, 0.9), CFrame.new(0, 1.6, -1.4), color, NEON, BALL)
-end
-
-WeaponBuilders.ice_blade = function(tool, handle, color)
-	handle.Size = Vector3.new(0.4, 0.4, 1.4)
-	handle.Color = rgb(40, 50, 70)
-	weaponPart(tool, handle, Vector3.new(1.8, 0.3, 0.3), CFrame.new(0, 0, -0.8), rgb(180, 220, 255), Enum.Material.Metal)
-	weaponPart(tool, handle, Vector3.new(0.22, 0.75, 4.2), CFrame.new(0, 0, -3), rgb(170, 225, 255), Enum.Material.Glass, nil, true)
-	return weaponPart(tool, handle, Vector3.new(0.1, 0.2, 4), CFrame.new(0, 0.3, -3), color, NEON, nil, true)
-end
-
-WeaponBuilders.ginger_hammer = function(tool, handle, _)
-	handle.Size = Vector3.new(0.45, 0.45, 4.2)
-	handle.Color = rgb(150, 95, 50)
-	handle.Material = Enum.Material.Wood
-	local head = weaponPart(tool, handle, Vector3.new(1.8, 1.8, 2.6), CFrame.new(0, 0, -2.4) * CFrame.Angles(0, rad(90), 0), rgb(175, 105, 55), Enum.Material.Sand, nil, true)
-	for _, x in { -0.9, 0, 0.9 } do
-		weaponPart(tool, handle, Vector3.new(0.25, 1.85, 1.85), CFrame.new(0, 0, -2.4) * CFrame.Angles(0, rad(90), 0) * CFrame.new(0, 0, x), rgb(250, 250, 250))
-	end
-	return head
-end
-
-WeaponBuilders.frost_twins = function(tool, handle, color)
-	handle.Size = Vector3.new(0.4, 0.4, 1.6)
-	handle.Color = rgb(30, 40, 60)
-	for _, dir in { -1, 1 } do
-		weaponPart(tool, handle, Vector3.new(0.2, 0.6, 3.4), CFrame.new(0, 0, dir * 2.4), rgb(200, 225, 255), Enum.Material.Metal, nil, true)
-		weaponPart(tool, handle, Vector3.new(0.08, 0.15, 3.2), CFrame.new(0, 0.25, dir * 2.4), color, NEON, nil, true)
-		weaponPart(tool, handle, Vector3.new(1.2, 0.25, 0.25), CFrame.new(0, 0, dir * 0.8), rgb(140, 180, 230), Enum.Material.Metal)
-	end
-	return handle
-end
-
-WeaponBuilders.krampus_axe = function(tool, handle, color)
-	handle.Size = Vector3.new(0.45, 0.45, 4.6)
-	handle.Color = rgb(55, 30, 25)
-	handle.Material = Enum.Material.Wood
-	local head = weaponPart(tool, handle, Vector3.new(0.35, 2.4, 2), CFrame.new(0, 0.9, -1.8), rgb(60, 55, 60), Enum.Material.Metal, nil, true)
-	weaponPart(tool, handle, Vector3.new(0.38, 2.2, 0.25), CFrame.new(0, 0.95, -0.85), color, NEON, nil, true)
-	weaponPart(tool, handle, Vector3.new(0.5, 0.9, 0.9), CFrame.new(0, -0.3, -2.2), rgb(60, 55, 60), Enum.Material.Metal)
-	-- Hörner-Verzierung
-	weaponPart(tool, handle, Vector3.new(0.3, 0.3, 1.2), CFrame.new(0, 0, -2.9) * CFrame.Angles(rad(-35), 0, 0), rgb(230, 220, 200))
-	return head
-end
-
-WeaponBuilders.shadow_blade = function(tool, handle, color)
-	handle.Size = Vector3.new(0.35, 0.35, 1.5)
-	handle.Color = rgb(20, 15, 25)
-	weaponPart(tool, handle, Vector3.new(0.9, 0.2, 0.9), CFrame.new(0, 0, -0.8) * CFrame.Angles(0, rad(45), 0), color, NEON)
-	local last = handle
-	for i = 0, 4 do
-		last = weaponPart(tool, handle, Vector3.new(0.18, 0.55, 1.05), CFrame.new(0, i * 0.07, -1.4 - i * 0.95) * CFrame.Angles(rad(-i * 2.5), 0, 0), rgb(35, 20, 50), Enum.Material.Metal, nil, true)
-	end
-	weaponPart(tool, handle, Vector3.new(0.06, 0.12, 4.6), CFrame.new(0, 0.28, -3.3), color, NEON, nil, true)
-	return last
-end
-
-WeaponBuilders.aurora_blade = function(tool, handle, color)
-	handle.Size = Vector3.new(0.4, 0.4, 1.6)
-	handle.Color = rgb(230, 230, 240)
-	weaponPart(tool, handle, Vector3.new(2.2, 0.35, 0.35), CFrame.new(0, 0, -0.9), rgb(255, 215, 90), Enum.Material.Foil)
-	local blade = weaponPart(tool, handle, Vector3.new(0.3, 1.1, 5.2), CFrame.new(0, 0, -3.6), rgb(170, 255, 230), Enum.Material.Glass, nil, true)
-	weaponPart(tool, handle, Vector3.new(0.12, 0.4, 5), CFrame.new(0, 0, -3.6), color, NEON, nil, true)
-	local light = Instance.new("PointLight")
-	light.Color = color
-	light.Range = 10
-	light.Brightness = 2
-	light.Parent = blade
-	local sparkle = Instance.new("ParticleEmitter")
-	sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	sparkle.Color = ColorSequence.new(color, rgb(170, 110, 255))
-	sparkle.LightEmission = 1
-	sparkle.Size = NumberSequence.new(0.4, 0)
-	sparkle.Rate = 10
-	sparkle.Lifetime = NumberRange.new(0.4, 0.8)
-	sparkle.Speed = NumberRange.new(0.5, 1.5)
-	sparkle.Parent = blade
-	return blade
-end
-
-function Models.Weapon(weaponId: string, skinId: string?): Tool
-	local def = Weapons.ById[weaponId] or Weapons.ById[Weapons.Default]
+function Models.Camera(cameraId: string?): Tool
+	local def = Cameras.ById[cameraId or Cameras.Default] or Cameras.ById[Cameras.Default]
 	local tool = Instance.new("Tool")
 	tool.Name = def.name
-	tool.ToolTip = def.special.name .. " (Spezial)"
+	tool.ToolTip = "Halte FOTO gedrückt"
 	tool.CanBeDropped = false
 	tool.RequiresHandle = true
-	tool:SetAttribute("WeaponId", def.id)
+	tool:SetAttribute("CameraId", def.id)
+	tool.Grip = CFrame.new(0, -0.2, 0.15)
 
 	local handle = Instance.new("Part")
 	handle.Name = "Handle"
-	handle.Material = SMOOTH
+	handle.Size = Vector3.new(0.5, 0.9, 0.5)
+	handle.Transparency = 1
 	handle.CanCollide = false
 	handle.CanQuery = false
 	handle.CanTouch = false
 	handle.Massless = true
 	handle.Parent = tool
 
-	local builder = WeaponBuilders[def.id] or WeaponBuilders.candy_cane
-	local tip = builder(tool, handle, def.color)
-
-	-- Schwung-Spur (wird beim Angriff kurz eingeschaltet)
-	local a0 = Instance.new("Attachment")
-	a0.Name = "TrailA"
-	a0.Parent = handle
-	local a1 = Instance.new("Attachment")
-	a1.Name = "TrailB"
-	a1.Parent = tip
-	local trail = Instance.new("Trail")
-	trail.Name = "SwingTrail"
-	trail.Attachment0 = a0
-	trail.Attachment1 = a1
-	trail.Color = ColorSequence.new(def.color)
-	trail.LightEmission = 0.8
-	trail.Transparency = NumberSequence.new(0.2, 1)
-	trail.Lifetime = 0.18
-	trail.FaceCamera = true
-	trail.Enabled = false
-	trail.Parent = handle
-
-	-- Waffen-Skin färbt die Klingenteile
-	local skin = Weapons.SkinById[skinId or "none"]
-	if skin and skin.color then
-		for _, d in tool:GetDescendants() do
-			if d:IsA("BasePart") and d:GetAttribute("Blade") then
-				d.Color = skin.color
-				if skin.material then
-					d.Material = skin.material
-				end
-			end
-		end
-		trail.Color = ColorSequence.new(skin.color)
-	end
-
-	local slash = Instance.new("Sound")
-	slash.Name = "Swing"
-	slash.SoundId = "rbxasset://sounds/swordslash.wav"
-	slash.Volume = 0.6
-	slash.PlaybackSpeed = math.clamp(0.45 / def.cooldown, 0.7, 1.4)
-	slash.Parent = handle
+	camPart(tool, handle, Vector3.new(1.6, 1.0, 0.8), CFrame.new(0.4, 0.55, 0), def.body, Enum.Material.Leather)
+	camPart(tool, handle, Vector3.new(1.62, 0.18, 0.82), CFrame.new(0.4, 0.95, 0), def.trim, Enum.Material.Metal)
+	camPart(tool, handle, Vector3.new(0.6, 0.7, 0.7), CFrame.new(0.4, 0.55, -0.6) * CFrame.Angles(0, rad(90), 0), rgb(20, 20, 22), Enum.Material.Metal, CYL)
+	local glass = camPart(tool, handle, Vector3.new(0.06, 0.55, 0.55), CFrame.new(0.4, 0.55, -0.92) * CFrame.Angles(0, rad(90), 0), rgb(40, 60, 90), Enum.Material.Glass, CYL)
+	glass.Reflectance = 0.4
+	camPart(tool, handle, Vector3.new(0.5, 0.4, 0.4), CFrame.new(0.4, 1.25, -0.05), rgb(30, 30, 32), Enum.Material.Metal)
+	local bulb = camPart(tool, handle, Vector3.new(0.38, 0.32, 0.12), CFrame.new(0.4, 1.25, -0.27), def.color, NEON)
+	bulb.Name = "Flash"
+	bulb.Transparency = 0.5
+	local light = Instance.new("SpotLight")
+	light.Name = "FlashLight"
+	light.Face = Enum.NormalId.Front
+	light.Angle = 70
+	light.Range = 60
+	light.Brightness = 0
+	light.Color = def.color
+	light.Shadows = true
+	light.Parent = bulb
+	camPart(tool, handle, Vector3.new(0.25, 0.25, 0.25), CFrame.new(-0.2, 1.0, 0.1), rgb(150, 30, 30), Enum.Material.Metal)
+	local shutter = Instance.new("Sound")
+	shutter.Name = "Shutter"
+	shutter.SoundId = "rbxasset://sounds/clickfast.wav"
+	shutter.Volume = 0.9
+	shutter.PlaybackSpeed = 0.6
+	shutter.Parent = handle
 	return tool
 end
 
