@@ -144,6 +144,27 @@ local function complete(player: Player, quest: any, label: string)
 	ProgressService.Grant(player, quest.reward, label .. ": " .. quest.text)
 end
 
+-- Opas Funkgerät: meldet sich zum aktuellen Schritt (Tutorial oder Story-Mission)
+function ProgressService.Radio(player: Player, delay: number?)
+	task.delay(delay or 2.5, function()
+		local data = ctx.Data.Get(player)
+		if not data or not player.Parent then
+			return
+		end
+		local text: string? = nil
+		local step = if data.tutorial > 0 then Quests.Tutorial[data.tutorial] else nil
+		if step then
+			text = Quests.TutorialRadio[step.id]
+		else
+			text = Quests.Radio[data.mission]
+		end
+		if text then
+			local chapter = (Quests.Missions[data.mission] and Quests.Missions[data.mission].chapter) or 5
+			ctx.Remotes.Reward:FireClient(player, { kind = "radio", text = text, chapter = Quests.ChapterNames[chapter] or "" })
+		end
+	end)
+end
+
 local function advanceMission(player: Player, data: any)
 	local mission = Quests.Missions[data.mission]
 	if not mission then
@@ -153,6 +174,9 @@ local function advanceMission(player: Player, data: any)
 		complete(player, table.clone(mission), "Mission")
 		data.mission += 1
 		data.missionProgress = 0
+		if data.tutorial <= 0 then
+			ProgressService.Radio(player, 3)
+		end
 		ProgressService.CheckState(player)
 	end
 end
@@ -327,7 +351,9 @@ function Tutorial.Advance(player: Player)
 				ctx.Monetization.OfferStarterPack(player)
 			end
 		end)
+		ProgressService.Radio(player, 9)
 	else
+		ProgressService.Radio(player, 1.5)
 		-- der nächste Schritt könnte schon erfüllt sein (z. B. genug Schnee)
 		ProgressService.CheckState(player)
 	end

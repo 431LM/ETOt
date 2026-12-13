@@ -280,6 +280,46 @@ local function currentPlanetIndex(player: Player): number
 	return if planet then planet.index else 0
 end
 
+-- Wohin der goldene Pfeil zeigt: das nächste Story-Ziel (nil = kein sinnvoller Ort)
+local function missionTarget(player: Player, data: any, mission: any): Vector3?
+	local here = currentPlanetIndex(player)
+	local kind = mission.kind
+	local mine = world.mine
+	if kind == "page" then
+		local page = Quests.Pages[1]
+		for _, pg in Quests.Pages do
+			if pg.id == mission.target then
+				page = pg
+			end
+		end
+		if page.where == 0 then
+			return if here == 0 then world.hubPage + Vector3.new(0, 3, 0) else nil
+		end
+		local planet = world.planets[page.where]
+		if here == page.where and planet then
+			return planet.page + Vector3.new(0, 3, 0)
+		end
+		return if here == 0 then Config.PortalPosition + Vector3.new(0, 4, 0) else nil
+	elseif kind == "dig" or kind == "kill" or kind == "depth" or kind == "ore" or kind == "elite" then
+		if here ~= 0 or (player:GetAttribute("MineLevel") or 0) > 0 then
+			return nil
+		end
+		if data.mineDepth >= 1 then
+			return mine.surfaceLift.Position
+		end
+		return Vector3.new(0, 3, (Config.Mine.min.Z + Config.Mine.max.Z) / 2)
+	elseif kind == "craft" then
+		return if here == 0 then mine.forgePos + Vector3.new(0, 3, 0) else nil
+	elseif kind == "boss" and mission.target == "deep_worm" then
+		return if here == 0 and (player:GetAttribute("MineLevel") or 0) == 0 then mine.surfaceLift.Position else nil
+	elseif kind == "reach" or kind == "photo" or kind == "boss" then
+		return if here == 0 then Config.PortalPosition + Vector3.new(0, 4, 0) else nil
+	elseif kind == "baselevel" then
+		return if here == 0 then BaseService.GetSpawn(player).Position else nil
+	end
+	return nil
+end
+
 local function buildState(player: Player): any
 	local data = DataService.Get(player)
 	if not data then
@@ -334,7 +374,7 @@ local function buildState(player: Player): any
 		boosts = boosts,
 		slots = MonetizationService.Slots(player),
 		tutorial = ProgressService.Tutorial.State(player),
-		mission = mission and { text = mission.text, progress = data.missionProgress, amount = mission.amount, index = data.mission, total = #Quests.Missions } or nil,
+		mission = mission and { text = mission.text, progress = data.missionProgress, amount = mission.amount, index = data.mission, total = #Quests.Missions, target = missionTarget(player, data, mission) } or nil,
 		daily = data.daily.list,
 		weekly = data.weekly.list,
 		bounty = { progress = data.bounty.progress, amount = Quests.BountyAmount, completed = data.bounty.completed },
@@ -393,6 +433,7 @@ local function onPlayerAdded(player: Player)
 			return
 		end
 		ProgressService.CheckState(player) -- zeigt den Prolog beim ersten Besuch
+		ProgressService.Radio(player, if data.chapter <= 0 then 9 else 3)
 		if offline > 0 then
 			ctx.Notify(player, "Während du weg warst: +" .. Util.Format(offline) .. " in deiner Kasse.", Color3.fromRGB(230, 190, 110))
 		end
@@ -551,9 +592,9 @@ Remotes.TutorialSkip.OnServerEvent:Connect(function(player: Player)
 	ProgressService.Tutorial.Skip(player)
 end)
 
-Remotes.Dig.OnServerEvent:Connect(function(player: Player, hitPos: any, normal: any)
+Remotes.Dig.OnServerEvent:Connect(function(player: Player, hitPos: any, normal: any, target: any)
 	if typeof(hitPos) == "Vector3" and hitPos.X == hitPos.X and hitPos.Magnitude < 5000 then
-		MineService.Dig(player, hitPos, normal)
+		MineService.Dig(player, hitPos, normal, if typeof(target) == "Instance" then target else nil)
 	end
 end)
 

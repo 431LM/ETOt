@@ -15,7 +15,7 @@ export type PassDef = { key: string, id: number, name: string, icon: string, des
 Shop.GamePasses = {
 	{ key = "FastDig", id = 0, price = 249, name = "Turbo-Spitzhacke", icon = "⛏️", desc = "+50 % Grabtempo mit jeder Spitzhacke. Für immer." },
 	{ key = "BigBag", id = 0, price = 199, name = "Riesenbeutel", icon = "🎒", desc = "Doppelt so viel Erz im Beutel – seltener hochfahren." },
-	{ key = "DoubleSnow", id = 0, price = 299, name = "2× Erz", icon = "💎", desc = "Jede Erzader gibt doppelt so viel. Schneller zu neuen Waffen und Spitzhacken." },
+	{ key = "DoubleSnow", id = 0, price = 299, name = "2× Erz", icon = "💎", desc = "Jeder Erzbrocken gibt doppelt so viel. Schneller zu neuen Waffen und Spitzhacken." },
 	{ key = "DoubleCoins", id = 0, price = 199, name = "2× Münzen", icon = "💰", desc = "Doppelte Münzen aus Fotos, Siegen, Truhen und deiner Scheune. Für immer." },
 	{ key = "ExtraFilm", id = 0, price = 149, name = "Profi-Filmrolle", icon = "📸", desc = "Trage 1 Foto mehr – zwei Monster auf einer Fluchttour einfangen." },
 	{ key = "VIP", id = 0, price = 399, name = "VIP", icon = "👑", desc = "+25 % Münzen & Erz, goldener VIP-Titel und ein Rettungs-Freischuss pro Tag." },

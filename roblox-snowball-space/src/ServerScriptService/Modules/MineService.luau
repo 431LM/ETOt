@@ -1,6 +1,6 @@
 -- MineService: Opas Mine unter dem Schneefeld, die Schmiede und das Tor.
---   Graben:   Das Gestein ist Terrain. Jeder Schlag trägt etwas ab (wie Sand wegschaufeln); harte Schichten
---             brauchen eine bessere Spitzhacke. Erzadern sind eigenes Material und landen im Erzbeutel.
+--   Graben:   Das Gestein ist Terrain. Jeder Schlag schlägt einen runden Krater, der tiefer wird; harte Schichten
+--             brauchen eine bessere Spitzhacke. Erz steckt in sichtbaren Kristallbrocken und landet im Erzbeutel.
 --   Beutel:   Erz kommt erst oben (Förderkorb/Oberfläche) ins Lager. Wer umgehauen wird, verliert einen Teil –
 --             außer er lässt sich retten (Entwicklerprodukt) oder ist VIP (1× pro Tag gratis).
 --   Tiefe:    Unter jeder Gesteinsschicht liegt eine Höhle mit Monstern. Der Förderkorb bringt dich hoch und runter.
@@ -207,7 +207,186 @@ function MineService.CurrentPick(data: any): Config.PickDef
 	return def
 end
 
-function MineService.Dig(player: Player, hitPos: any, normal: any)
+-- Erz in den Beutel legen (Doppel-Chance, Boosts, Beutelgröße)
+local function addOre(player: Player, data: any, ore: string, count: number, at: Vector3, layerIndex: number): boolean
+	local amount = count
+	for _ = 1, count do
+		if rng:NextNumber() < Config.DoubleOreChance(data.upgrades.orelamp or 0) then
+			amount += 1
+		end
+	end
+	amount = math.max(1, math.floor(amount * MineService.OreMult(player)))
+	local room = MineService.BagCapacity(player) - MineService.BagCount(data)
+	if room <= 0 then
+		if hint(player, "bagfull", 8, "Dein Erzbeutel ist voll! Fahr mit dem Förderkorb hoch, dann kommt alles ins Lager.", Color3.fromRGB(255, 200, 90)) then
+			ctx.Remotes.Offer:FireClient(player, "BigBag")
+		end
+		return false
+	end
+	amount = math.min(amount, room)
+	data.bag[ore] = (data.bag[ore] or 0) + amount
+	local def = Config.Ores[ore]
+	ctx.Popup(player, at, "+" .. amount .. " " .. def.name, def.color, ore == "shard" or amount > 2)
+	ctx.Sound(player, if ore == "shard" then "golden" else "ore")
+	ctx.Progress.Track(player, "ore", ore, amount)
+	ctx.Progress.AddXp(player, Config.Xp.ore * layerIndex)
+	if room - amount <= 0 then
+		if hint(player, "bagfull", 8, "Erzbeutel voll! Ab nach oben – der Förderkorb steht im Lichtkreis.", Color3.fromRGB(255, 200, 90)) then
+			ctx.Remotes.Offer:FireClient(player, "BigBag")
+		end
+	end
+	return true
+end
+
+----------------------------------------------------------------------
+-- Erzbrocken: sichtbare Kristalle im Gestein, auf Höhlenböden und auf dem Schneefeld
+----------------------------------------------------------------------
+type Node = { model: Model, ore: string, layer: number, hp: number, maxHp: number, pivot: CFrame, respawnAt: number? }
+local nodes: { [Model]: Node } = {}
+local nodeFolder: Folder
+local nodeStorage: Folder
+
+local function placeNode(ore: string, layerIndex: number, pos: Vector3, seed: number)
+	local layer = M.layers[layerIndex]
+	local model = Models.OreNode(ore, layer.color, seed)
+	local pivot = CFrame.new(pos) * CFrame.Angles(0, rng:NextNumber(0, 6.28), 0)
+	model:PivotTo(pivot)
+	model:SetAttribute("Layer", layerIndex)
+	model.Parent = nodeFolder
+	local hp = M.node.hp[ore] or 3
+	nodes[model] = { model = model, ore = ore, layer = layerIndex, hp = hp, maxHp = hp, pivot = pivot }
+end
+
+local function nearLift(p: Vector3): boolean
+	local lift = Vector3.new(M.min.X + 9, p.Y, M.max.Z - 9)
+	return (p - lift).Magnitude < 14
+end
+
+local function buildNodes()
+	nodeFolder = Instance.new("Folder")
+	nodeFolder.Name = "OreNodes"
+	nodeFolder.Parent = ctx.World.map:FindFirstChild("Mine") or workspace
+	nodeStorage = Instance.new("Folder")
+	nodeStorage.Name = "OreNodeStorage"
+	nodeStorage.Parent = game:GetService("ServerStorage")
+	local seed = 7
+	local function randomXZ(margin: number): (number, number)
+		return rng:NextNumber(M.min.X + margin, M.max.X - margin), rng:NextNumber(M.min.Z + margin, M.max.Z - margin)
+	end
+	-- offen auf dem Schneefeld (halb im Schnee): der erste Fund in Sekunden
+	for ore, count in M.node.surface do
+		for _ = 1, count do
+			local x, z = randomXZ(6)
+			local p = Vector3.new(x, 0.3, z)
+			if not nearLift(p) then
+				seed += 1
+				placeNode(ore, 1, p, seed)
+			end
+		end
+	end
+	for k, layer in M.layers do
+		local pool = {}
+		for ore, n in layer.veins do
+			for _ = 1, math.max(1, math.floor(n / 2 + 0.5)) do
+				table.insert(pool, ore)
+			end
+		end
+		for i, ore in pool do
+			seed += 1
+			local x, z = randomXZ(5)
+			local p: Vector3
+			if i % 3 == 0 then
+				-- auf dem Boden der Höhle unter dieser Schicht: sofort sichtbar
+				p = Vector3.new(x, (layer.floor :: number) + 0.8, z)
+				if nearLift(p) then
+					continue
+				end
+			else
+				-- im Gestein vergraben: beim Graben freilegen
+				p = Vector3.new(x, rng:NextNumber((layer.bottom :: number) + 3, (layer.top :: number) - 4), z)
+			end
+			placeNode(ore, k, p, seed)
+		end
+	end
+end
+
+local function hitNode(player: Player, data: any, node: Node, hitPos: Vector3)
+	local layer = M.layers[node.layer]
+	local pick = MineService.CurrentPick(data)
+	local def = Config.Ores[node.ore]
+	if pick.tier < layer.tier then
+		local need = Config.Picks[layer.tier + 1]
+		hint(player, "hardnode", 4, string.format("%s ist zu hart für deine %s. Schmiede die %s.", def.name, pick.name, need.name), Color3.fromRGB(240, 170, 120))
+		ctx.FX(hitPos, { kind = "dig", at = hitPos, color = def.color, blocked = true, owner = player.UserId }, nil, 80)
+		return
+	end
+	local fast = ctx.Monetization.HasPass(player, "FastDig")
+	local dmg = Config.DigAmount(pick.id, data.upgrades.pick or 0, node.layer, true, fast) * M.node.hitPower
+	node.hp -= dmg
+	local broke = node.hp <= 0
+	ctx.FX(hitPos, { kind = "dig", at = hitPos, color = def.color, broke = broke, ore = true, owner = player.UserId }, nil, 120)
+	if not broke then
+		-- der Brocken bröckelt sichtbar
+		local scale = 0.62 + 0.38 * math.clamp(node.hp / node.maxHp, 0, 1)
+		pcall(function()
+			node.model:ScaleTo(scale)
+		end)
+		return
+	end
+	local y = M.node.yield[node.ore] or { 1, 2 }
+	addOre(player, data, node.ore, rng:NextInteger(y[1], y[2]), node.pivot.Position + Vector3.new(0, 3, 0), node.layer)
+	data.stats.dug = (data.stats.dug or 0) + 1
+	ctx.Progress.Track(player, "dig", "any", 1)
+	node.respawnAt = os.clock() + M.node.respawn
+	node.model.Parent = nodeStorage
+	ctx.MarkDirty(player)
+end
+
+local function nodeLoop()
+	while true do
+		task.wait(4)
+		local now = os.clock()
+		for _, node in nodes do
+			if node.respawnAt and now >= node.respawnAt then
+				local blocked = false
+				for _, p in Players:GetPlayers() do
+					local r = rootOf(p)
+					if r and (r.Position - node.pivot.Position).Magnitude < 10 then
+						blocked = true
+						break
+					end
+				end
+				if not blocked then
+					node.respawnAt = nil
+					node.hp = node.maxHp
+					pcall(function()
+						node.model:ScaleTo(1)
+					end)
+					node.model:PivotTo(node.pivot)
+					node.model.Parent = nodeFolder
+				end
+			end
+		end
+	end
+end
+
+-- „Erzsinn“: die Spitzhacke klingt hell, wenn ein vergrabener Brocken ganz nah ist
+local function senseNodes(player: Player, at: Vector3)
+	for _, node in nodes do
+		if not node.respawnAt and (node.pivot.Position - at).Magnitude < 9 then
+			local def = Config.Ores[node.ore]
+			if hint(player, "sense", 7, "Deine Spitzhacke klingt hell – hier steckt " .. def.name .. " ganz in der Nähe!", def.color) then
+				ctx.FX(at, { kind = "sense", at = node.pivot.Position, color = def.color }, player)
+			end
+			return
+		end
+	end
+end
+
+----------------------------------------------------------------------
+-- Graben im Terrain: jeder Schlag schlägt einen runden Krater, der mit jedem Schlag tiefer wird
+----------------------------------------------------------------------
+function MineService.Dig(player: Player, hitPos: any, normal: any, target: any)
 	local data = ctx.Data.Get(player)
 	local root = rootOf(player)
 	local now = os.clock()
@@ -218,12 +397,24 @@ function MineService.Dig(player: Player, hitPos: any, normal: any)
 		return
 	end
 	lastDig[player] = now + M.digCooldown
+	local reach = M.reach + 2 + (if ctx.Monetization.HasPass(player, "AutoCollect") then 6 else 0)
+	-- Erzbrocken getroffen?
+	if typeof(target) == "Instance" and nodeFolder and target:IsDescendantOf(nodeFolder) then
+		local model = target
+		while model and model.Parent ~= nodeFolder do
+			model = model.Parent
+		end
+		local node = model and nodes[model :: Model]
+		if node and not node.respawnAt and (node.pivot.Position - root.Position).Magnitude <= reach + 2 then
+			hitNode(player, data, node, hitPos)
+		end
+		return
+	end
 	local n = if typeof(normal) == "Vector3" and normal.Magnitude > 0.1 then normal.Unit else Vector3.yAxis
-	local q = hitPos - n * 1.2
+	local q = hitPos - n * 0.8
 	if not inBounds(q, 0.2) then
 		return
 	end
-	local reach = M.reach + 2 + (if ctx.Monetization.HasPass(player, "AutoCollect") then 6 else 0)
 	if (q - root.Position).Magnitude > reach then
 		return
 	end
@@ -236,19 +427,18 @@ function MineService.Dig(player: Player, hitPos: any, normal: any)
 	if pick.tier < layer.tier then
 		local need = Config.Picks[layer.tier + 1]
 		hint(player, "hard", 4, string.format("Zu hart! %s braucht die %s – schmiede sie am Amboss im Dorf.", layer.name, need.name), Color3.fromRGB(240, 170, 120))
-		ctx.FX(q, { kind = "dig", at = q, color = layer.color, blocked = true, owner = player.UserId }, nil, 80)
+		ctx.FX(q, { kind = "dig", at = hitPos, color = layer.color, blocked = true, owner = player.UserId }, nil, 80)
 		return
 	end
+	local radius = M.digRadius + pick.tier * 0.4
 	local idx = Vector3.new(math.floor(q.X / VOX), math.floor(q.Y / VOX), math.floor(q.Z / VOX))
-	local region = Region3.new((idx - Vector3.one) * VOX, (idx + Vector3.new(2, 2, 2)) * VOX)
+	local region = Region3.new((idx - Vector3.new(2, 2, 2)) * VOX, (idx + Vector3.new(3, 3, 3)) * VOX)
 	local mats, occs = terrain:ReadVoxels(region, VOX)
 	local size = mats.Size
 	local fast = ctx.Monetization.HasPass(player, "FastDig")
 	local sharpen = data.upgrades.pick or 0
-	local gained: { [string]: number } = {}
 	local cleared = 0
 	local changed = false
-	local hitColor = layer.color
 	for x = 1, size.X do
 		for y = 1, size.Y do
 			for z = 1, size.Z do
@@ -257,19 +447,15 @@ function MineService.Dig(player: Player, hitPos: any, normal: any)
 				if occ <= 0 or mat == AIR then
 					continue
 				end
-				local vIdx = idx + Vector3.new(x - 2, y - 2, z - 2)
+				local vIdx = idx + Vector3.new(x - 3, y - 3, z - 3)
 				local center = vIdx * VOX + Vector3.new(VOX / 2, VOX / 2, VOX / 2)
+				local w = math.clamp(1.4 - (center - q).Magnitude / radius, 0, 1)
+				if w < 0.04 then
+					continue
+				end
 				local vk = Config.CrustAt(center.Y)
 				if not vk or not inBounds(center, 0) or pick.tier < M.layers[vk].tier then
 					continue
-				end
-				local w = if vIdx == idx then 1 else M.spill * math.max(0, 1 - ((center - q).Magnitude - 2) / 4)
-				if w < 0.02 then
-					continue
-				end
-				local ore = Config.OreOfMaterial[mat]
-				if vIdx == idx and ore then
-					hitColor = Config.Ores[ore].color
 				end
 				local key = keyOf(vIdx)
 				local entry = dug[key]
@@ -278,14 +464,11 @@ function MineService.Dig(player: Player, hitPos: any, normal: any)
 				else
 					dug[key] = { idx = vIdx, mat = mat, t = now }
 				end
-				local left = occ - Config.DigAmount(pick.id, sharpen, vk, ore ~= nil, fast) * w
-				if left <= 0.08 then
+				local left = occ - Config.DigAmount(pick.id, sharpen, vk, false, fast) * M.digStrength * w
+				if left <= 0.12 then
 					left = 0
 					mats[x][y][z] = AIR
 					cleared += 1
-					if ore then
-						gained[ore] = (gained[ore] or 0) + 1
-					end
 				end
 				occs[x][y][z] = left
 				changed = true
@@ -296,37 +479,13 @@ function MineService.Dig(player: Player, hitPos: any, normal: any)
 		return
 	end
 	terrain:WriteVoxels(region, VOX, mats, occs)
-	ctx.FX(q, { kind = "dig", at = hitPos, color = hitColor, broke = cleared > 0, owner = player.UserId }, nil, 120)
+	ctx.FX(q, { kind = "dig", at = hitPos, color = if layer.topMaterial and q.Y > (layer.top :: number) - 4 then Color3.fromRGB(220, 228, 240) else layer.color, broke = cleared > 0, owner = player.UserId }, nil, 120)
 	if cleared > 0 then
 		data.stats.dug = (data.stats.dug or 0) + cleared
 		ctx.Progress.Track(player, "dig", "any", cleared)
+		senseNodes(player, q)
+		ctx.MarkDirty(player)
 	end
-	local mult = MineService.OreMult(player)
-	local cap = MineService.BagCapacity(player)
-	for ore, count in gained do
-		local amount = count
-		for _ = 1, count do
-			if rng:NextNumber() < Config.DoubleOreChance(data.upgrades.orelamp or 0) then
-				amount += 1
-			end
-		end
-		amount = math.max(1, math.floor(amount * mult))
-		local room = cap - MineService.BagCount(data)
-		if room <= 0 then
-			if hint(player, "bagfull", 8, "Dein Erzbeutel ist voll! Fahr mit dem Förderkorb hoch, dann kommt alles ins Lager.", Color3.fromRGB(255, 200, 90)) then
-				ctx.Remotes.Offer:FireClient(player, "BigBag")
-			end
-			break
-		end
-		amount = math.min(amount, room)
-		data.bag[ore] = (data.bag[ore] or 0) + amount
-		local def = Config.Ores[ore]
-		ctx.Popup(player, hitPos + n * 2, "+" .. amount .. " " .. def.name, def.color, ore == "shard" or amount > 1)
-		ctx.Sound(player, if ore == "shard" then "golden" else "ore")
-		ctx.Progress.Track(player, "ore", ore, amount)
-		ctx.Progress.AddXp(player, Config.Xp.ore * k)
-	end
-	ctx.MarkDirty(player)
 end
 
 -- Abgetragenes Gestein wächst nach, wenn niemand in der Nähe ist (Erzadern auch)
@@ -751,8 +910,10 @@ function MineService.Init(c: any)
 	mine.forgePrompt.Triggered:Connect(function(player)
 		ctx.Remotes.OpenForge:FireClient(player)
 	end)
+	buildNodes()
 	task.spawn(regenLoop)
 	task.spawn(depthLoop)
+	task.spawn(nodeLoop)
 end
 
 return MineService

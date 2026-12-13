@@ -69,16 +69,79 @@ Quests.Pages = {
 }
 
 ----------------------------------------------------------------------
+-- Opas Funkgerät: der rote Faden. Zu jedem Schritt meldet sich Opa knisternd aus der Tiefe.
+----------------------------------------------------------------------
+Quests.ChapterNames = {
+	[0] = "PROLOG · OPAS MINE",
+	[1] = "KAPITEL I · DER FROSTMOND",
+	[2] = "KAPITEL II · DIE SÜSSE FALLE",
+	[3] = "KAPITEL III · WO DIE GLOCKEN BRENNEN",
+	[4] = "KAPITEL IV · DAS ENDE ALLER WEIHNACHT",
+	[5] = "EPILOG · DER SCHNEE FÄLLT WIEDER",
+}
+
+Quests.TutorialRadio = {
+	dig = "Kchh … hörst du mich? Hier ist Opa! Ich stecke tief unten in meiner Mine. Nimm die Spitzhacke und grab dich ins Schneefeld – Schlag für Schlag.",
+	ore = "Siehst du das Glitzern? Das sind Erzbrocken. Hau drauf, bis sie zerbrechen. Kupfer leuchtet orange.",
+	bank = "Dein Beutel ist kein Tresor! Bring das Erz nach oben, bevor dich da unten etwas erwischt.",
+	forge = "Am Amboss im Dorf hab ich früher alles geschmiedet. Mach dir einen Kupfer-Speer. Ohne Waffe gehst du da nicht runter.",
+	kill = "Unter der Kruste liegt der Eiskeller. Da hausen Elfen, die nicht mehr lachen. Wenn ein Rufzeichen über ihnen erscheint: ausweichen!",
+	pick = "Der Schiefer darunter ist zu hart für meine alte Hacke. Schmied die Kupfer-Spitzhacke. Du brauchst Kohlenaugen vom Spuk-Schneemann.",
+	shard = "Die lila Scherben … das sind Splitter der Risse. Drei davon, und das steinerne Tor wacht auf.",
+	home = "Geh kurz in die Scheune. Da stehen meine alten Sachen – und dort sind deine Fotos sicher.",
+	vault = "Die Monster auf deinen Fotos verdienen dir Münzen. Leer die Kasse am Gartentor!",
+	upgrade = "Mit Münzen baust du alles aus. Ein größerer Erzbeutel wäre jetzt nicht schlecht …",
+}
+
+-- eine Zeile pro Story-Mission (gleiche Reihenfolge wie Quests.Missions)
+Quests.Radio = {
+	"Ich hab meine Tagebuchseiten überall verloren. Die erste liegt in der Kirchenruine. Lies sie – da steht, wie man überlebt.",
+	"Grab tiefer! Die Frostkruste ist nur die erste Schicht. Darunter fängt meine Mine erst richtig an.",
+	"Ohne Speer bist du da unten nur Futter. Kupfer reicht für den Anfang – ab zum Amboss!",
+	"Der Eiskeller muss sauber sein, bevor du weiter runter kannst. Fünf Monster. Halt ANGRIFF – und weich aus, wenn sie ausholen!",
+	"Hörst du das Kratzen unter dem Schiefer? Das ist ER. Schmied die Kupfer-Spitzhacke, dann komm tiefer.",
+	"Es ist kalt hier unten. Und die Biester beißen. Ein Pelzmantel fängt einiges ab.",
+	"Das steinerne Tor am Ende des Schneefelds … mit drei Rissscherben öffnet es sich. Dahinter liegt der Frostmond. Da bin ich durchgekommen.",
+	"Der Wurm schickt seine Diener durch die Risse. Halt sie mit dem Blitz fest – aber sei schnell, die Großen merken, wenn du sie anvisierst.",
+	"Auf dem Frostmond liegt eine meiner Seiten. Ich weiß noch, wie der Schneemann mich angestarrt hat …",
+	"Unter dem Eiskeller liegt der Spinnweben-Stollen. Dort hab ich die ersten Bissspuren gesehen. Riesige.",
+	"Der Frostgeist bewacht meinen Weg. Er hat meine Spuren im Eis gefressen. Hol sie dir zurück!",
+	"Eisen! Nur Eisen bricht den Glutbasalt. Ich spür die Wärme schon durch den Boden …",
+	"Der nächste Riss riecht nach Zimt. Lass dich nicht täuschen – Lebkuchenland ist eine Falle.",
+	"Im Lebkuchenland hab ich eine Seite verloren, als der Nussknacker mich gejagt hat. Pass auf ihn auf!",
+	"Lebkuchen, hart wie Stein. Daraus hab ich mir mal einen Panzer gebaut. Probier's!",
+	"Der Nussknacker knackt immer noch. Mach ein Foto von ihm – dann hat er endlich Ruhe.",
+	"Meine alte Kamera ist zu langsam für das, was jetzt kommt. Hol dir die Sofortbild-Kamera.",
+	"Hörst du die Glocken? Sie läuten unter dem Basalt, in der Glockengruft. Grab dich hin!",
+	"Die Zuckerhexe weiß, wo der Wurm schläft. Bezwing sie – dann muss sie reden.",
+	"Die Scheune ist dein Zuhause. Bau sie aus, sonst passen die ganzen Monster nicht hinein.",
+	"Gold! Nur Gold kratzt den Frostkern an. Und darunter … liegt sein Herz.",
+	"Der Krampus hat meine Laterne. Öffne den Riss ins Krampusland – ich hör ihn lachen.",
+	"Im Krampusland hab ich meine Laterne verloren. Und eine Seite. Finde sie, bevor er sie frisst.",
+	"Die Eisrüstung hält Klauen aus. Du wirst sie brauchen, Kind.",
+	"Die mit der Aura sind stärker. Der Wurm füttert sie. Erledige fünf davon – dann wird er nervös.",
+	"Der Krampus-König! Er trägt meine Laterne. Hol sie zurück!",
+	"Jetzt der Frostkern. Ganz unten. Das Herz der Tiefe. Ich bin … ganz nah.",
+	"DA IST ER. Der Tiefenwurm. Er hat Weihnachten von unten aufgefressen. Mach ihn fertig!",
+	"Sein Herz glüht in deiner Hand. Es öffnet den letzten Riss. Der Schwarze Nordpol … dort hält man mich fest.",
+	"Meine letzte Seite. Ich hab sie für dich geschrieben. Lies sie.",
+	"Die Schatten-Rentiere ziehen seinen Schlitten. Fang eins ein – dann kann er nicht fliehen.",
+	"Aus dem Tiefenherz kannst du den Sternenmetall-Dreizack schmieden. Die stärkste Waffe, die es gibt.",
+	"Der Dunkle Weihnachtsmann. Er hält mich hier fest. Ein Blitz – und es ist vorbei. Ich glaub an dich.",
+	"Du hast mich befreit! Der Schnee fällt wieder. Aber da unten rumort es noch … Füll das Fotoalbum, dann wissen wir, was alles in den Rissen lebt.",
+}
+
+----------------------------------------------------------------------
 -- Tutorial (die ersten Minuten)
 ----------------------------------------------------------------------
 Quests.Tutorial = {
-	{ id = "dig", text = "Grabe dich in die Frostkruste", hint = "Geh aufs Schneefeld und halte GRABEN gedrückt (oder tippe mit der Spitzhacke auf den Boden). Schlag für Schlag trägst du den Schnee ab." },
-	{ id = "ore", text = "Sammle 6 Erz in deinem Beutel", hint = "Farbige Adern im Gestein sind Erz: orange Kupfer, silbern Eisen – und lila leuchtende Rissscherben." },
+	{ id = "dig", text = "Grabe dich in die Frostkruste", hint = "Geh aufs Schneefeld und halte GRABEN gedrückt (oder tippe mit der Spitzhacke auf den Boden). Jeder Schlag schlägt einen Krater, der immer tiefer wird." },
+	{ id = "ore", text = "Sammle 6 Erz in deinem Beutel", hint = "Glitzernde Kristallbrocken sind Erz: orange Kupfer, silbern Eisen, lila Rissscherben. Auf dem Schneefeld liegen schon welche – hau drauf, bis sie zerbrechen." },
 	{ id = "bank", text = "Bring dein Erz nach oben", hint = "Erz landet erst im Lager, wenn du oben bist. Klettere hinaus oder nimm den Förderkorb (NACH OBEN)." },
 	{ id = "forge", text = "Schmiede den Kupfer-Speer", hint = "Geh zur Schmiede neben dem Schneefeld. 12 Kupfer reichen für den Kupfer-Speer." },
 	{ id = "kill", text = "Besiege ein Monster im Eiskeller", hint = "Grab dich durch die Frostkruste, bis du in den Eiskeller fällst. Halte ANGRIFF, wenn ein Monster nah ist." },
 	{ id = "pick", text = "Schmiede die Kupfer-Spitzhacke", hint = "15 Kupfer und 2 Kohlenaugen (vom Spuk-Schneemann). Nur damit kommst du durch den Schiefer tiefer." },
-	{ id = "shard", text = "Sammle 3 Rissscherben", hint = "Rissscherben glühen lila im Gestein und fallen von Monstern. Drei öffnen das steinerne Tor zum Frostmond." },
+	{ id = "shard", text = "Sammle 3 Rissscherben", hint = "Rissscherben sind lila leuchtende Kristallbrocken (auf dem Schneefeld, im Gestein, auf Höhlenböden) und fallen von Monstern. Drei öffnen das Tor." },
 	{ id = "home", text = "Kehre zu deiner Scheune zurück", hint = "Tippe unten auf SCHEUNE." },
 	{ id = "vault", text = "Leere deine Kasse", hint = "Geh zur Kasse am Gartentor oder tippe auf KASSE LEEREN." },
 	{ id = "upgrade", text = "Kaufe dein erstes Upgrade", hint = "Öffne die Spukscheune und kaufe z. B. den Erzbeutel oder den Schleifstein." },

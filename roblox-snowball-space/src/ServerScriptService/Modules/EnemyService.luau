@@ -38,6 +38,9 @@ type Enemy = {
 	phase: number,
 	lungeUntil: number,
 	nextLunge: number,
+	attackPhase: string?, -- nil | "windup" | "strike"
+	attackUntil: number,
+	strikeTo: Vector3?,
 	dead: boolean,
 	hp: number,
 	maxHp: number,
@@ -310,6 +313,9 @@ local function spawnEnemy(planet: any, id: string, isBoss: boolean, at: Vector3?
 		phase = rng:NextNumber(0, 10),
 		lungeUntil = 0,
 		nextLunge = 0,
+		attackPhase = nil,
+		attackUntil = 0,
+		strikeTo = nil,
 		dead = false,
 		hp = Config.EnemyHp(id, elite),
 		maxHp = Config.EnemyHp(id, elite),
@@ -340,6 +346,9 @@ local function spawnEnemy(planet: any, id: string, isBoss: boolean, at: Vector3?
 end
 
 local function setState(enemy: Enemy, state: string)
+	if state ~= "hunt" then
+		enemy.attackPhase = nil
+	end
 	enemy.state = state
 	enemy.model:SetAttribute("State", state)
 	enemy.model:SetAttribute("Hunter", if enemy.hunter then enemy.hunter.UserId else 0)
@@ -463,7 +472,6 @@ local function hitPlayer(player: Player, enemy: Enemy)
 	if not data or not root or not humanoid or catching[player] then
 		return
 	end
-	ctx.Remotes.FX:FireClient(player, { kind = "lunge", uid = enemy.uid })
 	-- Trifft dich ein Monster, dessen Foto du trägst, zerreißt es das Foto
 	local list = carried[player]
 	if list then
@@ -488,7 +496,7 @@ local function hitPlayer(player: Player, enemy: Enemy)
 		return
 	end
 	humanoid.Health -= dmg
-	ctx.Remotes.FX:FireClient(player, { kind = "hurt", amount = math.floor(dmg + 0.5) })
+	ctx.Remotes.FX:FireClient(player, { kind = "hurt", amount = math.floor(dmg + 0.5), id = enemy.id, uid = enemy.uid })
 	ctx.Sound(player, "hurt")
 end
 
@@ -723,13 +731,6 @@ function EnemyService.Aim(player: Player, dir: Vector3)
 	aims[player] = { dir = dir.Unit, t = os.clock() }
 end
 
-function EnemyService.Focus(player: Player, on: boolean)
-	if on then
-		focusStart[player] = os.clock()
-	else
-		focusStart[player] = nil
-	end
-end
 
 -- bestes Ziel im Sucher (dieselbe Regel nutzt der Client für die Anzeige)
 local function findTarget(player: Player, root: BasePart, dir: Vector3, range: number): Enemy?
@@ -772,6 +773,39 @@ local function findTarget(player: Player, root: BasePart, dir: Vector3, range: n
 		end
 	end
 	return best
+end
+
+-- Scharfstellen: ab Rare bemerkt das Monster den Sucher nach kurzer Zeit und greift an.
+-- Wer fotografieren will, muss also schnell sein – oder es vorher mit dem Notblitz lähmen.
+function EnemyService.Focus(player: Player, on: boolean)
+	if not on then
+		focusStart[player] = nil
+		return
+	end
+	local started = os.clock()
+	focusStart[player] = started
+	task.delay(P.noticeDelay, function()
+		if focusStart[player] ~= started or catching[player] then
+			return
+		end
+		local data = ctx.Data.Get(player)
+		local root = rootOf(player)
+		local planet = planetOf(player)
+		if not data or not root or not planet or inLight(planet, root.Position) then
+			return
+		end
+		local range = Config.PhotoRange(data.upgrades.flash or 0, cameraOf(data).range)
+		local target = findTarget(player, root, aimDir(player, root), range)
+		if not target or target.dead or target.state ~= "idle" or target.hunter then
+			return
+		end
+		if (Config.RarityOrder[target.def.rarity] or 1) < 3 and not target.isBoss and not target.elite then
+			return
+		end
+		target.hunter = player
+		setState(target, "hunt")
+		ctx.Remotes.FX:FireClient(player, { kind = "noticed", uid = target.uid, id = target.id, boss = target.isBoss })
+	end)
 end
 
 function EnemyService.Photo(player: Player, dir: Vector3, uid: number?)
@@ -919,7 +953,15 @@ local function animate(enemy: Enemy, moving: boolean, now: number)
 		-- hüpfender, krümeliger Gang
 		bob += if moving then math.abs(math.sin(t * 10)) * 0.5 else 0
 	end
-	if enemy.state == "stunned" then
+	if enemy.attackPhase == "windup" then
+		-- holt aus: richtet sich auf, lehnt sich zurück, zittert vor Wut
+		tilt = tilt * CFrame.Angles(0.32 + math.sin(now * 45) * 0.04, 0, math.sin(now * 37) * 0.04)
+		bob += 0.5
+	elseif enemy.attackPhase == "strike" then
+		-- springt nach vorn
+		tilt = tilt * CFrame.Angles(-0.55, 0, 0)
+		bob += 1.2
+	elseif enemy.state == "stunned" then
 		tilt = tilt * CFrame.Angles(math.sin(now * 31) * 0.05, math.sin(now * 23) * 0.12, 0)
 	elseif enemy.state == "hunt" then
 		tilt = tilt * CFrame.Angles(-0.2, 0, 0)
@@ -967,7 +1009,10 @@ local function updateEnemy(enemy: Enemy, players: { Player }, dt: number, now: n
 
 	if enemy.state == "hunt" then
 		local hunter = enemy.hunter
-		local root, humanoid = if hunter then rootOf(hunter) else nil, nil
+		local root: BasePart?, humanoid: Humanoid? = nil, nil
+		if hunter then
+			root, humanoid = rootOf(hunter)
+		end
 		if not hunter or not root or not humanoid or planetOf(hunter) ~= planet or catching[hunter] then
 			enemy.hunter = nil
 			setState(enemy, "idle")
@@ -996,20 +1041,43 @@ local function updateEnemy(enemy: Enemy, players: { Player }, dt: number, now: n
 			animate(enemy, false, now)
 			return
 		end
+		local C = Config.Combat
+		-- Angriff: Ausholen (sichtbar, man kann noch weglaufen) -> Sprung -> Treffer
+		if enemy.attackPhase == "windup" then
+			face(enemy, root.Position, dt, 14)
+			if now >= enemy.attackUntil then
+				enemy.attackPhase = "strike"
+				enemy.attackUntil = now + C.strike
+				local d = (root.Position - enemy.pos) * FLAT
+				local len = math.min(d.Magnitude + 1.5, C.strikeRange + 3)
+				local goal = enemy.pos + (if d.Magnitude > 0.1 then d.Unit else Vector3.zAxis) * len
+				enemy.strikeTo = keepOutOfLight(planet, clampToArea(planet, goal))
+				ctx.Remotes.FX:FireClient(hunter, { kind = "strike", uid = enemy.uid, id = enemy.id })
+			end
+			animate(enemy, false, now)
+			return
+		elseif enemy.attackPhase == "strike" then
+			local goal = enemy.strikeTo or root.Position
+			moveToward(enemy, goal, (C.strikeRange + 3) / C.strike, dt)
+			if now >= enemy.attackUntil then
+				enemy.attackPhase = nil
+				enemy.nextHit = now + C.hitCooldown
+				if flatDist(root.Position, enemy.pos) <= C.strikeReach + enemy.height * 0.12 and not inLight(planet, root.Position) then
+					hitPlayer(hunter, enemy)
+				else
+					ctx.Remotes.FX:FireClient(hunter, { kind = "dodge", uid = enemy.uid })
+				end
+			end
+			animate(enemy, true, now)
+			return
+		end
 		local speed = humanoid.WalkSpeed * ((P.huntFactor[def.rarity] or 0.8) + (if enemy.isBoss then P.bossBonus else 0))
-		if dist < 11 and now >= enemy.nextLunge then
-			enemy.lungeUntil = now + 0.45
-			enemy.nextLunge = now + 4.5
-			ctx.Remotes.FX:FireClient(hunter, { kind = "lunge", uid = enemy.uid })
-		end
-		if now < enemy.lungeUntil then
-			speed *= 1.4
-		end
 		moving = moveToward(enemy, root.Position, speed, dt)
 		face(enemy, root.Position, dt, 12)
-		if flatDist(root.Position, enemy.pos) <= P.catchDistance + enemy.height * 0.12 and not inLight(planet, root.Position) and now >= enemy.nextHit then
-			enemy.nextHit = now + Config.Combat.hitCooldown
-			hitPlayer(hunter, enemy)
+		if dist <= C.strikeRange + enemy.height * 0.1 and not inLight(planet, root.Position) and now >= enemy.nextHit then
+			enemy.attackPhase = "windup"
+			enemy.attackUntil = now + C.windup * (if enemy.isBoss then 1.3 else 1)
+			ctx.Remotes.FX:FireClient(hunter, { kind = "windup", uid = enemy.uid, id = enemy.id, boss = enemy.isBoss })
 		end
 		animate(enemy, moving, now)
 		return

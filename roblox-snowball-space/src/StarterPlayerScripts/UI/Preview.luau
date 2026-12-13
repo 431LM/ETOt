@@ -88,6 +88,32 @@ function Preview.monster(vp: ViewportFrame, id: string, discovered: boolean)
 	setup(vp, model, Vector3.new(0, height * 0.5, 0), height * 2.6 + 2, height * 0.25, 0.5, true)
 end
 
+-- Schreckmoment: Nahaufnahme des Gesichts (die Augen sind Neon-Teile). Gibt Kamera, Gesichtsmitte und Abstand zurück.
+function Preview.face(vp: ViewportFrame, id: string): (Camera, Vector3, number)
+	vp:ClearAllChildren()
+	spinning[vp] = nil
+	local model = Models.Build(id, 1)
+	local height = model:GetAttribute("Height") or 6
+	local sum, n = Vector3.zero, 0
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") and d.Material == Enum.Material.Neon and d.CFrame.Position.Y > height * 0.35 then
+			sum += d.CFrame.Position
+			n += 1
+		end
+	end
+	local face = if n > 0 then sum / n else Vector3.new(0, height * 0.8, 0)
+	local world = Instance.new("WorldModel")
+	model.Parent = world
+	world.Parent = vp
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = 55
+	camera.Parent = vp
+	vp.CurrentCamera = camera
+	local dist = math.max(2.2, height * 0.32)
+	camera.CFrame = CFrame.lookAt(face + Vector3.new(0, 0, -dist), face)
+	return camera, face, dist
+end
+
 function Preview.camera(vp: ViewportFrame, cameraId: string)
 	local tool = Models.Camera(cameraId)
 	local model = Instance.new("Model")

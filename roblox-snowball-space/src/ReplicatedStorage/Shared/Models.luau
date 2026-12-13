@@ -1282,4 +1282,61 @@ function Models.Armor(armorId: string): Model?
 	return m
 end
 
+----------------------------------------------------------------------
+-- Erzbrocken: Fels mit herausragenden Kristallen in Erzfarbe (gut sichtbar, auch im Dunkeln)
+-- Pivot liegt in der Mitte des Felsens. Der Fels (PrimaryPart) ist das Trefferziel.
+----------------------------------------------------------------------
+function Models.OreNode(oreId: string, rockColor: Color3, seed: number): Model
+	local def = Config.Ores[oreId]
+	local r = Random.new(seed)
+	local m = Instance.new("Model")
+	m.Name = "Erz_" .. oreId
+	local big = if oreId == "shard" or oreId == "frost" then 1.1 else 1
+	local rock = P(m, Vector3.new(3.4, 2.6, 3.2) * big, CFrame.Angles(0, r:NextNumber(0, 6.28), 0), rockColor:Lerp(Color3.new(0, 0, 0), 0.25), Enum.Material.Rock, BALL)
+	rock.Name = "Rock"
+	rock.CanQuery = true
+	rock.CanCollide = true
+	local glowy = def.glow == true
+	local crystalMat = if glowy then NEON elseif oreId == "gold" then Enum.Material.Foil else Enum.Material.Metal
+	local bright = def.color:Lerp(Color3.new(1, 1, 1), 0.35)
+	local n = r:NextInteger(5, 7)
+	for i = 1, n do
+		local yaw = (i / n) * math.pi * 2 + r:NextNumber(-0.4, 0.4)
+		local tilt = r:NextNumber(0.35, 0.9)
+		local len = r:NextNumber(1.4, 2.6) * big
+		local w = r:NextNumber(0.45, 0.8) * big
+		local base = CFrame.Angles(0, yaw, 0) * CFrame.new(0, 0.3, -0.9) * CFrame.Angles(-tilt, 0, 0)
+		local c = P(m, Vector3.new(w, len, w), base * CFrame.new(0, len / 2, 0), def.color, crystalMat)
+		c.CanQuery = true
+		-- leuchtende Spitze: macht auch Metallerze im Dunkeln sichtbar
+		local tip = W(m, Vector3.new(w * 0.9, w * 1.2, w * 0.9), base * CFrame.new(0, len + w * 0.55, 0), bright, NEON)
+		tip.CastShadow = false
+		tip.CanQuery = true
+	end
+	-- ein Glitzern, damit man Erz schon von weitem entdeckt
+	local sparkle = Instance.new("ParticleEmitter")
+	sparkle.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparkle.Color = ColorSequence.new(bright)
+	sparkle.LightEmission = 1
+	sparkle.LightInfluence = 0
+	sparkle.Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.5, 0.5), NumberSequenceKeypoint.new(1, 0) })
+	sparkle.Rate = if glowy then 3 else 1.6
+	sparkle.Lifetime = NumberRange.new(0.8, 1.4)
+	sparkle.Speed = NumberRange.new(0.2, 0.6)
+	sparkle.SpreadAngle = Vector2.new(180, 180)
+	sparkle.Parent = rock
+	if glowy or oreId == "gold" then
+		local l = Instance.new("PointLight")
+		l.Color = def.color
+		l.Range = 12
+		l.Brightness = 0.9
+		l.Shadows = false
+		l.Parent = rock
+	end
+	m.PrimaryPart = rock
+	m.WorldPivot = CFrame.new()
+	m:SetAttribute("Ore", oreId)
+	return m
+end
+
 return Models

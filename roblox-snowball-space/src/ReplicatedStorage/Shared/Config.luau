@@ -2,7 +2,7 @@
 local Config = {}
 
 Config.GameName = "Snowball to Space: Die Nacht der Risse"
-Config.DataStoreName = "SnowballSpace_v2" -- v2: neues Balancing und Foto-Mechanik, alle starten neu
+Config.DataStoreName = "SnowballSpace_v3" -- v3: Neustart für alle (neue Mine, neue Story, neues Balancing)
 
 Config.StartCoins = 60
 Config.OfflineEarningsRate = 0.5 -- 50 % des Einkommens, solange man offline ist
@@ -77,16 +77,17 @@ end
 Config.Photo = {
 	range = 40, -- Studs
 	rangePerFlash = 1.2,
-	focusBase = 1.9, -- Sekunden für ein Common-Monster ohne Linse
+	focusBase = 2.7, -- Sekunden für ein Common-Monster ohne Linse
 	lensPerLevel = 0.07, -- jede Stufe Fokus-Linse: +7 % Tempo
 	rarityFocus = { Common = 1, Uncommon = 1.3, Rare = 1.7, Epic = 2.2, Legendary = 2.8, Mythic = 3.4, Secret = 2.6 },
 	bossFocus = 1.4,
-	coneDot = 0.55, -- das Monster muss ungefähr vor dir sein
-	decay = 0.6, -- Fokus geht verloren, wenn es aus dem Bild läuft
+	coneDot = 0.68, -- das Monster muss ungefähr vor dir sein
+	decay = 1.4, -- Fokus geht verloren, wenn es aus dem Bild läuft
 	stunBase = 1.2, -- Sekunden geblendet nach dem Blitz
 	stunPerFlash = 0.1,
 	-- Jagd-Tempo = dein Lauftempo × Faktor (<1): immer schaffbar, aber knapp
-	huntFactor = { Common = 0.82, Uncommon = 0.86, Rare = 0.89, Epic = 0.92, Legendary = 0.94, Mythic = 0.96, Secret = 0.93 },
+	huntFactor = { Common = 0.8, Uncommon = 0.84, Rare = 0.87, Epic = 0.9, Legendary = 0.92, Mythic = 0.94, Secret = 0.91 },
+	noticeDelay = 0.8, -- ab Rare: so schnell bemerkt ein Monster deinen Sucher und greift an
 	bossBonus = 0.03,
 	catchDistance = 4.5,
 	baseCarry = 1, -- Fotos gleichzeitig (Filmrollen +1 je Stufe)
@@ -479,7 +480,16 @@ Config.Mine = {
 	reach = 14,
 	digCooldown = 0.26,
 	oreHardness = 1.6, -- Erzadern sind zäher als Gestein
-	spill = 0.35, -- Anteil, der an Nachbarvoxeln mit abgetragen wird (weiche Kanten)
+	spill = 0.35, -- (alt)
+	digRadius = 3.4, -- Krater-Radius je Schlag (+0,4 je Spitzhacken-Stufe)
+	digStrength = 1.8, -- so viel Gestein trägt ein voller Treffer in der Kratermitte ab
+	node = {
+		hp = { copper = 3, iron = 3.6, gold = 4.2, frost = 4.8, shard = 4.2 },
+		yield = { copper = { 3, 5 }, iron = { 2, 4 }, gold = { 2, 3 }, frost = { 2, 3 }, shard = { 1, 2 } },
+		hitPower = 2.8, -- Schaden je Schlag = Grabkraft × dieser Wert
+		respawn = 110, -- Sekunden, bis ein abgebauter Brocken nachwächst
+		surface = { copper = 10, iron = 3, shard = 2 }, -- offen liegende Brocken auf dem Schneefeld
+	},
 	bedrock = 0, -- berechnet
 	regenSeconds = 150, -- Abgebautes wächst nach, wenn niemand in der Nähe ist
 	bossHeight = 0.5, -- Bosse sind höchstens halb so hoch wie ihre Höhle
@@ -658,6 +668,10 @@ Config.Combat = {
 	eliteDamage = 1.4,
 	eliteReward = 3,
 	hitCooldown = 1.3,
+	windup = 0.5, -- Ausholen vor dem Angriff (sichtbar, man kann noch ausweichen)
+	strike = 0.28, -- Sprung nach vorn
+	strikeRange = 10, -- ab dieser Nähe holt ein Monster aus
+	strikeReach = 5.5, -- so weit trifft der Sprung
 	aggroRange = 22, -- in der Mine greifen Monster von selbst an
 	bossAggro = 30,
 	giveUpInLight = 2.5,

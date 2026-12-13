@@ -490,6 +490,298 @@ local function buildChurch(parent: Instance, rng: Random): Vector3
 	return c + Vector3.new(9, 0, 4)
 end
 
+----------------------------------------------------------------------
+-- Deko: Requisiten für Mine, Grubenhütte und Dorf (nur Bauteile, wenige Lichter)
+----------------------------------------------------------------------
+local METAL = rgb(70, 70, 78)
+local RUST = rgb(96, 60, 40)
+
+local function crate(parent: Instance, cf: CFrame, s: number)
+	deco(parent, { Size = Vector3.new(3, 3, 3) * s, CFrame = cf * CFrame.new(0, 1.5 * s, 0), Color = rgb(88, 64, 42), Material = Enum.Material.WoodPlanks })
+	for _, y in { 0.15, 2.85 } do
+		deco(parent, { Size = Vector3.new(3.1, 0.3, 3.1) * s, CFrame = cf * CFrame.new(0, y * s, 0), Color = WOOD_DARK, Material = Enum.Material.Wood })
+	end
+	deco(parent, { Size = Vector3.new(0.3, 3.3, 3.1) * s, CFrame = cf * CFrame.new(0, 1.5 * s, 0) * CFrame.Angles(rad(45), 0, 0), Color = WOOD_DARK, Material = Enum.Material.Wood })
+end
+
+local function barrel(parent: Instance, pos: Vector3)
+	local body = deco(parent, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(3, 2.4, 2.4), CFrame = CFrame.new(pos + Vector3.new(0, 1.5, 0)) * CFrame.Angles(0, 0, rad(90)), Color = rgb(92, 62, 40), Material = Enum.Material.Wood })
+	for _, y in { 0.5, 2.5 } do
+		deco(parent, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.25, 2.55, 2.55), CFrame = CFrame.new(pos + Vector3.new(0, y, 0)) * CFrame.Angles(0, 0, rad(90)), Color = METAL, Material = Enum.Material.Metal })
+	end
+	return body
+end
+
+local function rails(parent: Instance, a: Vector3, b: Vector3)
+	local dir = (b - a)
+	local len = dir.Magnitude
+	local cf = CFrame.lookAt(a, b)
+	for _, x in { -1.1, 1.1 } do
+		deco(parent, { Size = Vector3.new(0.25, 0.3, len), CFrame = cf * CFrame.new(x, 0.45, -len / 2), Color = rgb(110, 104, 100), Material = Enum.Material.Metal })
+	end
+	for z = 1, len - 1, 2.6 do
+		deco(parent, { Size = Vector3.new(3.4, 0.3, 0.7), CFrame = cf * CFrame.new(0, 0.18, -z), Color = WOOD_DARK, Material = Enum.Material.Wood, CanCollide = false })
+	end
+end
+
+local function minecart(parent: Instance, cf: CFrame, oreColor: Color3, tipped: boolean)
+	local c = if tipped then cf * CFrame.new(0, 1.3, 0) * CFrame.Angles(0, 0, rad(70)) else cf * CFrame.new(0, 1.6, 0)
+	deco(parent, { Size = Vector3.new(3, 0.3, 4.4), CFrame = c * CFrame.new(0, -0.6, 0), Color = RUST, Material = Enum.Material.CorrodedMetal })
+	for _, sx in { -1, 1 } do
+		deco(parent, { Size = Vector3.new(0.25, 1.6, 4.4), CFrame = c * CFrame.new(sx * 1.4, 0.2, 0) * CFrame.Angles(0, 0, rad(-sx * 8)), Color = RUST, Material = Enum.Material.CorrodedMetal })
+		deco(parent, { Size = Vector3.new(3, 1.6, 0.25), CFrame = c * CFrame.new(0, 0.2, sx * 2.1), Color = RUST, Material = Enum.Material.CorrodedMetal })
+		for _, sz in { -1.4, 1.4 } do
+			deco(parent, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.3, 1.1, 1.1), CFrame = c * CFrame.new(sx * 1.2, -0.95, sz), Color = rgb(40, 40, 44), Material = Enum.Material.Metal })
+		end
+	end
+	for i = 1, 5 do
+		deco(parent, { Shape = Enum.PartType.Ball, Size = Vector3.one * (0.8 + (i % 3) * 0.25), CFrame = c * CFrame.new(((i * 37) % 10) / 10 * 1.8 - 0.9, 0.9 + (i % 2) * 0.3, ((i * 53) % 10) / 10 * 3 - 1.5), Color = oreColor, Material = if i % 2 == 0 then Enum.Material.Foil else Enum.Material.Rock, CanCollide = false })
+	end
+end
+
+-- Holzschild mit Aufschrift (SurfaceGui statt Billboard: billig und in der Welt verankert)
+local function signpost(parent: Instance, pos: Vector3, yaw: number, text: string, color: Color3)
+	deco(parent, { Size = Vector3.new(0.5, 5, 0.5), CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0)), Color = WOOD_DARK, Material = Enum.Material.Wood })
+	local board = deco(parent, { Size = Vector3.new(5.2, 1.4, 0.25), CFrame = CFrame.new(pos + Vector3.new(0, 4.3, 0)) * CFrame.Angles(0, yaw, rad(-3)), Color = rgb(78, 56, 38), Material = Enum.Material.WoodPlanks })
+	for _, face in { Enum.NormalId.Front, Enum.NormalId.Back } do
+		local gui = Instance.new("SurfaceGui")
+		gui.Face = face
+		gui.CanvasSize = Vector2.new(260, 70)
+		gui.LightInfluence = 0.6
+		gui.Parent = board
+		local t = Instance.new("TextLabel")
+		t.BackgroundTransparency = 1
+		t.Size = UDim2.fromScale(1, 1)
+		t.Text = text
+		t.TextColor3 = color
+		t.TextScaled = true
+		t.Font = Enum.Font.Fondamento
+		t.Parent = gui
+	end
+end
+
+-- Lichterkette: hängt durch, bunte Glühbirnen (Neon, ohne echte Lichter)
+local function stringLights(parent: Instance, a: Vector3, b: Vector3, n: number, colors: { Color3 })
+	local prev = a
+	for i = 1, n do
+		local t = i / n
+		local p = a:Lerp(b, t) - Vector3.new(0, math.sin(t * math.pi) * 2.2, 0)
+		stick(parent, prev, p, 0.08, rgb(20, 20, 22), Enum.Material.SmoothPlastic)
+		if i < n then
+			local bulb = deco(parent, { Shape = Enum.PartType.Ball, Size = Vector3.new(0.45, 0.45, 0.45), Position = p - Vector3.new(0, 0.3, 0), Color = colors[(i % #colors) + 1], Material = Enum.Material.Neon, CanCollide = false })
+			bulb.CastShadow = false
+			if i % 3 == 0 then
+				bulb:SetAttribute("Flicker", true)
+			end
+		end
+		prev = p
+	end
+end
+
+local function present(parent: Instance, pos: Vector3, size: Vector3, color: Color3, ribbon: Color3, yaw: number)
+	local cf = CFrame.new(pos + Vector3.new(0, size.Y / 2, 0)) * CFrame.Angles(0, yaw, 0)
+	deco(parent, { Size = size, CFrame = cf, Color = color, Material = Enum.Material.Fabric })
+	deco(parent, { Size = Vector3.new(size.X + 0.05, size.Y + 0.05, 0.25), CFrame = cf, Color = ribbon, Material = Enum.Material.Foil, CanCollide = false })
+	deco(parent, { Size = Vector3.new(0.25, size.Y + 0.05, size.Z + 0.05), CFrame = cf, Color = ribbon, Material = Enum.Material.Foil, CanCollide = false })
+	deco(parent, { Shape = Enum.PartType.Ball, Size = Vector3.new(0.6, 0.4, 0.6), CFrame = cf * CFrame.new(0, size.Y / 2 + 0.15, 0), Color = ribbon, Material = Enum.Material.Foil, CanCollide = false })
+end
+
+local function sled(parent: Instance, pos: Vector3, yaw: number)
+	local cf = CFrame.new(pos) * CFrame.Angles(0, yaw, 0)
+	deco(parent, { Size = Vector3.new(2.2, 0.25, 4.4), CFrame = cf * CFrame.new(0, 1, 0), Color = rgb(120, 40, 34), Material = Enum.Material.WoodPlanks })
+	for _, sx in { -0.9, 0.9 } do
+		deco(parent, { Size = Vector3.new(0.18, 0.18, 4.8), CFrame = cf * CFrame.new(sx, 0.2, 0), Color = METAL, Material = Enum.Material.Metal })
+		deco(parent, { Size = Vector3.new(0.18, 0.18, 1.3), CFrame = cf * CFrame.new(sx, 0.55, -2.55) * CFrame.Angles(rad(60), 0, 0), Color = METAL, Material = Enum.Material.Metal })
+		for _, z in { -1.4, 1.4 } do
+			deco(parent, { Size = Vector3.new(0.15, 0.8, 0.15), CFrame = cf * CFrame.new(sx, 0.6, z), Color = METAL, Material = Enum.Material.Metal })
+		end
+	end
+end
+
+local function wheelbarrow(parent: Instance, cf: CFrame, load: Color3)
+	deco(parent, { Size = Vector3.new(2.4, 1, 3), CFrame = cf * CFrame.new(0, 1.6, 0), Color = RUST, Material = Enum.Material.CorrodedMetal })
+	deco(parent, { Shape = Enum.PartType.Ball, Size = Vector3.new(2, 1, 2.6), CFrame = cf * CFrame.new(0, 2.1, 0), Color = load, Material = Enum.Material.Rock, CanCollide = false })
+	deco(parent, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.4, 1.4, 1.4), CFrame = cf * CFrame.new(0, 0.7, -1.8), Color = rgb(30, 30, 32), Material = Enum.Material.Metal })
+	for _, sx in { -0.9, 0.9 } do
+		stick(parent, (cf * CFrame.new(sx, 1.3, 1.2)).Position, (cf * CFrame.new(sx * 1.1, 1.8, 3.4)).Position, 0.2, WOOD)
+	end
+end
+
+-- Eiszapfen an der Höhlendecke
+local function icicles(parent: Instance, center: Vector3, hx: number, hz: number, y: number, rng: Random, color: Color3)
+	for _ = 1, 26 do
+		local p = center + Vector3.new(rng:NextNumber(-hx, hx), 0, rng:NextNumber(-hz, hz))
+		local len = rng:NextNumber(2, 6)
+		local w = rng:NextNumber(0.5, 1.2)
+		local ice = wedge(parent, { Size = Vector3.new(w, len, w), CFrame = CFrame.new(p.X, y - len / 2, p.Z) * CFrame.Angles(rad(180), rng:NextNumber(0, 6), 0), Color = color, Material = Enum.Material.Ice, Transparency = 0.2, CanCollide = false, CanQuery = false })
+		ice.CastShadow = false
+	end
+end
+
+-- Spinnweben in einer Ecke: ein Fächer aus dünnen, halbdurchsichtigen Fäden
+local function cobweb(parent: Instance, corner: Vector3, dirA: Vector3, dirB: Vector3, size: number)
+	for i = 0, 5 do
+		local t = i / 5
+		local d = (dirA * (1 - t) + dirB * t).Unit
+		stick(parent, corner, corner + d * size, 0.06, rgb(220, 220, 225), Enum.Material.SmoothPlastic).Transparency = 0.35
+	end
+	for ring = 1, 3 do
+		local r = size * ring / 3.4
+		for i = 0, 4 do
+			local a = corner + (dirA * (1 - i / 5) + dirB * (i / 5)).Unit * r
+			local b = corner + (dirA * (1 - (i + 1) / 5) + dirB * ((i + 1) / 5)).Unit * r
+			stick(parent, a, b, 0.05, rgb(220, 220, 225), Enum.Material.SmoothPlastic).Transparency = 0.45
+		end
+	end
+end
+
+-- hängende, verrostete Glocke
+local function bell(parent: Instance, top: Vector3, chainLen: number, size: number)
+	stick(parent, top, top - Vector3.new(0, chainLen, 0), 0.12, rgb(40, 40, 42), Enum.Material.Metal)
+	local c = top - Vector3.new(0, chainLen + size * 0.5, 0)
+	deco(parent, { Shape = Enum.PartType.Ball, Size = Vector3.new(size, size * 1.1, size), Position = c, Color = rgb(130, 96, 50), Material = Enum.Material.CorrodedMetal, CanCollide = false })
+	deco(parent, { Shape = Enum.PartType.Cylinder, Size = Vector3.new(size * 0.35, size * 1.3, size * 1.3), CFrame = CFrame.new(c - Vector3.new(0, size * 0.45, 0)) * CFrame.Angles(0, 0, rad(90)), Color = rgb(110, 80, 42), Material = Enum.Material.CorrodedMetal, CanCollide = false })
+	deco(parent, { Shape = Enum.PartType.Ball, Size = Vector3.one * size * 0.3, Position = c - Vector3.new(0, size * 0.7, 0), Color = rgb(40, 34, 30), Material = Enum.Material.Metal, CanCollide = false })
+end
+
+-- Glühpilze: schwaches Leuchten am Höhlenrand
+local function glowShrooms(parent: Instance, pos: Vector3, rng: Random, color: Color3)
+	for _ = 1, rng:NextInteger(3, 5) do
+		local p = pos + Vector3.new(rng:NextNumber(-1.6, 1.6), 0, rng:NextNumber(-1.6, 1.6))
+		local h = rng:NextNumber(0.6, 1.6)
+		deco(parent, { Size = Vector3.new(0.25, h, 0.25), Position = p + Vector3.new(0, h / 2, 0), Color = rgb(220, 215, 200), Material = Enum.Material.SmoothPlastic, CanCollide = false })
+		local cap = deco(parent, { Shape = Enum.PartType.Ball, Size = Vector3.new(h * 0.9, h * 0.4, h * 0.9), Position = p + Vector3.new(0, h, 0), Color = color, Material = Enum.Material.Neon, CanCollide = false })
+		cap.CastShadow = false
+	end
+end
+
+-- Höhle ausstatten: Gleise, Loren, Kisten, Fässer, Schilder – und je Tiefe ein eigenes Thema
+local function decorateCavern(cave: Instance, k: number, layer: any, floor: number, ceil: number, rng: Random)
+	local M = Config.Mine
+	local cx, cz = (M.min.X + M.max.X) / 2, (M.min.Z + M.max.Z) / 2
+	local hx, hz = (M.max.X - M.min.X) / 2, (M.max.Z - M.min.Z) / 2
+	local liftZ = M.max.Z - 9
+	-- Gleis vom Förderkorb quer durch die Höhle
+	rails(cave, Vector3.new(M.min.X + 15, floor, liftZ), Vector3.new(M.max.X - 6, floor, liftZ))
+	minecart(cave, CFrame.new(M.min.X + 22, floor, liftZ) * CFrame.Angles(0, rad(90), 0), Config.Ores[if k == 1 then "copper" elseif k == 2 then "iron" elseif k == 3 then "gold" else "frost"].color, false)
+	minecart(cave, CFrame.new(M.max.X - 12, floor, liftZ - 3) * CFrame.Angles(0, rad(75), 0), layer.color, true)
+	-- Kisten und Fässer an den Wänden
+	for i = 1, 6 do
+		local alongMin = rng:NextNumber() < 0.5
+		local x = rng:NextNumber(M.min.X + 20, M.max.X - 6)
+		local z = if alongMin then M.min.Z + 3.5 else M.max.Z - 3.5
+		if rng:NextNumber() < 0.5 then
+			crate(cave, CFrame.new(x, floor, z) * CFrame.Angles(0, rng:NextNumber(0, 1.5), 0), rng:NextNumber(0.8, 1.2))
+			if rng:NextNumber() < 0.5 then
+				crate(cave, CFrame.new(x + 0.3, floor + 3, z) * CFrame.Angles(0, rng:NextNumber(0, 1.5), 0), 0.75)
+			end
+		else
+			barrel(cave, Vector3.new(x, floor, z))
+			barrel(cave, Vector3.new(x + 2.6, floor, z + (if alongMin then 0.6 else -0.6)))
+		end
+	end
+	signpost(cave, Vector3.new(M.min.X + 16, floor, liftZ - 5), rad(90), "Opas Stollen · " .. layer.cavern, layer.light)
+	for _ = 1, 4 do
+		glowShrooms(cave, Vector3.new(rng:NextNumber(M.min.X + 6, M.max.X - 6), floor, if rng:NextNumber() < 0.5 then M.min.Z + 2 else M.max.Z - 2), rng, layer.light)
+	end
+	if k == 1 then
+		icicles(cave, Vector3.new(cx, 0, cz), hx - 4, hz - 4, ceil, rng, rgb(190, 225, 255))
+	elseif k == 2 then
+		for _, corner in { Vector3.new(M.min.X + 1, ceil - 0.5, M.min.Z + 1), Vector3.new(M.max.X - 1, ceil - 0.5, M.min.Z + 1), Vector3.new(M.max.X - 1, ceil - 0.5, M.max.Z - 1), Vector3.new(cx, ceil - 0.5, M.min.Z + 1) } do
+			local inX = if corner.X < cx then 1 else -1
+			local inZ = if corner.Z < cz then 1 else -1
+			cobweb(cave, corner, Vector3.new(inX, -0.4, 0), Vector3.new(0, -0.4, inZ), 8)
+		end
+		for _ = 1, 8 do
+			local p = Vector3.new(rng:NextNumber(M.min.X + 6, M.max.X - 6), ceil, rng:NextNumber(M.min.Z + 6, M.max.Z - 6))
+			stick(cave, p, p - Vector3.new(0, rng:NextNumber(3, 7), 0), 0.05, rgb(220, 220, 225), Enum.Material.SmoothPlastic).Transparency = 0.4
+		end
+	elseif k == 3 then
+		for i = 1, 7 do
+			bell(cave, Vector3.new(M.min.X + 12 + i * 14, ceil, cz + (if i % 2 == 0 then 12 else -12)), rng:NextNumber(2, 6), rng:NextNumber(1.6, 3))
+		end
+		for _ = 1, 6 do
+			local p = Vector3.new(rng:NextNumber(M.min.X + 6, M.max.X - 6), floor + 0.2, rng:NextNumber(M.min.Z + 6, M.max.Z - 6))
+			local ember = deco(cave, { Size = Vector3.new(rng:NextNumber(1, 2.4), 0.3, rng:NextNumber(1, 2.4)), Position = p, Color = rgb(255, 110, 40), Material = Enum.Material.Neon, CanCollide = false })
+			ember:SetAttribute("Flicker", true)
+		end
+	elseif k == 4 then
+		for _ = 1, 5 do
+			crystalCluster(cave, Vector3.new(rng:NextNumber(M.min.X + 10, M.max.X - 10), floor, rng:NextNumber(M.min.Z + 8, M.max.Z - 8)), rng:NextNumber(6, 10), rng, layer.light, false)
+		end
+		-- riesige Bissspuren in den Wänden: hier hat der Wurm gefressen
+		for i = 1, 3 do
+			local x = M.min.X + 20 + i * 26
+			for j = 0, 4 do
+				wedge(cave, { Size = Vector3.new(2, 4, 1.4), CFrame = CFrame.new(x + j * 3 - 6, floor + 10 + math.abs(j - 2) * 1.4, M.min.Z + 0.6) * CFrame.Angles(0, 0, rad(180)), Color = rgb(18, 14, 22), Material = Enum.Material.Basalt, CanCollide = false })
+			end
+		end
+		icicles(cave, Vector3.new(cx, 0, cz), hx - 6, hz - 6, ceil, rng, layer.light)
+	end
+end
+
+-- Opas Grubenhütte am Förderkorb: hier beginnt das Abenteuer
+local function minersHut(parent: Instance, pos: Vector3, rng: Random)
+	local base = CFrame.new(pos) * CFrame.Angles(0, rad(90), 0)
+	part(parent, { Size = Vector3.new(10, 0.5, 8), CFrame = base * CFrame.new(0, 0.25, 0), Color = rgb(60, 44, 30), Material = Enum.Material.WoodPlanks })
+	for _, sx in { -1, 1 } do
+		part(parent, { Size = Vector3.new(0.6, 7, 8), CFrame = base * CFrame.new(sx * 4.7, 3.5, 0), Color = rgb(70, 50, 34), Material = Enum.Material.WoodPlanks })
+	end
+	part(parent, { Size = Vector3.new(10, 7, 0.6), CFrame = base * CFrame.new(0, 3.5, 3.7), Color = rgb(70, 50, 34), Material = Enum.Material.WoodPlanks })
+	wedge(parent, { Size = Vector3.new(11, 2.5, 4.6), CFrame = base * CFrame.new(0, 8.2, -2) , Color = rgb(36, 30, 30), Material = Enum.Material.Slate })
+	wedge(parent, { Size = Vector3.new(11, 2.5, 4.6), CFrame = base * CFrame.new(0, 8.2, 2) * CFrame.Angles(0, rad(180), 0), Color = rgb(36, 30, 30), Material = Enum.Material.Slate })
+	deco(parent, { Size = Vector3.new(11, 0.5, 9.4), CFrame = base * CFrame.new(0, 9.3, 0), Color = SNOW, Material = Enum.Material.Snow })
+	-- Werkbank mit Werkzeug, Laterne, Schild
+	deco(parent, { Size = Vector3.new(4, 0.4, 1.8), CFrame = base * CFrame.new(-1.5, 2.6, 2.4), Color = WOOD, Material = Enum.Material.Wood })
+	for _, sx in { -3.2, 0.2 } do
+		deco(parent, { Size = Vector3.new(0.3, 2.4, 0.3), CFrame = base * CFrame.new(sx, 1.4, 2.4), Color = WOOD_DARK, Material = Enum.Material.Wood })
+	end
+	local lamp = deco(parent, { Name = "LanternGlass", Size = Vector3.new(0.8, 1, 0.8), CFrame = base * CFrame.new(1.8, 3.3, 2.4), Color = CANDLE, Material = Enum.Material.Neon, CanCollide = false })
+	light(lamp, CANDLE, 22, 1.2)
+	lamp:SetAttribute("Flicker", true)
+	wheelbarrow(parent, base * CFrame.new(7.5, 0, -2) * CFrame.Angles(0, rad(30), 0), Config.Ores.copper.color)
+	crate(parent, base * CFrame.new(-7, 0, 2), 0.9)
+	barrel(parent, (base * CFrame.new(-7, 0, -1.5)).Position)
+	signpost(parent, (base * CFrame.new(3, 0, -6)).Position, rad(0), "Opas Mine – Graben erlaubt!", rgb(255, 210, 140))
+	local _ = rng
+end
+
+-- Dorfschmuck: Lichterketten, Geschenke, Schlitten, Wegweiser
+local function villageDecor(hub: Instance, rng: Random)
+	local warm = { rgb(255, 80, 70), rgb(255, 200, 90), rgb(110, 220, 140), rgb(120, 170, 255) }
+	stringLights(hub, Vector3.new(-40, 10, -34), Vector3.new(-8, 9, -12), 14, warm)
+	stringLights(hub, Vector3.new(40, 10, -34), Vector3.new(8, 9, -12), 14, warm)
+	stringLights(hub, Vector3.new(-42, 10, 38), Vector3.new(-8, 9, 14), 14, warm)
+	stringLights(hub, Vector3.new(42, 10, 38), Vector3.new(8, 9, 14), 14, warm)
+	for _, x in { -8, 8 } do
+		for _, z in { -12, 14 } do
+			deco(hub, { Size = Vector3.new(0.5, 9.5, 0.5), Position = Vector3.new(x, 4.75, z), Color = WOOD_DARK, Material = Enum.Material.Wood })
+		end
+	end
+	local presentColors = { rgb(140, 30, 36), rgb(30, 80, 60), rgb(40, 50, 110), rgb(110, 90, 40) }
+	for i = 1, 9 do
+		local a = i / 9 * math.pi * 2 + 0.3
+		local r = rng:NextNumber(5.5, 8)
+		local size = Vector3.new(rng:NextNumber(1.2, 2.4), rng:NextNumber(1, 2.2), rng:NextNumber(1.2, 2.4))
+		present(hub, Vector3.new(math.cos(a) * r, 0, math.sin(a) * r), size, presentColors[(i % #presentColors) + 1], rgb(220, 190, 110), rng:NextNumber(0, 1.5))
+	end
+	sled(hub, Vector3.new(-16, 0, 18), rad(30))
+	sled(hub, Vector3.new(30, 0, -60), rad(-60))
+	signpost(hub, Vector3.new(-6, 0, -20), rad(0), "↑ Mine · Schmiede · Tor", rgb(255, 210, 140))
+	signpost(hub, Vector3.new(6, 0, 20), rad(180), "↓ Kirche  ·  ← → Scheunen", rgb(255, 210, 140))
+	for _ = 1, 8 do
+		local side = if rng:NextNumber() < 0.5 then -1 else 1
+		local p = Vector3.new(side * rng:NextNumber(20, 70), 0, rng:NextNumber(-60, 70))
+		if math.abs(p.X) > 12 then
+			if rng:NextNumber() < 0.5 then
+				barrel(hub, p)
+			else
+				crate(hub, CFrame.new(p) * CFrame.Angles(0, rng:NextNumber(0, 1.5), 0), rng:NextNumber(0.7, 1))
+			end
+		end
+	end
+end
+
 local function buildHub(map: Folder): (CFrame, ProximityPrompt, Vector3, Vector3, Vector3)
 	local hub = Instance.new("Folder")
 	hub.Name = "Earth"
@@ -572,6 +864,7 @@ local function buildHub(map: Folder): (CFrame, ProximityPrompt, Vector3, Vector3
 	end
 	groundMist(hub, fc, 110, rgb(90, 96, 112), 3)
 
+	villageDecor(hub, rng)
 	local rampPrompt, rampTop = buildPortal(hub)
 	local hubPage = buildChurch(hub, rng)
 	pageSpot(hub, hubPage, Quests.Pages[1].id)
@@ -649,15 +942,6 @@ local function fillMineTerrain(rng: Random)
 		terrain:FillBlock(CFrame.new(cx, (top + bottom) / 2, cz), Vector3.new(sx, layer.thickness, sz), layer.material)
 		if layer.topMaterial then
 			terrain:FillBlock(CFrame.new(cx, top - 2, cz), Vector3.new(sx, 4, sz), layer.topMaterial)
-		end
-		-- Erzadern: kleine Kugeln aus Erz-Material, ganz im Gestein
-		for id, n in layer.veins do
-			local mat = Config.OreTerrain[id]
-			for _ = 1, n do
-				local r = if id == "shard" then rng:NextNumber(2.2, 3) else rng:NextNumber(2.6, 4.2)
-				local pos = Vector3.new(rng:NextNumber(M.min.X + r + 1, M.max.X - r - 1), rng:NextNumber(bottom + r, top - r - (if layer.topMaterial then 2 else 0)), rng:NextNumber(M.min.Z + r + 1, M.max.Z - r - 1))
-				terrain:FillBall(pos, r, mat)
-			end
 		end
 		-- Höhlendecke mit hängenden Felsnasen, Geröll an den Wänden (nur Deko, außerhalb der Grabzone)
 		for _ = 1, 26 do
@@ -818,6 +1102,7 @@ local function buildMine(map: Folder, hub: Instance): MineInfo
 				l.Shadows = false
 			end
 		end
+		decorateCavern(cave, k, layer, floor, ceil, rng)
 		local liftPos = Vector3.new(liftXZ.X, floor, liftXZ.Z)
 		lightCircle(cave, liftPos, 9, CANDLE)
 		local prompt = liftCage(cave, liftPos, layer.light, "FÖRDERKORB · " .. string.upper(layer.cavern), "Nach oben")
@@ -841,6 +1126,7 @@ local function buildMine(map: Folder, hub: Instance): MineInfo
 
 	local surfacePos = Vector3.new(M.min.X - 10, 0, M.max.Z + 6)
 	local surfacePrompt = liftCage(hub, surfacePos, CANDLE, "FÖRDERKORB · IN DIE TIEFE", "Hinunterfahren")
+	minersHut(hub, surfacePos + Vector3.new(-12, 0, 6), rng)
 	local forgePrompt = buildForge(hub)
 	return {
 		levels = levels,

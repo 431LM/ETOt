@@ -2100,7 +2100,7 @@ local function contextHint(ctxName: string): string
 			if pick.tier < layer.tier then
 				return layer.name .. " ist zu hart für deine " .. pick.name .. ". Schmiede die " .. Config.Picks[layer.tier + 1].name .. "."
 			end
-			return layer.name .. ": Grab weiter nach unten – darunter liegt " .. layer.cavern .. ". Farbige Adern sind Erz."
+			return layer.name .. ": Grab weiter nach unten – darunter liegt " .. layer.cavern .. ". Glitzernde Kristallbrocken sind Erz."
 		end
 	end
 	if ctxName == "planet" then
@@ -2304,7 +2304,8 @@ refresh = function()
 		Kit.setBar(ui.objFill, (state.tutorial.step - 1) / state.tutorial.total)
 		ui.skip.Visible = true
 	elseif state.mission then
-		ui.objTitle.Text = string.format("Auftrag %d / %d", state.mission.index, state.mission.total)
+		local m = Quests.Missions[state.mission.index]
+		ui.objTitle.Text = (Quests.ChapterNames[m and m.chapter or 5] or "AUFTRAG") .. string.format("  ·  %d/%d", state.mission.index, state.mission.total)
 		ui.objText.Text = Quests.Missions[state.mission.index].text .. string.format("  ·  %s / %s", fmt(state.mission.progress), fmt(state.mission.amount))
 		Kit.setBar(ui.objFill, state.mission.progress / state.mission.amount)
 		ui.skip.Visible = false
@@ -2442,43 +2443,124 @@ local pendingDiscover: number? = nil
 
 
 -- Schreck-Moment, wenn ein Monster dich erwischt: kurz, laut, dunkel – aber ohne Blut
+-- Schreckmoment: das Monster rast ins Bild, der Bildschirm flackert rot und bebt
+local lastScare = 0
+local function faceScare(monsterId: string, hold: number, strength: number): Frame?
+	if not ui.overlay then
+		return nil
+	end
+	local layer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = if strength >= 1 then 0 else 0.35, ZIndex = 90, Parent = ui.overlay })
+	local vp = Kit.viewport({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1.25, 1.25), ZIndex = 91, Parent = layer })
+	vp.Ambient = Color3.fromRGB(150, 40, 40)
+	vp.LightColor = Color3.fromRGB(255, 150, 120)
+	vp.LightDirection = Vector3.new(0.3, -0.4, 1)
+	local cam, face, dist = Preview.face(vp, monsterId)
+	local red = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = PAL.Red, BackgroundTransparency = 0.45, ZIndex = 92, Parent = layer })
+	local t0 = os.clock()
+	local rush = 0.22
+	local conn: RBXScriptConnection? = nil
+	conn = RunService.RenderStepped:Connect(function()
+		local t = os.clock() - t0
+		if not layer.Parent then
+			if conn then
+				conn:Disconnect()
+			end
+			return
+		end
+		-- heranrasen, dann zitternd ganz nah bleiben
+		local k = math.clamp(t / rush, 0, 1)
+		local d = dist * (4 - 3.35 * (k * k * k))
+		local jitter = Vector3.new(math.random() - 0.5, math.random() - 0.5, 0) * (0.25 * strength) * (if k >= 1 then 1 else 0.3)
+		cam.CFrame = CFrame.lookAt(face + Vector3.new(0, 0, -d) + jitter, face + jitter * 0.4) * CFrame.Angles(0, 0, (math.random() - 0.5) * 0.08 * strength)
+		vp.Position = UDim2.new(0.5, (math.random() - 0.5) * 24 * strength, 0.5, (math.random() - 0.5) * 24 * strength)
+		-- rotes Stroboskop
+		red.BackgroundTransparency = if math.floor(t * 14) % 2 == 0 then 0.35 else 0.75
+		if t > hold then
+			if conn then
+				conn:Disconnect()
+			end
+		end
+	end)
+	shake(hold, 2.4 * strength)
+	playSound("scream")
+	TweenService:Create(camera, TweenInfo.new(0.12), { FieldOfView = 62 }):Play()
+	task.delay(0.25, function()
+		TweenService:Create(camera, TweenInfo.new(0.5), { FieldOfView = 70 }):Play()
+	end)
+	task.delay(hold, function()
+		TweenService:Create(red, TweenInfo.new(0.4), { BackgroundTransparency = 1 }):Play()
+		TweenService:Create(vp, TweenInfo.new(0.35), { ImageTransparency = 1 }):Play()
+	end)
+	return layer
+end
+
 local function jumpscare(monsterId: string, lost: number)
 	if not ui.overlay then
 		return
 	end
 	stopFocus()
 	closeWindows()
-	local layer = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0, ZIndex = 90, Parent = ui.overlay })
-	local vp = Kit.viewport({ AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.55), Size = UDim2.fromScale(0.9, 1.2), ZIndex = 91, Parent = layer })
-	vp.Ambient = Color3.fromRGB(120, 20, 20)
-	vp.LightColor = Color3.fromRGB(255, 120, 100)
-	Preview.monster(vp, monsterId, true)
-	local cam = vp.CurrentCamera
-	if cam then
-		cam.FieldOfView = 70
+	lastScare = os.clock()
+	local layer = faceScare(monsterId, 1.3, 1)
+	if not layer then
+		return
 	end
-	local scale = new("UIScale", { Scale = 0.55, Parent = vp })
-	TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.35 }):Play()
-	local red = new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = PAL.Red, BackgroundTransparency = 0.55, ZIndex = 92, Parent = layer })
-	TweenService:Create(red, TweenInfo.new(0.6), { BackgroundTransparency = 1 }):Play()
-	shake(0.9, 2.2)
-	playSound("scream")
 	local def = Config.Enemies[monsterId]
-	task.delay(0.9, function()
-		Kit.display({ Text = "UMGEHAUEN", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.82), Size = Kit.size(600, 60), TextColor3 = PAL.Ice, MaxText = 52, ZIndex = 93, Parent = layer })
-		Kit.text({ Text = (if def then def.name else "Etwas") .. (if lost > 0 then string.format(" hat dich umgehauen. %d Foto%s verloren.", lost, if lost == 1 then "" else "s") else " hat dich umgehauen. Du wachst in Sicherheit auf."), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.88), Size = Kit.size(600, 22), TextColor3 = PAL.Frost, MaxText = 16, ZIndex = 93, Parent = layer })
+	task.delay(1.1, function()
+		Kit.display({ Text = "UMGEHAUEN", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.78), Size = Kit.size(600, 60), TextColor3 = PAL.Ice, MaxText = 52, ZIndex = 93, Parent = layer })
+		Kit.text({ Text = (if def then def.name else "Etwas") .. (if lost > 0 then string.format(" hat dich umgehauen. %d Foto%s verloren.", lost, if lost == 1 then "" else "s") else " hat dich umgehauen. Du wachst in Sicherheit auf."), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.85), Size = Kit.size(600, 22), TextColor3 = PAL.Frost, MaxText = 16, ZIndex = 93, Parent = layer })
 	end)
-	task.delay(1.9, function()
+	task.delay(2.3, function()
 		for _, d in layer:GetDescendants() do
 			if d:IsA("TextLabel") then
 				TweenService:Create(d, M.Slow, { TextTransparency = 1 }):Play()
-			elseif d:IsA("ViewportFrame") then
-				TweenService:Create(d, M.Fast, { ImageTransparency = 1 }):Play()
 			end
 		end
 		TweenService:Create(layer, TweenInfo.new(1.2), { BackgroundTransparency = 1 }):Play()
 		Debris:AddItem(layer, 1.4)
 	end)
+end
+
+-- Treffer: kurzer Schreck (höchstens alle paar Sekunden, sonst wird es nervig)
+local function hitScare(monsterId: string)
+	if os.clock() - lastScare < 6 then
+		return
+	end
+	lastScare = os.clock()
+	local layer = faceScare(monsterId, 0.42, 0.6)
+	if layer then
+		task.delay(0.5, function()
+			TweenService:Create(layer, TweenInfo.new(0.3), { BackgroundTransparency = 1 }):Play()
+			Debris:AddItem(layer, 0.4)
+		end)
+	end
+end
+
+local function monsterByUid(uid: number?): Model?
+	monstersFolder = monstersFolder or workspace:FindFirstChild("Monsters")
+	if not uid or not monstersFolder then
+		return nil
+	end
+	for _, m in (monstersFolder :: Instance):GetChildren() do
+		if m:GetAttribute("Uid") == uid then
+			return m :: Model
+		end
+	end
+	return nil
+end
+
+-- Warnzeichen über einem Monster, das gleich zuschlägt
+local function attackWarning(uid: number?, color: Color3, text: string, seconds: number)
+	local m = monsterByUid(uid)
+	if not m or not m.PrimaryPart then
+		return
+	end
+	local h = m:GetAttribute("Height") or 6
+	local bb = new("BillboardGui", { Size = UDim2.fromOffset(px(70), px(70)), AlwaysOnTop = true, LightInfluence = 0, StudsOffsetWorldSpace = Vector3.new(0, h * 0.55 + 2, 0), Adornee = m.PrimaryPart, Parent = m.PrimaryPart })
+	local lbl = Kit.display({ Text = text, Size = UDim2.fromScale(1, 1), TextColor3 = color, TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0, MaxText = 60, Parent = bb })
+	local sc = new("UIScale", { Scale = 0.4, Parent = lbl })
+	TweenService:Create(sc, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+	Debris:AddItem(bb, seconds)
 end
 
 -- Blitzlicht in der Welt: ein grelles Licht am Fotografen, kurz am Ziel
@@ -2639,6 +2721,27 @@ R.FX.OnClientEvent:Connect(function(fx: any)
 		vignette(PAL.Red, 0.6, 0.4)
 		shake(0.25, 0.9)
 		playSound("growl")
+	elseif kind == "windup" then
+		-- es holt aus: jetzt noch ausweichen!
+		attackWarning(fx.uid, PAL.Red, "!", Config.Combat.windup + 0.3)
+		vignette(PAL.Red, 0.4, 0.5)
+		playSound("growl")
+		shake(0.2, 0.4)
+	elseif kind == "strike" then
+		vignette(PAL.Red, 0.65, 0.35)
+		shake(0.3, 1.2)
+	elseif kind == "dodge" then
+		local root = getRoot()
+		if root then
+			worldPopup(root.Position + Vector3.new(0, 3, 0), "AUSGEWICHEN", PAL.Ice, false)
+		end
+	elseif kind == "noticed" then
+		local def = Config.Enemies[fx.id]
+		attackWarning(fx.uid, PAL.Red, "!!", 1.5)
+		banner("ES HAT DICH BEMERKT", PAL.Red, (if def then def.name else "Es") .. " sieht deinen Sucher – blitz schnell oder lauf!", 1.6)
+		vignette(PAL.Red, 0.55, 0.7)
+		playSound("growl")
+		shake(0.35, 0.8)
 	elseif kind == "flash" then
 		local mine = fx.owner == player.UserId
 		worldFlash(fx.at, fx.target, fx.color or PAL.Ice, if mine then 1 else 0.6)
@@ -2676,6 +2779,9 @@ R.FX.OnClientEvent:Connect(function(fx: any)
 				shake(0.12, 0.3)
 			end
 		end
+	elseif kind == "sense" then
+		Effects.Burst("magic", fx.at, 10, fx.color)
+		Effects.Ring(fx.at, 3, fx.color or PAL.Gold, 0.5)
 	elseif kind == "swing" then
 		if fx.owner and fx.owner ~= player.UserId then
 			swingArm(characterOf(fx.owner), true)
@@ -2685,8 +2791,11 @@ R.FX.OnClientEvent:Connect(function(fx: any)
 		Effects.Burst("magic", fx.at, 50, fx.color)
 		Effects.Ring(fx.at - Vector3.new(0, (fx.size or 6) * 0.5, 0), (fx.size or 6) + 4, fx.color or PAL.Ice, 0.6)
 	elseif kind == "hurt" then
-		vignette(PAL.Red, 0.45, 0.45)
-		shake(0.2, 0.6)
+		vignette(PAL.Red, 0.6, 0.6)
+		shake(0.35, 1.4)
+		if fx.id then
+			hitScare(fx.id)
+		end
 		local root = getRoot()
 		if root then
 			worldPopup(root.Position + Vector3.new(0, 3, 0), "-" .. tostring(fx.amount or 0), PAL.Red, false)
@@ -2767,6 +2876,71 @@ local function storyCard(label: string, title: string, text: string, color: Colo
 	task.delay(14, close)
 end
 
+-- Opas Funkgerät: knisternde Nachricht unten in der Mitte, Text tippt sich ein (rein erzählerisch, blockiert nichts)
+local radioQueue: { any } = {}
+local radioBusy = false
+local function showRadio()
+	if radioBusy or #radioQueue == 0 or not ui.overlay then
+		return
+	end
+	radioBusy = true
+	local item = table.remove(radioQueue, 1)
+	local box = new("TextButton", { Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -px(150)), Size = Kit.size(470, 92), BackgroundColor3 = Color3.fromRGB(14, 12, 12), BackgroundTransparency = 0.08, ZIndex = 70, Parent = ui.overlay }, { Kit.corner(6) })
+	Kit.stroke(PAL.Gold, 1, 0.35).Parent = box
+	local icon = new("Frame", { Position = UDim2.fromOffset(px(12), px(12)), Size = Kit.size(54, 68), BackgroundColor3 = Color3.fromRGB(40, 32, 24), ZIndex = 71, Parent = box }, { Kit.corner(4) })
+	Kit.label({ Text = "📻", Size = UDim2.fromScale(1, 0.7), TextColor3 = PAL.Gold, MaxText = 30, ZIndex = 72, Parent = icon })
+	local led = new("Frame", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.74, 0), Size = Kit.size(10, 10), BackgroundColor3 = PAL.Red, ZIndex = 72, Parent = icon }, { Kit.corner(5) })
+	Kit.label({ Text = "OPA · FUNKGERÄT" .. (if item.chapter ~= "" then "   ·   " .. item.chapter else ""), Position = UDim2.fromOffset(px(78), px(10)), Size = UDim2.new(1, -px(90), 0, px(13)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAL.Gold, ZIndex = 71, Parent = box })
+	local body = Kit.text({ Text = "", Position = UDim2.fromOffset(px(78), px(28)), Size = UDim2.new(1, -px(92), 1, -px(36)), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, TextColor3 = PAL.Ice, MaxText = 15, ZIndex = 71, Parent = box })
+	body.TextWrapped = true
+	local full = clean(item.text)
+	playSound("page")
+	local closed = false
+	local function close()
+		if closed then
+			return
+		end
+		closed = true
+		TweenService:Create(box, M.Normal, { BackgroundTransparency = 1 }):Play()
+		for _, d in box:GetDescendants() do
+			if d:IsA("TextLabel") then
+				TweenService:Create(d, M.Normal, { TextTransparency = 1 }):Play()
+			elseif d:IsA("Frame") then
+				TweenService:Create(d, M.Normal, { BackgroundTransparency = 1 }):Play()
+			end
+		end
+		Debris:AddItem(box, 0.3)
+		task.delay(0.4, function()
+			radioBusy = false
+			showRadio()
+		end)
+	end
+	box.Activated:Connect(close)
+	task.spawn(function()
+		local chars = {}
+		for _, code in utf8.codes(full) do
+			table.insert(chars, utf8.char(code))
+		end
+		local n = #chars
+		for i = 3, n + 2, 3 do
+			if closed then
+				return
+			end
+			body.Text = table.concat(chars, "", 1, math.min(i, n))
+			led.BackgroundTransparency = if i % 6 < 3 then 0 else 0.7
+			task.wait(0.03)
+		end
+		body.Text = full
+		led.BackgroundTransparency = 0.6
+		task.wait(3.5 + n * 0.035)
+		close()
+	end)
+end
+local function radio(text: string, chapter: string?)
+	table.insert(radioQueue, { text = text, chapter = chapter or "" })
+	showRadio()
+end
+
 R.Reward.OnClientEvent:Connect(function(info: any)
 	if info.kind == "grant" then
 		rewardCard(clean(info.title), info.lines)
@@ -2793,6 +2967,8 @@ R.Reward.OnClientEvent:Connect(function(info: any)
 		else
 			toast((if def then def.name .. " besiegt: " else "Besiegt: ") .. table.concat(parts, " · "), PAL.GoldBright)
 		end
+	elseif info.kind == "radio" then
+		radio(info.text, info.chapter)
 	elseif info.kind == "chapter" then
 		storyCard(if info.index == 0 then "PROLOG" elseif info.index == 5 then "EPILOG" else "KAPITEL " .. ROMAN[info.index], info.title, info.text, PAL.Red)
 	end
@@ -3157,35 +3333,75 @@ terrainParams.FilterType = Enum.RaycastFilterType.Include
 terrainParams.FilterDescendantsInstances = { workspace.Terrain }
 
 -- Wohin trifft die Spitzhacke? 1. getippte Stelle  2. Bildschirmmitte  3. vor die Füße  4. direkt darunter
-local function digTarget(tapRay: Ray?): (Vector3?, Vector3?)
+local function oreNodes(): Instance?
+	local map = workspace:FindFirstChild("Map")
+	local mine = map and map:FindFirstChild("Mine")
+	return mine and mine:FindFirstChild("OreNodes")
+end
+
+-- Ziel zum Graben: angetippter Punkt, sonst ein Erzbrocken vor dir, sonst Bildmitte, sonst vor/unter dir
+local function digTarget(tapRay: Ray?): (Vector3?, Vector3?, Instance?)
 	local root = getRoot()
 	if not root then
-		return nil, nil
+		return nil, nil, nil
 	end
 	local reach = Config.Mine.reach
 	local head = root.Position + Vector3.new(0, 1.5, 0)
+	local nodesFolder = oreNodes()
+	terrainParams.FilterDescendantsInstances = if nodesFolder then { workspace.Terrain, nodesFolder } else { workspace.Terrain }
 	local function usable(hit: RaycastResult?): boolean
-		return hit ~= nil and hit.Material ~= Enum.Material.Air and hit.Material ~= Enum.Material.Water and (hit.Position - head).Magnitude <= reach
+		return hit ~= nil and hit.Material ~= Enum.Material.Air and hit.Material ~= Enum.Material.Water and (hit.Position - head).Magnitude <= reach + 1
+	end
+	local function result(hit: RaycastResult): (Vector3, Vector3, Instance?)
+		return hit.Position, hit.Normal, if hit.Instance ~= workspace.Terrain then hit.Instance else nil
 	end
 	if tapRay then
 		local hit = workspace:Raycast(tapRay.Origin, tapRay.Direction.Unit * 250, terrainParams)
 		if hit and usable(hit) then
-			return hit.Position, hit.Normal
+			return result(hit)
+		end
+	end
+	-- Erzbrocken in Reichweite und ungefähr vor dir haben Vorrang
+	if nodesFolder then
+		local best, bestScore = nil, math.huge
+		local look = (camera.CFrame.LookVector * Vector3.new(1, 0, 1)).Unit
+		for _, m in nodesFolder:GetChildren() do
+			local pp = m:IsA("Model") and m.PrimaryPart
+			if pp then
+				local d = pp.Position - head
+				local dist = d.Magnitude
+				if dist <= reach + 1 then
+					local flat = d * Vector3.new(1, 0, 1)
+					local facing = if flat.Magnitude > 0.5 then flat.Unit:Dot(look) else 1
+					if facing > 0.2 or dist < 5 then
+						local score = dist - facing * 4
+						if score < bestScore then
+							best, bestScore = pp, score
+						end
+					end
+				end
+			end
+		end
+		if best then
+			local hit = workspace:Raycast(head, (best.Position - head), terrainParams)
+			if hit and hit.Instance:IsDescendantOf(best.Parent :: Instance) then
+				return result(hit)
+			end
 		end
 	end
 	local camPos = camera.CFrame.Position
 	local hit = workspace:Raycast(camPos, camera.CFrame.LookVector * ((camPos - head).Magnitude + reach), terrainParams)
 	if hit and usable(hit) then
-		return hit.Position, hit.Normal
+		return result(hit)
 	end
 	local flat = root.CFrame.LookVector * Vector3.new(1, 0, 1)
-	for _, dir in { flat * 4 + Vector3.new(0, -6, 0), Vector3.new(0, -9, 0) } do
+	for _, dir in { flat * 4 + Vector3.new(0, -6, 0), Vector3.new(0, -9, 0), flat * 6 } do
 		local h = workspace:Raycast(head, dir, terrainParams)
 		if h and usable(h) then
-			return h.Position, h.Normal
+			return result(h)
 		end
 	end
-	return nil, nil
+	return nil, nil, nil
 end
 
 local function doDig(tapRay: Ray?)
@@ -3197,10 +3413,10 @@ local function doDig(tapRay: Ray?)
 	manualToolUntil = now + 4
 	stopFocus()
 	equipKind("pick")
-	local pos, normal = digTarget(tapRay)
+	local pos, normal, target = digTarget(tapRay)
 	if pos then
 		swingArm(player.Character, false)
-		R.Dig:FireServer(pos, normal)
+		R.Dig:FireServer(pos, normal, target)
 	end
 end
 
@@ -3403,7 +3619,7 @@ RunService.RenderStepped:Connect(function(dt)
 		local step = livingAcc
 		livingAcc = 0
 		for p, f in flickers do
-			if (p.Position - camPos).Magnitude < 260 then
+			if (p.Position - camPos).Magnitude < 75 then
 				local n = 0.75 + 0.25 * math.sin(now * 9 + f.phase) * math.sin(now * 3.3 + f.phase * 2)
 				if math.random() < 0.015 then
 					n = 0.1
@@ -3459,6 +3675,11 @@ RunService.RenderStepped:Connect(function(dt)
 	setEnvironment(if onPlanet then state.planet elseif underground then -1 else 0)
 
 	updateHeadlamp(inMine() or root.Position.Y < -6)
+	-- in engen Schächten und Höhlen näher heran: sonst springt die Kamera ständig an der Felswand hin und her
+	local wantZoom = if underground or inMine() then 16 else 60
+	if player.CameraMaxZoomDistance ~= wantZoom then
+		player.CameraMaxZoomDistance = wantZoom
+	end
 	if ui.hp then
 		ui.hp.Text = tostring(math.ceil(humanoid.Health))
 	end
@@ -3488,7 +3709,15 @@ RunService.RenderStepped:Connect(function(dt)
 			refresh()
 		end
 		local hunted = danger > 0.05 or (state.carry and #state.carry.list > 0)
-		updateGuide(if hunted then safePoint() elseif state.tutorial then state.tutorial.target else nil)
+		local goal: Vector3? = nil
+		if hunted then
+			goal = safePoint()
+		elseif state.tutorial then
+			goal = state.tutorial.target
+		elseif state.mission and state.mission.target and (state.mission.target - root.Position).Magnitude > 22 then
+			goal = state.mission.target
+		end
+		updateGuide(goal)
 	end
 end)
 
