@@ -180,7 +180,8 @@
     if (mid === "GOLD" && S.source === "twelve") return D.twelve(m, S.twelveKey);
     if (mid === "GOLD" && S.source === "sim") return simSource(m);
     if (mid === "GOLD") return etoroSource(m); // Vorgabe: Gold nur über eToro (kein Binance-PAXG mehr)
-    if ((mid === "BTC" || mid === "ETH") && serverUrl()) return etoroSource(m); // Vorgabe 13.12.: alle Charts über eToro (Server); ohne Server weiter Binance
+    if ((mid === "BTC" || mid === "ETH") && serverUrl()) return etoroSource(m);
+    if (m && m.etoro) return etoroSource(m); // Forex/Rohstoffe/Indizes/Aktien: nur eToro über den TOI-Server // Vorgabe 13.12.: alle Charts über eToro (Server); ohne Server weiter Binance
     return D.binance(m); // XAUT gibt es bei eToro nicht
   }
 

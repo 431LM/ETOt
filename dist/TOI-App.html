@@ -1496,6 +1496,13 @@
       note: "Tether Gold – zweiter Gold-Token, dient auch zur Gegenprüfung" },
     BTC: { id: "BTC", name: "Bitcoin", symbol: "BTC/USDT", binance: "BTCUSDT", twelve: null, goldHours: false, kind: "Krypto", note: "24/7-Markt" },
     ETH: { id: "ETH", name: "Ethereum", symbol: "ETH/USDT", binance: "ETHUSDT", twelve: null, goldHours: false, kind: "Krypto", note: "24/7-Markt" },
+    // Weitere Märkte (Vorgabe 13.12.): Kurse nur von eToro über den TOI-Server (Instrument per eToro-Symbol)
+    EURUSD: { id: "EURUSD", name: "EUR/USD", symbol: "EUR/USD", etoro: "EURUSD", binance: null, twelve: null, goldHours: false, kind: "Forex", note: "eToro EUR/USD, Forex 24/5" },
+    OIL: { id: "OIL", name: "Öl", symbol: "Oil (Non Expiry)", etoro: "OIL", binance: null, twelve: null, goldHours: false, kind: "Rohstoff", note: "eToro Oil (Non Expiry)" },
+    NSDQ100: { id: "NSDQ100", name: "NASDAQ 100", symbol: "NASDAQ100 (Non Expiry)", etoro: "NSDQ100", binance: null, twelve: null, goldHours: false, kind: "Index", note: "eToro NASDAQ100 Index (Non Expiry)" },
+    NVDA: { id: "NVDA", name: "NVIDIA", symbol: "NVDA", etoro: "NVDA", binance: null, twelve: null, goldHours: false, kind: "Aktie", session: "us", note: "eToro NVIDIA (CFD), US-Börsenzeiten" },
+    TSLA: { id: "TSLA", name: "Tesla", symbol: "TSLA", etoro: "TSLA", binance: null, twelve: null, goldHours: false, kind: "Aktie", session: "us", note: "eToro Tesla (CFD), US-Börsenzeiten" },
+    AAPL: { id: "AAPL", name: "Apple", symbol: "AAPL", etoro: "AAPL", binance: null, twelve: null, goldHours: false, kind: "Aktie", session: "us", note: "eToro Apple (CFD), US-Börsenzeiten" },
   };
   const TFS = [60, 300, 900, 1800, 3600, 14400, 86400, 604800];
   const TF_LABEL = { 60: "1m", 300: "5m", 900: "15m", 1800: "30m", 3600: "1h", 14400: "4h", 86400: "1D", 604800: "1W" };
@@ -2831,6 +2838,15 @@ const EXAMPLES = {
   // Gleiche Regel im Backtest (ctx.dayFlat) und live (server/worker.js dayEnd) – sonst misst der Test etwas anderes als gehandelt wird.
   const DAYTRADE = { fromMin: 21 * 60 + 30, toMin: 23 * 60 };
   function dayFlat(t) { const d = new Date(t * 1000), m = d.getUTCHours() * 60 + d.getUTCMinutes(); return m >= DAYTRADE.fromMin && m < DAYTRADE.toMin; }
+  /** US-Aktien (Daytrading, keine Übernacht-Positionen): Einstiege nur, wenn die Kerze zwischen 10:00 und 15:00 New Yorker Zeit
+   *  beginnt (Mo–Fr); ab 15:00 New York flat – eine Stunde vor Börsenschluss. Sommer-/Winterzeit über die Zeitzone. */
+  const NY = typeof Intl !== "undefined" ? new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour12: false, weekday: "short", hour: "2-digit", minute: "2-digit" }) : null;
+  function usFlat(t) {
+    if (!NY) return dayFlat(t);
+    const p = Object.fromEntries(NY.formatToParts(new Date(t * 1000)).map((x) => [x.type, x.value])), m = (+p.hour % 24) * 60 + +p.minute;
+    return p.weekday === "Sat" || p.weekday === "Sun" || m < 600 || m >= 900;
+  }
+  const dayFlatFor = (market) => (market && market.session === "us" ? usFlat : dayFlat);
 
   // ───────────── Backtester ─────────────
   /**
@@ -3166,7 +3182,7 @@ const EXAMPLES = {
     return { action: "opened" };
   }
 
-  return { STRATEGIES, with3R, volumeProfile, dayFlat, DAYTRADE, forwardStep, backtest, metrics, validate, gate, GATE, regimes, monteCarlo, deflatedSharpe, pbo, normCdf, normInv, transition, LIFECYCLE, TERMINAL, gridVariants };
+  return { STRATEGIES, with3R, volumeProfile, dayFlat, usFlat, dayFlatFor, DAYTRADE, forwardStep, backtest, metrics, validate, gate, GATE, regimes, monteCarlo, deflatedSharpe, pbo, normCdf, normInv, transition, LIFECYCLE, TERMINAL, gridVariants };
 });
 
 </script>
@@ -4458,7 +4474,7 @@ const EXAMPLES = {
   function render() {
     const host = $("botGrid"); if (!host) return;
     const area = A.area();
-    $("botsTitle").textContent = area === "BTC" ? "Bitcoin-Bots" : "Gold-Bots";
+    $("botsTitle").textContent = area === "BTC" ? "Weitere Märkte – Forex, Rohstoffe, Indizes, Aktien" : "Gold-Bots";
     if (!cfg.url) { $("botsSub").textContent = "Server nicht verbunden"; $("botsSetup").hidden = false; setupCard(); host.innerHTML = ""; $("botsTotals").innerHTML = ""; badge(); return; }
     $("botsSetup").hidden = !!ov && !err;
     if (err) { $("botsSub").innerHTML = `<span class="no">Server nicht erreichbar: ${A.esc(err)}</span> · ${A.esc(base())}`; setupCard(); }
@@ -4466,7 +4482,7 @@ const EXAMPLES = {
     const age = ov.lastCycle ? Math.floor(Date.now() / 1000) - ov.lastCycle : null;
     const dm = ov.etoroDemo;
     if (!err) $("botsSub").innerHTML = `Server ${A.esc(ov.version)} · letzter Zyklus vor ${A.ago(age)} · EUR/USD ${f2(ov.eurusd, 4)}${ov.killSwitch ? ' · <b class="no">KILL-SWITCH AKTIV</b>' : ""} · ${dm && dm.on ? "Paper + eToro-Demo" : "nur Paper"}` + (dm ? demoLine(dm) : "");
-    const mine = ov.bots.filter((b) => b.market === area);
+    const mine = ov.bots.filter((b) => (area === "GOLD" ? b.market === "GOLD" : b.market !== "GOLD")); // Bereich BITCOIN zeigt die Multi-Markt-Bots (seit 13.12. kein BTC-Bot mehr)
     const tot = mine.reduce((a, b) => ({ bal: a.bal + b.balance, start: a.start + b.start, open: a.open + (b.pos ? 1 : 0), tr: a.tr + b.trades }), { bal: 0, start: 0, open: 0, tr: 0 });
     $("botsTotals").innerHTML = `<div class="tile"><div class="k">Konten (${mine.length})</div><div class="v">${A.eur(tot.bal)}</div></div><div class="tile"><div class="k">G/V</div><div class="v ${tot.bal >= tot.start ? "ok" : "no"}">${A.eur(tot.bal - tot.start, true)}</div></div><div class="tile"><div class="k">Trades</div><div class="v">${tot.tr}</div></div><div class="tile"><div class="k">offen</div><div class="v">${tot.open}</div></div>`;
     $("botsKill").textContent = ov.killSwitch ? "Kill-Switch lösen" : "Kill-Switch";
@@ -4615,10 +4631,11 @@ const EXAMPLES = {
     const B = A.bots(), ov = B && B.connected ? B.overview : null, ar = A.area();
     if (ov) {
       const trades = tradesData || { trades: [], bots: ov.bots.map((b) => ({ id: b.id, run: b.run, since: null })) };
-      const bots = ov.bots.filter((b) => b.market === ar && (sel === "all" || b.id === sel));
+      const inAr = (b) => (ar === "GOLD" ? b.market === "GOLD" : b.market !== "GOLD"); // BITCOIN-Bereich = Multi-Markt-Bots
+      const bots = ov.bots.filter((b) => inAr(b) && (sel === "all" || b.id === sel));
       const ids = new Set(bots.map((b) => b.id));
       const tr = trades.trades.filter((t) => ids.has(t.bot)), cur = new Map(trades.bots.map((b) => [b.id, b.run]));
-      return { source: "server", bots, all: ov.bots.filter((b) => b.market === ar), closed: tr.filter((t) => !t.open && t.run === cur.get(t.bot)), hist: tr, open: tr.filter((t) => t.open),
+      return { source: "server", bots, all: ov.bots.filter(inAr), closed: tr.filter((t) => !t.open && t.run === cur.get(t.bot)), hist: tr, open: tr.filter((t) => t.open),
         start: bots.reduce((x, b) => x + b.start, 0), balance: bots.reduce((x, b) => x + b.balance, 0),
         unreal: bots.reduce((x, b) => x + (b.positions || []).reduce((y, p) => y + (Number.isFinite(p.unrealR) ? p.unrealR * p.riskEur : 0), 0), 0),
         openRisk: bots.reduce((x, b) => x + (b.openRiskEur || 0), 0), kill: ov.killSwitch, cycleAge: ov.lastCycle ? Math.floor(Date.now() / 1000) - ov.lastCycle : null };
@@ -4916,7 +4933,8 @@ const EXAMPLES = {
     if (mid === "GOLD" && S.source === "twelve") return D.twelve(m, S.twelveKey);
     if (mid === "GOLD" && S.source === "sim") return simSource(m);
     if (mid === "GOLD") return etoroSource(m); // Vorgabe: Gold nur über eToro (kein Binance-PAXG mehr)
-    if ((mid === "BTC" || mid === "ETH") && serverUrl()) return etoroSource(m); // Vorgabe 13.12.: alle Charts über eToro (Server); ohne Server weiter Binance
+    if ((mid === "BTC" || mid === "ETH") && serverUrl()) return etoroSource(m);
+    if (m && m.etoro) return etoroSource(m); // Forex/Rohstoffe/Indizes/Aktien: nur eToro über den TOI-Server // Vorgabe 13.12.: alle Charts über eToro (Server); ohne Server weiter Binance
     return D.binance(m); // XAUT gibt es bei eToro nicht
   }
 

@@ -1,5 +1,38 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## Stand 4.20 (2026-12-13) – 4 Gold-Bots, 6 Bots auf weiteren eToro-Märkten
+
+**Vorgaben des Nutzers:**
+- Nur noch 4 Bots handeln Gold: Golden Martin Ratio, Kian und zwei weitere Strategien. Gewählt: RSI(2) 1h und Fibonacci 1h, die einzigen mit Research-Beleg nach Kosten.
+- Die anderen 6 Bots werden zurückgesetzt und spezialisieren sich auf Forex, Rohstoffe, Indizes und Aktien. Gewählt: „Mehr Aktien“.
+- Sie suchen hohen Hebel und hohe Prozente. Einstieg nur, wenn es nach oben geht, mit 100 € Einsatz und höchstem Hebel. Entscheidung: nur Long, nur mit Beleg.
+
+**Umsetzung:**
+
+| Bot (id) | Markt (eToro) | Hebel | Strategie (Start) |
+|---|---|---|---|
+| gold-martin | Gold (Non Expiry) | 20× | Golden Martin Ratio 1m (fest) |
+| gold-vwap | Gold (Non Expiry) | 20× | Kian Golden Ratio 15m (fest) |
+| gold-sweep | Gold (Non Expiry) | 20× | RSI(2) 1h |
+| gold-rsi | Gold (Non Expiry) | 20× | Fibonacci OTE 1h (fest) |
+| gold-trend | EUR/USD | 30× | RSI(2) 1h, Research wählt aus 6 Kandidaten |
+| gold-momentum | Öl (Non Expiry) | 10× | wie oben |
+| gold-donchian | NASDAQ100 (Non Expiry) | 20× | wie oben |
+| gold-breakout | NVIDIA | 5× | wie oben |
+| btc-trend | Tesla | 5× | wie oben |
+| btc-breakout | Apple | 5× | wie oben |
+
+- **Hebel:** jeweils der Höchst-Hebel, den eToro Privatkunden erlaubt (Forex 30, Index 20, Rohstoff 10, Aktie 5). Der Einsatz ist immer 100 €. Die Risk-Engine verlangt weiterhin: Verlust am Stop ≤ 90 % des Einsatzes.
+- **Nur Long:** Live sperrt `ctx.blockDir` Shorts, im Research verwirft `longOnly()` Short-Einstiege. Gemessen wird also genau das, was gehandelt wird.
+- **Nur mit Beleg:** Mit `requireQualified` steigt ein Bot erst ein, wenn eine Kandidaten-Strategie auf genau diesem Markt den Research-Test besteht. Dafür nötig: WF ≥ 30 Trades, E > 0, ≥ 3/5 Folds positiv, ×2 Kosten > 0, P(E ≤ 0) < 0,5. Der Bot wechselt dann automatisch zu ihr. „Sicher“ ist dabei nichts. Ein bestandener Test heißt nur: Auf den vergangenen Daten war die Strategie nach Kosten positiv.
+- **Daten:** eToro-Kerzen über den Server. eToro liefert je Abruf höchstens 1000 Kerzen (1h ≈ 6 Wochen Forex/Index, ≈ 5 Monate Aktien). Der Worker speichert deshalb die Historie (`TOI_DATA/bars-<Markt>-3600.json`) und erweitert sie laufend, damit das Research mit der Zeit mehr Trades sieht. Strategien, die Volumen brauchen (VWAP, Kian), sind ausgeschlossen, weil eToro kein Volumen liefert.
+- **Daytrading:**
+  - Aktien: Einstiege nur bei Kerzen zwischen 10:00 und 15:00 New Yorker Zeit, ab 15:00 New York flat (`Lab.usFlat`, Sommer- und Winterzeit über die Zeitzone).
+  - Forex, Öl, Index: wie Gold, flat 21:30–23:00 UTC.
+- **Erster Research-Lauf (13.12., 1000 Kerzen 1h):** auf keinem der 6 Märkte eine Strategie qualifiziert. Fast überall fehlen Trades (< 30). Am nächsten dran: NASDAQ100 Turtle Soup (+0,36 R bei 14 Trades) und RSI(2) (+0,24 R bei 20 Trades). Die 6 Bots warten deshalb vorerst.
+- **eToro-Demo-Spiegel:** gilt für alle 10 Bots, mit Instrument je Markt und Spread-Grenze in % (`markets.*.maxSpreadPct`). Die Kill-Grenze von 50.000 $ gilt für das ganze Demokonto.
+- **Website:** Der Bereich „BITCOIN“ zeigt auf der Bots-Seite und der Startseite die 6 Multi-Markt-Bots.
+
 ## Stand 4.18 (2026-12-12) – Neustart: alle Zahlen auf 0, 100 € × 20, nur Daytrading
 
 **Vorgaben des Nutzers:**

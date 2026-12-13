@@ -82,7 +82,7 @@ test("Server-API: Gesundheit/Übersicht ohne Token, Steuerung nur mit Token, COR
     const o = await req("GET", "/api/overview", null, { Origin: "https://431lm.github.io" });
     assert.equal(o.headers["access-control-allow-origin"], "https://431lm.github.io");
     assert.equal(o.body.bots.length, 10); assert.ok(o.body.bots.every((b) => b.balance === 100000 && b.start === 100000 && b.book === "ALWAYS" && b.tf <= 14400), "10 Bots (Scalper/Daytrader/Swing bis 4h) mit 100.000 €");
-    assert.ok(o.body.bots.every((b) => /^(GOLD|BTC)$/.test(b.market)) && o.body.markets.BTC.maxLeverage === 2 && o.body.markets.GOLD.maxLeverage === 100);
+    assert.ok(o.body.bots.every((b) => /^(GOLD|EURUSD|OIL|NSDQ100|NVDA|TSLA|AAPL)$/.test(b.market)) && o.body.markets.BTC.maxLeverage === 2 && o.body.markets.GOLD.maxLeverage === 100);
     const tr = await req("GET", "/api/trades?limit=50"); assert.equal(tr.code, 200);
     assert.equal(tr.body.bots.length, 10); assert.ok(Array.isArray(tr.body.trades) && tr.body.bots.every((b) => Number.isFinite(b.run)), "Trade-Historie mit Lauf-Nummer je Bot");
     const evil = await req("GET", "/api/overview", null, { Origin: "https://evil.example" }); assert.equal(evil.headers["access-control-allow-origin"], undefined);
@@ -142,11 +142,13 @@ test("Research-Übernahme: beste qualifizierte (freie) Strategie + Feineinstellu
 
 test("Research: keine Doppelbelegung derselben Strategie auf demselben Markt/TF", () => {
   const W = require("../../server/worker.js"), now = Math.floor(Date.now() / 1000), a = W.bots.get("gold-donchian"), b = W.bots.get("btc-breakout");
+  const am = a.cfg.market; a.cfg.market = b.cfg.market; // beide Bots auf demselben Markt/TF (Test)
   a.s.only = ["toi-core-3r"]; b.s.only = ["momentum-3r"]; b.s.acct.positions = []; b.s.esc.killed = false;
   const rank = [{ strategy: "toi-core-3r", qualified: true, params: {} }, { strategy: "momentum-3r", qualified: false, failed: ["x"], params: {} }];
   W.setResearch({ at: new Date().toISOString(), bots: { "btc-breakout": { best: rank[0], ranking: rank } } });
   W.applyResearch(now);
-  assert.equal(b.s.only[0], "momentum-3r", "bleibt, weil toi-core-3r auf GOLD 5m schon von einem anderen 15m-Bot gehandelt wird");
+  a.cfg.market = am;
+  assert.equal(b.s.only[0], "momentum-3r", "bleibt, weil toi-core-3r auf demselben Markt/TF schon von einem anderen Bot gehandelt wird");
 });
 
 test("Einsatz-Modus (Gold): Einsatz ≤ 100 €, Hebel 20–100×, Verlust am Stop inkl. Kosten ≤ 90 % des Einsatzes, sonst kein Trade", () => {
@@ -167,12 +169,22 @@ test("Einsatz-Modus (Gold): Einsatz ≤ 100 €, Hebel 20–100×, Verlust am St
   assert.ok(sh.ok && sh.sizing.liqPrice > 3656, "Short: Liquidation oberhalb des Stops");
 });
 
-test("Konfiguration (12.12.): 10 Gold-Bots, alle 100 € × fest 20×, nur Daytrading, R-Stufen; jede Strategie je TF nur einmal", () => {
-  const cfg = require("../../server/bots.json"), bots = cfg.bots.filter((b) => b.role !== "research");
-  assert.equal(bots.length, 10); assert.ok(bots.every((b) => b.market === "GOLD" && b.stakeEur === 100 && b.levMin === 20 && b.levMax === 20 && b.mode === "always" && b.tf <= 3600));
+test("Konfiguration (13.12.): 4 Gold-Bots (Martin, Kian, RSI(2), Fibonacci), 6 Multi-Markt-Bots nur Long mit Höchst-Hebel und Beleg", () => {
+  const cfg = require("../../server/bots.json"), D = require("../js/data.js"), bots = cfg.bots.filter((b) => b.role !== "research");
+  assert.equal(bots.length, 10); assert.ok(bots.every((b) => b.stakeEur === 100 && b.levMin === b.levMax && b.mode === "always" && b.tf <= 3600));
+  const gold = bots.filter((b) => b.market === "GOLD").map((b) => b.strategy).sort();
+  assert.deepEqual(gold, ["fib-ote-3r", "kian-golden-ratio-3r", "martin-triangle-3r", "rsi2-connors-3r"]);
+  assert.ok(bots.filter((b) => b.market === "GOLD").every((b) => b.levMax === 20 && !b.longOnly));
+  const multi = bots.filter((b) => b.market !== "GOLD"); assert.deepEqual(multi.map((b) => b.market).sort(), ["AAPL", "EURUSD", "NSDQ100", "NVDA", "OIL", "TSLA"]);
+  for (const b of multi) {
+    assert.ok(D.MARKETS[b.market] && D.MARKETS[b.market].etoro, b.market + " ist ein eToro-Markt");
+    assert.ok(b.longOnly && b.requireQualified && b.tf === 3600 && b.resetRev === "2026-12-13-maerkte" && b.resetClearTotals, b.id);
+    assert.equal(b.levMax, cfg.markets[b.market].maxLeverage, b.id + ": Höchst-Hebel des Markts");
+    assert.ok(!(b.candidates || []).includes("vwap-reversion-3r") && !(b.candidates || []).includes("kian-golden-ratio-3r"), "keine Strategien, die eToro-Volumen brauchen");
+  }
+  assert.deepEqual(Object.fromEntries(multi.map((b) => [b.market, b.levMax])), { EURUSD: 30, OIL: 10, NSDQ100: 20, NVDA: 5, TSLA: 5, AAPL: 5 });
   assert.equal(cfg.dayTrade, true); assert.equal(cfg.stepR, true); assert.ok(bots.every((b) => b.stepR !== false));
-  const keys = bots.map((b) => b.strategy + "|" + b.tf); assert.equal(new Set(keys).size, keys.length);
-  assert.ok(bots.every((b) => b.resetRev === "2026-12-12-neustart" && b.resetClearTotals), "alle Zahlen auf 0");
+  const keys = bots.map((b) => b.market + "|" + b.strategy + "|" + b.tf); assert.equal(new Set(keys).size, keys.length);
   const m = bots.find((b) => b.id === "gold-martin"); assert.equal(m.strategy, "martin-triangle-3r"); assert.equal(m.tf, 60); assert.ok(m.lockStrategy);
   const trade = bots.filter((b) => !b.requireQualified).map((b) => b.id).sort(); assert.deepEqual(trade, ["gold-martin", "gold-rsi", "gold-sweep", "gold-vwap"]);
 });
@@ -307,8 +319,20 @@ test("Gemeinsames Konto: hält ein Bot Gold long, sind Shorts für alle Bots ges
   a.s.acct.positions = [{ dir: 1, riskEur: 5 }];
   const o = W.opposing(b); assert.equal(o.dir, -1); assert.match(o.reason, /Gold RSI Daytrader 1h long .* keine Gegenposition/);
   a.s.acct.positions = [{ dir: -1, riskEur: 5 }]; assert.equal(W.opposing(b).dir, 1, "Short offen → Long gesperrt");
-  b.s.acct.positions = [{ dir: 1, riskEur: 5 }]; assert.ok(W.opposing(W.bots.get("gold-trend")).both, "Altbestand beide Richtungen → keine neuen Einstiege");
+  b.s.acct.positions = [{ dir: 1, riskEur: 5 }]; assert.ok(W.opposing(W.bots.get("gold-martin")).both, "Altbestand beide Richtungen → keine neuen Einstiege");
   all.forEach((x, k) => (x.s.acct.positions = saved[k]));
   // Megamind: gesperrte Richtung wird nicht eröffnet
   const MM = require("../js/megamind.js"); assert.match(require("fs").readFileSync(require("path").join(__dirname, "../js/megamind.js"), "utf8"), /ctx\.blockDir && cd\.order\.dir === ctx\.blockDir\.dir/); assert.ok(MM);
+});
+
+test("Multi-Markt-Bots: US-Aktien nur zu Börsenzeiten (New York), Long-only im Research, Marktwechsel erst nach Schließen", () => {
+  const L = require("../js/lab.js"), D = require("../js/data.js"), at = (x) => Date.parse(x) / 1000;
+  assert.equal(L.dayFlatFor(D.MARKETS.NVDA), L.usFlat); assert.equal(L.dayFlatFor(D.MARKETS.EURUSD), L.dayFlat);
+  assert.equal(L.usFlat(at("2026-12-14T15:00:00Z")), false, "Winter: 10:00 New York → handeln");
+  assert.equal(L.usFlat(at("2026-12-14T20:00:00Z")), true, "15:00 New York → flat");
+  assert.equal(L.usFlat(at("2026-07-14T14:00:00Z")), false, "Sommer: 10:00 New York = 14:00 UTC");
+  assert.equal(L.usFlat(at("2026-12-13T16:00:00Z")), true, "Sonntag zu");
+  const W = require("../../server/worker.js"), b = W.bots.get("gold-breakout");
+  assert.equal(b.cfg.market, "NVDA"); assert.equal(b.s.market, "NVDA", "ohne offene Position sofort auf dem neuen Markt");
+  assert.ok(require("fs").readFileSync(require("path").join(__dirname, "../../server/research.js"), "utf8").includes("b.longOnly ? longOnly(S0) : S0"));
 });

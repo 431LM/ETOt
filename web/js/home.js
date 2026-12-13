@@ -18,10 +18,11 @@
     const B = A.bots(), ov = B && B.connected ? B.overview : null, ar = A.area();
     if (ov) {
       const trades = tradesData || { trades: [], bots: ov.bots.map((b) => ({ id: b.id, run: b.run, since: null })) };
-      const bots = ov.bots.filter((b) => b.market === ar && (sel === "all" || b.id === sel));
+      const inAr = (b) => (ar === "GOLD" ? b.market === "GOLD" : b.market !== "GOLD"); // BITCOIN-Bereich = Multi-Markt-Bots
+      const bots = ov.bots.filter((b) => inAr(b) && (sel === "all" || b.id === sel));
       const ids = new Set(bots.map((b) => b.id));
       const tr = trades.trades.filter((t) => ids.has(t.bot)), cur = new Map(trades.bots.map((b) => [b.id, b.run]));
-      return { source: "server", bots, all: ov.bots.filter((b) => b.market === ar), closed: tr.filter((t) => !t.open && t.run === cur.get(t.bot)), hist: tr, open: tr.filter((t) => t.open),
+      return { source: "server", bots, all: ov.bots.filter(inAr), closed: tr.filter((t) => !t.open && t.run === cur.get(t.bot)), hist: tr, open: tr.filter((t) => t.open),
         start: bots.reduce((x, b) => x + b.start, 0), balance: bots.reduce((x, b) => x + b.balance, 0),
         unreal: bots.reduce((x, b) => x + (b.positions || []).reduce((y, p) => y + (Number.isFinite(p.unrealR) ? p.unrealR * p.riskEur : 0), 0), 0),
         openRisk: bots.reduce((x, b) => x + (b.openRiskEur || 0), 0), kill: ov.killSwitch, cycleAge: ov.lastCycle ? Math.floor(Date.now() / 1000) - ov.lastCycle : null };

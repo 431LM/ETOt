@@ -82,7 +82,7 @@
   function render() {
     const host = $("botGrid"); if (!host) return;
     const area = A.area();
-    $("botsTitle").textContent = area === "BTC" ? "Bitcoin-Bots" : "Gold-Bots";
+    $("botsTitle").textContent = area === "BTC" ? "Weitere Märkte – Forex, Rohstoffe, Indizes, Aktien" : "Gold-Bots";
     if (!cfg.url) { $("botsSub").textContent = "Server nicht verbunden"; $("botsSetup").hidden = false; setupCard(); host.innerHTML = ""; $("botsTotals").innerHTML = ""; badge(); return; }
     $("botsSetup").hidden = !!ov && !err;
     if (err) { $("botsSub").innerHTML = `<span class="no">Server nicht erreichbar: ${A.esc(err)}</span> · ${A.esc(base())}`; setupCard(); }
@@ -90,7 +90,7 @@
     const age = ov.lastCycle ? Math.floor(Date.now() / 1000) - ov.lastCycle : null;
     const dm = ov.etoroDemo;
     if (!err) $("botsSub").innerHTML = `Server ${A.esc(ov.version)} · letzter Zyklus vor ${A.ago(age)} · EUR/USD ${f2(ov.eurusd, 4)}${ov.killSwitch ? ' · <b class="no">KILL-SWITCH AKTIV</b>' : ""} · ${dm && dm.on ? "Paper + eToro-Demo" : "nur Paper"}` + (dm ? demoLine(dm) : "");
-    const mine = ov.bots.filter((b) => b.market === area);
+    const mine = ov.bots.filter((b) => (area === "GOLD" ? b.market === "GOLD" : b.market !== "GOLD")); // Bereich BITCOIN zeigt die Multi-Markt-Bots (seit 13.12. kein BTC-Bot mehr)
     const tot = mine.reduce((a, b) => ({ bal: a.bal + b.balance, start: a.start + b.start, open: a.open + (b.pos ? 1 : 0), tr: a.tr + b.trades }), { bal: 0, start: 0, open: 0, tr: 0 });
     $("botsTotals").innerHTML = `<div class="tile"><div class="k">Konten (${mine.length})</div><div class="v">${A.eur(tot.bal)}</div></div><div class="tile"><div class="k">G/V</div><div class="v ${tot.bal >= tot.start ? "ok" : "no"}">${A.eur(tot.bal - tot.start, true)}</div></div><div class="tile"><div class="k">Trades</div><div class="v">${tot.tr}</div></div><div class="tile"><div class="k">offen</div><div class="v">${tot.open}</div></div>`;
     $("botsKill").textContent = ov.killSwitch ? "Kill-Switch lösen" : "Kill-Switch";

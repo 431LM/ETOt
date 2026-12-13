@@ -19,6 +19,13 @@
       note: "Tether Gold – zweiter Gold-Token, dient auch zur Gegenprüfung" },
     BTC: { id: "BTC", name: "Bitcoin", symbol: "BTC/USDT", binance: "BTCUSDT", twelve: null, goldHours: false, kind: "Krypto", note: "24/7-Markt" },
     ETH: { id: "ETH", name: "Ethereum", symbol: "ETH/USDT", binance: "ETHUSDT", twelve: null, goldHours: false, kind: "Krypto", note: "24/7-Markt" },
+    // Weitere Märkte (Vorgabe 13.12.): Kurse nur von eToro über den TOI-Server (Instrument per eToro-Symbol)
+    EURUSD: { id: "EURUSD", name: "EUR/USD", symbol: "EUR/USD", etoro: "EURUSD", binance: null, twelve: null, goldHours: false, kind: "Forex", note: "eToro EUR/USD, Forex 24/5" },
+    OIL: { id: "OIL", name: "Öl", symbol: "Oil (Non Expiry)", etoro: "OIL", binance: null, twelve: null, goldHours: false, kind: "Rohstoff", note: "eToro Oil (Non Expiry)" },
+    NSDQ100: { id: "NSDQ100", name: "NASDAQ 100", symbol: "NASDAQ100 (Non Expiry)", etoro: "NSDQ100", binance: null, twelve: null, goldHours: false, kind: "Index", note: "eToro NASDAQ100 Index (Non Expiry)" },
+    NVDA: { id: "NVDA", name: "NVIDIA", symbol: "NVDA", etoro: "NVDA", binance: null, twelve: null, goldHours: false, kind: "Aktie", session: "us", note: "eToro NVIDIA (CFD), US-Börsenzeiten" },
+    TSLA: { id: "TSLA", name: "Tesla", symbol: "TSLA", etoro: "TSLA", binance: null, twelve: null, goldHours: false, kind: "Aktie", session: "us", note: "eToro Tesla (CFD), US-Börsenzeiten" },
+    AAPL: { id: "AAPL", name: "Apple", symbol: "AAPL", etoro: "AAPL", binance: null, twelve: null, goldHours: false, kind: "Aktie", session: "us", note: "eToro Apple (CFD), US-Börsenzeiten" },
   };
   const TFS = [60, 300, 900, 1800, 3600, 14400, 86400, 604800];
   const TF_LABEL = { 60: "1m", 300: "5m", 900: "15m", 1800: "30m", 3600: "1h", 14400: "4h", 86400: "1D", 604800: "1W" };

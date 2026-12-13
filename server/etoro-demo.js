@@ -82,7 +82,7 @@ function create(opts) {
         if (live.has(pid) || !(m.state === "open" || m.state === "pending")) continue;
         if (!canWrite(now)) break;
         try {
-          if (m.positionId) { wrote(now); await ET.request("POST", closePath(m.positionId), { InstrumentId: instrumentId, UnitsToDeduct: null }, f); m.state = "closing"; m.closeReason = "Bot hat geschlossen"; note(now, `${m.botName} #${m.seq}: Schließen gesendet (Demo-Position ${m.positionId})`, "info"); }
+          if (m.positionId) { wrote(now); await ET.request("POST", closePath(m.positionId), { InstrumentId: m.instrumentId || instrumentId, UnitsToDeduct: null }, f); m.state = "closing"; m.closeReason = "Bot hat geschlossen"; note(now, `${m.botName} #${m.seq}: Schließen gesendet (Demo-Position ${m.positionId})`, "info"); }
           else if (m.orderId && pendIds.has(m.orderId)) { wrote(now); await ET.request("DELETE", cancelPath(m.orderId), undefined, f); m.state = "cancelled"; note(now, `${m.botName} #${m.seq}: offene Order ${m.orderId} storniert`, "info"); }
           else if (now - m.t > o.pendingTimeoutS) { m.state = "failed"; m.error = "keine Position zur Order gefunden"; }
         } catch (e) {
@@ -92,7 +92,7 @@ function create(opts) {
       }
       // 3. Eröffnen: neue Bot-Positionen
       if (enabled) {
-        let rate = null;
+        const rates = {};
         for (const p of papers) {
           if (st.map[p.id]) continue;
           const skip = (why) => { st.map[p.id] = { state: "skipped", bot: p.bot, botName: p.botName, seq: p.seq, dir: p.dir, t: now, error: why }; note(now, `${p.botName} #${p.seq}: nicht auf Demo ausgeführt – ${why}`, "warn"); };
@@ -100,14 +100,21 @@ function create(opts) {
           if (now - p.fillTime > o.freshS) { skip(`Signal älter als ${o.freshS} s`); continue; }
           if (st.realAccess !== false) { skip("Echtgeld-Prüfung des Schlüssels nicht bestanden"); continue; }
           if (killSwitch) { skip("Kill-Switch aktiv"); continue; }
+          const iid = p.instrumentId || instrumentId;
+          if (!iid) { skip("eToro-Instrument unbekannt"); continue; }
           if (!canWrite(now)) break;
-          if (!rate) { const r = await ET.request("GET", RATES(instrumentId), undefined, f); rate = ET.lc(((r && r.rates) || [])[0] || {}); st.spread = +rate.ask - +rate.bid; }
-          if (!(st.spread >= 0) || st.spread > o.maxSpread) { skip(`Spread ${Number.isFinite(st.spread) ? st.spread.toFixed(2) : "?"} > ${o.maxSpread} (Markt zu oder zu teuer)`); continue; }
+          if (!rates[iid]) { const r = await ET.request("GET", RATES(iid), undefined, f); rates[iid] = ET.lc(((r && r.rates) || [])[0] || {}); }
+          const rt = rates[iid], spread = +rt.ask - +rt.bid, spreadPct = spread / +rt.bid * 100;
+          if (iid === instrumentId) st.spread = spread;
+          // Gold: absolute Grenze (USD je Unze); andere Märkte: Grenze in % vom Kurs (bots.json markets.*.maxSpreadPct)
+          const tooWide = Number.isFinite(p.maxSpreadPct) ? !(spreadPct >= 0) || spreadPct > p.maxSpreadPct : !(spread >= 0) || spread > o.maxSpread;
+          if (tooWide) { skip(`Spread ${Number.isFinite(spread) ? spread.toFixed(4) : "?"}${Number.isFinite(spreadPct) ? ` (${spreadPct.toFixed(3)} %)` : ""} zu groß (Markt zu oder zu teuer)`); continue; }
           const amount = Math.round(p.stakeEur * p.fx * 100) / 100;
-          const body = { InstrumentID: instrumentId, IsBuy: p.dir === 1, Leverage: p.lev, Amount: amount, IsTslEnabled: false };
-          if (Number.isFinite(p.sl)) body.StopLossRate = +p.sl.toFixed(2);
-          if (Number.isFinite(p.tp)) body.TakeProfitRate = +p.tp.toFixed(2); else body.IsNoTakeProfit = true;
-          const m = st.map[p.id] = { state: "pending", bot: p.bot, botName: p.botName, seq: p.seq, dir: p.dir, amount, lev: p.lev, sl: body.StopLossRate, tp: body.TakeProfitRate, paperEntry: p.entry, t: now, orderId: null, positionId: null };
+          const body = { InstrumentID: iid, IsBuy: p.dir === 1, Leverage: p.lev, Amount: amount, IsTslEnabled: false };
+          const dp = +rt.bid < 20 ? 5 : 2; // Forex mit 5 Nachkommastellen
+          if (Number.isFinite(p.sl)) body.StopLossRate = +p.sl.toFixed(dp);
+          if (Number.isFinite(p.tp)) body.TakeProfitRate = +p.tp.toFixed(dp); else body.IsNoTakeProfit = true;
+          const m = st.map[p.id] = { state: "pending", instrumentId: iid, market: p.market || null, bot: p.bot, botName: p.botName, seq: p.seq, dir: p.dir, amount, lev: p.lev, sl: body.StopLossRate, tp: body.TakeProfitRate, paperEntry: p.entry, t: now, orderId: null, positionId: null };
           try {
             wrote(now); const r = await ET.request("POST", OPEN, body, f);
             m.orderId = idOf(r, /^orderid$/i); m.positionId = idOf(r, /^positionid$/i); if (m.positionId) m.state = "open";

@@ -1,5 +1,13 @@
 # Changelog
 
+## 4.20.0 – 2026-12-13 (4 Gold-Bots, 6 Bots auf Forex, Rohstoff, Index, Aktien)
+* Gold handeln nur noch Golden Martin Ratio, Kian, RSI(2) 1h und Fibonacci 1h.
+* Sechs Bots wurden zurückgesetzt (Reset `2026-12-13-maerkte`, alte Läufe archiviert) und handeln jetzt eToro-Märkte: EUR/USD 30×, Öl 10×, NASDAQ100 20×, NVIDIA, Tesla und Apple je 5×. Für alle gilt: 100 € Einsatz, nur Long, Einstieg nur mit bestandenem Research-Test nach Kosten. Das Research wählt aus 6 Kandidaten-Strategien.
+* Neue Märkte in `web/js/data.js` (Kurse nur von eToro über den Server). Der Worker speichert die eToro-Historie (`bars-<Markt>-<tf>.json`) fürs Research.
+* US-Aktien handeln nur zu Börsenzeiten New York (10:00–15:00), danach flat (`Lab.usFlat`). Alle anderen Märkte nutzen das Tagesende 21:30–23:00 UTC.
+* Wechselt ein Bot den Markt, während er noch eine Position hält, wird sie zuerst auf dem alten Markt geschlossen.
+* Demo-Spiegel: Instrument je Markt, Spread-Grenze in % je Markt.
+* Erster Research-Lauf: Auf den 6 neuen Märkten ist noch keine Strategie belegt, meist weniger als 30 Trades. Die Bots warten, bis die Historie reicht.
 ## 4.19.0 – 2026-12-13 (Bots handeln auf dem eToro-Demokonto)
 * Neu: `server/etoro-demo.js`. Jede neue Gold-Position eines Bots wird zusätzlich auf dem eToro-Demokonto eröffnet: Market-Order nach Betrag (100 € in USD, Hebel 20, Stop und Ziel wie im Bot). Schließt der Bot (R-Stufe, Stop, Ziel, Tagesende, Kill), schließt der Server auch die Demo-Position.
 * Sicherheit: Schreibende eToro-Aufrufe sind nur auf `…/demo/…`-Pfaden möglich (`server/etoro.js` sperrt alle anderen, bevor etwas gesendet wird). Vor jeder Order muss das Echtgeld-Portfolio den Schlüssel ablehnen, sonst ist alles gesperrt. Keine Order bei Spread über 1,5 $ (Markt zu), bei Kill-Switch oder bei Signalen älter als 2 min. Fremde Demo-Positionen werden nie angefasst. Höchstens 15 Order-Aufrufe je Minute.

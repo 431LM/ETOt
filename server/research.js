@@ -12,7 +12,9 @@
  * Rangfolge: untere Schranke des Walk-Forward-Erwartungswerts (E − Streuung/√n) – so gewinnt nicht die glücklichste kleine Stichprobe.
  * Feineinstellung: Parameter, die im jüngsten Walk-Forward-Fenster gewählt wurden (ohne Blick auf die Daten danach).
  *
- * Aufruf: node server/research.js <bots.json> <ausgabe.json>
+ * Aufruf: node server/research.js <bots.json> <ausgabe.json> [<TOI_DATA>]
+ * Weitere Märkte (Forex/Rohstoffe/Indizes/Aktien, D.MARKETS[m].etoro): Kurse von eToro – gespeicherte Historie des Workers
+ * (TOI_DATA/bars-<Markt>-<tf>.json) plus die jüngsten 1000 Kerzen. Mit longOnly im Bot werden nur Long-Einstiege getestet.
  */
 "use strict";
 const fs = require("fs"), path = require("path");
@@ -20,6 +22,14 @@ const ROOT = path.resolve(__dirname, "..");
 const TOI = require(path.join(ROOT, "web/toi-engine.js"));
 const D = require(path.join(ROOT, "web/js/data.js"));
 const Lab = require(path.join(ROOT, "web/js/lab.js"));
+const ET = require(path.join(ROOT, "server/etoro.js"));
+/** Nur Long (Vorgabe 13.12. für die Multi-Markt-Bots): Short-Einstiege werden verworfen – wie live (ctx.blockDir). */
+function longOnly(S) { return Object.assign({}, S, { decide(w, i, pos) { const o = S.decide(w, i, pos); return o && o.side === "entry" && o.dir === -1 ? null : o; } }); }
+async function etoroBars(m, tf, dataDir) {
+  let old = []; try { old = JSON.parse(fs.readFileSync(path.join(dataDir, `bars-${m.id}-${tf}.json`), "utf8")); } catch (e) { /* noch keine */ }
+  let fresh = []; try { fresh = await ET.candles(tf, 1000, undefined, m.etoro); } catch (e) { if (!old.length) throw e; }
+  const t0 = fresh.length ? fresh[0].time : Infinity; return old.filter((b) => b.time < t0).concat(fresh);
+}
 
 /** Wie live: Daytrading-Tagesende (cfg.dayTrade → Lab.dayFlat) und R-Stufen-Regel (bots.json stepR), sonst misst das Research eine andere Strategie als die, die handelt. */
 function live(S, stepR) {
@@ -40,22 +50,25 @@ function qualified(v) {
 }
 
 async function main() {
+  const dataDir = process.argv[4] || process.env.TOI_DATA || path.join(ROOT, "server-data");
   const cfg = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), out = { at: new Date().toISOString(), bots: {}, datasets: {} };
   const cache = new Map(), allDayOf = {}, now = Math.floor(Date.now() / 1000);
   for (const b of cfg.bots.filter((x) => x.role !== "research")) {
     const m = D.MARKETS[b.market], tf = b.tf, key = `${b.market}|${tf}`, allDay = b.market === "GOLD" && !!cfg.goldSource;
-    if (!cache.has(key)) {
-      const raw = await D.binance(m).history(tf, tf <= 300 ? 12000 : 9000);
+    if (!cache.has(key)) try {
+      const raw = m.etoro ? await etoroBars(m, tf, dataDir) : await D.binance(m).history(tf, tf <= 300 ? 12000 : 9000);
       // Gold mit goldSource (eToro bzw. PAXG-Übergang) handelt live rund um die Uhr → auch hier ohne Sitzungsfilter testen
       const bars = raw.filter((x) => x.time + tf <= now && (allDay || !m.goldHours || TOI.sessionBar(x.time, tf)));
-      cache.set(key, bars); out.datasets[key] = { bars: bars.length, from: bars[0].time, to: bars[bars.length - 1].time, source: `Binance ${m.symbol}` };
-    }
+      cache.set(key, bars); out.datasets[key] = { bars: bars.length, from: bars[0].time, to: bars[bars.length - 1].time, source: m.etoro ? `eToro ${m.name}` : `Binance ${m.symbol}` };
+    } catch (e) { cache.set(key, null); out.datasets[key] = { error: String(e.message || e) }; }
+    if (!cache.get(key)) { out.bots[b.id] = { market: b.market, tf, best: null, ranking: [], error: "keine Kursdaten" }; continue; }
     const bars = cache.get(key), cost = (cfg.markets[b.market] || {}).cost;
     const ids = [...new Set([b.strategy].concat(b.candidates || []))].filter((id) => Lab.STRATEGIES[id]);
     const rows = [];
     for (const id of ids) {
       try {
-        const v = Lab.validate(live(Lab.STRATEGIES[id], cfg.stepR && b.stepR !== false), bars, { tf, market: b.market, goldHours: !!m.goldHours && !allDay, dayFlat: cfg.dayTrade === true ? Lab.dayFlat : undefined }, cost);
+        const S0 = live(Lab.STRATEGIES[id], cfg.stepR && b.stepR !== false), S = b.longOnly ? longOnly(S0) : S0;
+        const v = Lab.validate(S, bars, { tf, market: b.market, goldHours: !!m.goldHours && !allDay, dayFlat: cfg.dayTrade === true ? Lab.dayFlatFor(m) : undefined }, cost);
         const q = qualified(v), folds = v.walkForward.folds, last = folds[folds.length - 1];
         rows.push({ strategy: id, version: v.version, score: score(v), qualified: q.ok, failed: q.failed, params: last && last.params ? last.params : {},
           wfTrades: v.walkForward.metrics.trades, wfExpR: v.walkForward.metrics.expR, wfFolds: v.walkForward.positiveFolds, oosTrades: v.oos.trades, oosExpR: v.oos.expR,

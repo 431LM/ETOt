@@ -544,6 +544,15 @@
   // Gleiche Regel im Backtest (ctx.dayFlat) und live (server/worker.js dayEnd) – sonst misst der Test etwas anderes als gehandelt wird.
   const DAYTRADE = { fromMin: 21 * 60 + 30, toMin: 23 * 60 };
   function dayFlat(t) { const d = new Date(t * 1000), m = d.getUTCHours() * 60 + d.getUTCMinutes(); return m >= DAYTRADE.fromMin && m < DAYTRADE.toMin; }
+  /** US-Aktien (Daytrading, keine Übernacht-Positionen): Einstiege nur, wenn die Kerze zwischen 10:00 und 15:00 New Yorker Zeit
+   *  beginnt (Mo–Fr); ab 15:00 New York flat – eine Stunde vor Börsenschluss. Sommer-/Winterzeit über die Zeitzone. */
+  const NY = typeof Intl !== "undefined" ? new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour12: false, weekday: "short", hour: "2-digit", minute: "2-digit" }) : null;
+  function usFlat(t) {
+    if (!NY) return dayFlat(t);
+    const p = Object.fromEntries(NY.formatToParts(new Date(t * 1000)).map((x) => [x.type, x.value])), m = (+p.hour % 24) * 60 + +p.minute;
+    return p.weekday === "Sat" || p.weekday === "Sun" || m < 600 || m >= 900;
+  }
+  const dayFlatFor = (market) => (market && market.session === "us" ? usFlat : dayFlat);
 
   // ───────────── Backtester ─────────────
   /**
@@ -879,5 +888,5 @@
     return { action: "opened" };
   }
 
-  return { STRATEGIES, with3R, volumeProfile, dayFlat, DAYTRADE, forwardStep, backtest, metrics, validate, gate, GATE, regimes, monteCarlo, deflatedSharpe, pbo, normCdf, normInv, transition, LIFECYCLE, TERMINAL, gridVariants };
+  return { STRATEGIES, with3R, volumeProfile, dayFlat, usFlat, dayFlatFor, DAYTRADE, forwardStep, backtest, metrics, validate, gate, GATE, regimes, monteCarlo, deflatedSharpe, pbo, normCdf, normInv, transition, LIFECYCLE, TERMINAL, gridVariants };
 });
