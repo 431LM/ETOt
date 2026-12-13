@@ -23,6 +23,7 @@ end
 
 local workspace = game:GetService("Workspace")
 workspace.StreamingEnabled = false -- die Map wird per Skript gebaut, alles soll sofort sichtbar sein
+workspace.FallenPartsDestroyHeight = -2000 -- Zeit für die Absturz-Rettung des Servers
 local terrain = Instance.new("Terrain")
 terrain.Parent = workspace
 

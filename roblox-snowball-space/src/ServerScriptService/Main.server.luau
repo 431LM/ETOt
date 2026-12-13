@@ -634,6 +634,7 @@ task.spawn(function()
 			if not character or not root or ctx.Flying[player] then
 				continue
 			end
+			local ok, err = pcall(function()
 			local before = ctx.LastPlanet[player]
 			local found = nil
 			for _, planet in world.planets do
@@ -646,9 +647,13 @@ task.spawn(function()
 			if before ~= found then
 				ctx.MarkDirty(player)
 			end
-			if root.Position.Y < -30 then
+			if root.Position.Y < -6 then
 				character:PivotTo(if found then found.landing else BaseService.GetSpawn(player))
 				root.AssemblyLinearVelocity = Vector3.zero
+			end
+			end)
+			if not ok then
+				warn("[Main] Ortserkennung: " .. tostring(err))
 			end
 		end
 	end

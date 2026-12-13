@@ -133,6 +133,12 @@ function SnowService.Travel(player: Player, target: any, viaGate: boolean)
 	ctx.Remotes.LaunchFX:FireClient(player, target.def.name, TRAVEL_SECONDS, target.index, viaGate)
 	ctx.Sound(player, "launch")
 	root.Anchored = true
+	-- Ziel vorladen, damit der Boden schon da ist, wenn du ankommst
+	task.spawn(function()
+		pcall(function()
+			player:RequestStreamAroundAsync(target.landing.Position, 3)
+		end)
+	end)
 	task.wait(TRAVEL_SECONDS * 0.55)
 	if root.Parent then
 		root.CFrame = target.landing

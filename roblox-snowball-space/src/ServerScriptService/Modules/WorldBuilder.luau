@@ -120,7 +120,6 @@ local CANDLE = rgb(255, 170, 90)
 ----------------------------------------------------------------------
 local function setupLighting()
 	local look = Config.EarthLook
-	Lighting.Technology = Enum.Technology.Future
 	Lighting.ClockTime = look.clock
 	Lighting.Brightness = look.brightness
 	Lighting.Ambient = look.ambient
@@ -367,6 +366,15 @@ local function walls(parent: Instance, center: Vector3, half: number, height: nu
 			CanTouch = false,
 		})
 	end
+	-- Sicherheitsboden: niemand fällt ins Leere, falls der Boden einmal fehlt (Server holt dich dann zurück)
+	part(parent, {
+		Name = "SafetyFloor",
+		Size = Vector3.new(math.min(half * 2 + 300, 2000), 2, math.min(half * 2 + 300, 2000)),
+		Position = center + Vector3.new(0, -12, 0),
+		Transparency = 1,
+		CanQuery = false,
+		CanTouch = false,
+	})
 end
 
 ----------------------------------------------------------------------
