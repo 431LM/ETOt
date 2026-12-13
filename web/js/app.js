@@ -153,7 +153,8 @@
   /** Charts über den eigenen TOI-Server (/api/bars): Gold, BTC und ETH von eToro (Schlüssel nur auf dem Server).
    *  Ohne eToro-Schlüssel liefert der Server Gold = PAXG-Übergang, BTC/ETH = Binance – die Quelle steht in der Antwort und wird angezeigt. */
   const srvLabel = {}, srvName = { GOLD: ["Gold (eToro)", "GOLD (Non Expiry)"], BTC: ["Bitcoin (eToro)", "BTC (eToro)"], ETH: ["Ethereum (eToro)", "ETH (eToro)"] };
-  const serverUrl = () => { try { return (JSON.parse(localStorage.getItem("toi.server.v1") || "{}").url || "").replace(/\/+$/, ""); } catch (e) { return ""; } };
+  const DEFAULT_SERVER = (typeof location !== "undefined" && /(^|\.)github\.io$/.test(location.hostname) ? "https://167-172-98-150.sslip.io" : ""); // veröffentlichte Website: eigener TOI-Server ist vorverbunden (nur Lesen; Steuerung braucht weiter den Token)
+  const serverUrl = () => { let u = ""; try { u = JSON.parse(localStorage.getItem("toi.server.v1") || "{}").url || ""; } catch (e) { /* leer */ } return (u || DEFAULT_SERVER).replace(/\/+$/, ""); };
   function etoroSource(m) {
     const id = m.id, url = serverUrl();
     const get = async (tf, n) => {

@@ -14,7 +14,7 @@
   const tm = (t) => (t ? new Date(t * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
   const RANK = ["DATA ERROR", "PAPER TRADE ACTIVE", "MONITORING", "SETUP", "LEARNING", "PATTERN DETECTED", "ANALYZING", "SCANNING", "RISK BLOCKED", "MARKET CLOSED", "IDLE"];
 
-  function load() { try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { /* leer */ } }
+  function load() { try { cfg = Object.assign(cfg, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { /* leer */ } if (!cfg.url) cfg.url = (typeof location !== "undefined" && /(^|\.)github\.io$/.test(location.hostname) ? "https://167-172-98-150.sslip.io" : ""); } // veröffentlichte Website: eigener Server vorverbunden
   function store() { try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch (e) { A.toast("Speichern im Browser nicht möglich"); } }
   const base = () => cfg.url.replace(/\/+$/, "");
   async function api(path, opt) {

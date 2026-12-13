@@ -21,6 +21,8 @@ const Lab = require(path.join(ROOT, "web/js/lab.js"));
 const MM = require(path.join(ROOT, "web/js/megamind.js"));
 const Learn = require(path.join(ROOT, "web/js/learn.js"));
 const ET = require(path.join(ROOT, "server/etoro.js"));
+const KB = require(path.join(ROOT, "server/keybox.js"));
+let keybox = null; // versiegelte eToro-Schlüssel (server/etoro-keys.sealed.json), Status ohne Werte
 
 const VERSION = "4.0.0";
 const DATA = process.env.TOI_DATA || path.join(ROOT, "server-data");
@@ -352,7 +354,7 @@ const server = http.createServer((req, res) => {
   const origin = req.headers.origin, url = new URL(req.url, "http://x"), p = url.pathname;
   if (req.method === "OPTIONS") return send(res, 204, null, origin);
   if (req.method === "GET" && p === "/api/health") return send(res, 200, { ok: true, version: VERSION, startedAt: worker.startedAt, lastCycle: worker.lastCycle, cycleMs: worker.cycleMs, bots: bots.size }, origin);
-  if (req.method === "GET" && p === "/api/etoro") return send(res, 200, { enabled: ET.enabled(), base: ET.BASE, instrumentId: ET.state.instrumentId, instrument: ET.state.instrument, lastOk: ET.state.lastOk, lastError: ET.state.lastError, lastShape: ET.state.lastShape, calls: ET.state.calls, mode: !goldViaEtoro("GOLD") ? "Binance" : ET.enabled() ? "eToro" : "PAXG-Übergang (keine eToro-Schlüssel)", retryAt: etoroRetryAt || null, feeds: [...feeds.entries()].map(([k, f]) => ({ key: k, source: f.source, bars: f.bars ? f.bars.length : 0, last: f.bars && f.bars.length ? f.bars[f.bars.length - 1] : null, error: f.error })) }, origin); // keine Schlüssel
+  if (req.method === "GET" && p === "/api/etoro") return send(res, 200, { enabled: ET.enabled(), base: ET.BASE, instrumentId: ET.state.instrumentId, instrument: ET.state.instrument, lastOk: ET.state.lastOk, lastError: ET.state.lastError, lastShape: ET.state.lastShape, calls: ET.state.calls, keybox, mode: !goldViaEtoro("GOLD") ? "Binance" : ET.enabled() ? "eToro" : "PAXG-Übergang (keine eToro-Schlüssel)", retryAt: etoroRetryAt || null, feeds: [...feeds.entries()].map(([k, f]) => ({ key: k, source: f.source, bars: f.bars ? f.bars.length : 0, last: f.bars && f.bars.length ? f.bars[f.bars.length - 1] : null, error: f.error })) }, origin); // keine Schlüssel
   if (req.method === "GET" && p === "/api/bars") { // Kerzen genau aus der Quelle, mit der die Bots rechnen (Website-Charts); Gold = eToro
     const q = new URL(req.url, "http://x").searchParams, market = q.get("market"), tf = +q.get("tf"), n = Math.max(1, Math.min(1000, +q.get("n") || 300));
     const f = feeds.get(`${market}|${tf}`);
@@ -414,6 +416,8 @@ const server = http.createServer((req, res) => {
 });
 
 if (require.main === module) {
+  try { const kb = KB.init(DATA); keybox = { fp: kb.fp, pub: kb.pub, ...KB.load(kb, path.join(ROOT, "server/etoro-keys.sealed.json")) }; if (keybox.loaded.length) log(`eToro-Schlüssel aus versiegelter Datei geladen (${keybox.loaded.join(", ")})`); if (keybox.error) log(keybox.error); }
+  catch (e) { keybox = { error: "keybox: " + (e.message || e) }; log(keybox.error); }
   if (PORT > 0) server.listen(PORT, "127.0.0.1", () => log(`TOI-Worker ${VERSION} · ${bots.size} Bots · API http://127.0.0.1:${PORT} · Daten ${DATA}${TOKEN ? "" : " · WARNUNG: kein TOI_TOKEN – Steuerung gesperrt"}`));
   else log(`TOI-Worker ${VERSION} · ${bots.size} Bots · ohne API (Export nach ${DATA}/overview.json)${RUN_SECONDS ? ` · Laufzeit ${RUN_SECONDS} s` : ""}`);
   cycle(); setInterval(cycle, TICK_MS);

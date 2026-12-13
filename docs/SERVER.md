@@ -102,6 +102,13 @@ Mit `"goldSource": "binance"` lässt sich bewusst auf Binance PAXG zurückschalt
 - Die Strategie-Suche (`server/research.js`) testet weiterhin mit der Binance-Historie. Dafür gibt es noch keine eToro-Historie.
 
 
+### Schlüssel ohne SSH: versiegelte Datei
+Statt `/etc/toi/env` kann `server/etoro-keys.sealed.json` die Schlüssel liefern. Nur der Server kann die Datei öffnen (`server/keybox.js`):
+1. Den öffentlichen Schlüssel des Servers von `/api/etoro` → `keybox.pub` als `pub.pem` speichern.
+2. `ETORO_API_KEY=… ETORO_USER_KEY=… node server/keybox.js seal pub.pem > server/etoro-keys.sealed.json`, dann committen.
+3. Nach dem Auto-Update zeigt `/api/etoro` → `keybox.loaded` die geladenen Namen, ohne Werte.
+Wird `TOI_DATA/keybox.pem` gelöscht, passt die Datei nicht mehr (`keybox.error`) und muss neu versiegelt werden. Einträge in `/etc/toi/env` haben immer Vorrang.
+
 ## eToro-Demokonto (Stand 13.12.2026: nicht angebunden)
 - **Ziel:** Alle Bots handeln auf demselben eToro-**Demo**konto, ohne gegeneinander zu arbeiten.
 - **Schon umgesetzt:** Die Sperre gegen Gegenpositionen gilt bereits jetzt im Paper-Handel (`oneAccount` in bots.json).

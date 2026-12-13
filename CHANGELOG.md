@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.18.3 – 2026-12-13 (eToro-Schlüssel versiegelt, Server vorverbunden)
+* Neu: `server/keybox.js`. Der Server erzeugt ein eigenes Schlüsselpaar in `TOI_DATA/keybox.pem` und zeigt den öffentlichen Teil unter `/api/etoro` (`keybox.pub`). Die eToro-Schlüssel liegen nur versiegelt im Repository (`server/etoro-keys.sealed.json`, RSA-OAEP + AES-GCM). Nur der Server kann sie öffnen. Werte aus `/etc/toi/env` haben Vorrang.
+* Website (GitHub Pages): Der TOI-Server ist vorverbunden. Gold (Non Expiry) und die Bots erscheinen ohne Einstellungen. Steuern geht weiter nur mit Token.
+* Der Schlüssel gehört zum eToro-Demokonto (geprüft: Demo-Portfolio lesbar, Echtgeld-Konto verweigert). Orders sendet der Server weiterhin keine.
 ## 4.18.2 – 2026-12-13 (Alle Charts über eToro)
 * Website: Gold, Bitcoin und Ethereum holen ihre Kerzen über den TOI-Server (`/api/bars`). Mit eToro-Schlüsseln auf dem Server kommen alle drei von eToro.
 * Ohne Schlüssel liefert der Server Gold als PAXG-Übergang und BTC/ETH von Binance. Die Quelle steht jeweils dabei.
