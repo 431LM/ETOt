@@ -100,3 +100,12 @@ Mit `"goldSource": "binance"` lässt sich bewusst auf Binance PAXG zurückschalt
 - Liefert eToro keine laufende Kerze mit, gilt der Schluss der gerade geschlossenen Kerze als aktueller Kurs, sofern er höchstens 60 Sekunden alt ist.
 - **Website:** Alle Gold-Charts holen ihre Kerzen nur über `/api/bars` vom Server. Das gilt für den Haupt-Chart (1m bis 1W), den Radar und den Trade-Chart der Bots. Zeiteinheiten ohne eigenen Bot lädt der Server auf Abruf von eToro und hält sie 15 Sekunden vor. Ohne verbundenen Server zeigt die Website für Gold „Server verbinden“ statt Binance-Kursen.
 - Die Strategie-Suche (`server/research.js`) testet weiterhin mit der Binance-Historie. Dafür gibt es noch keine eToro-Historie.
+
+
+## eToro-Demokonto (Stand 13.12.2026: nicht angebunden)
+- **Ziel:** Alle Bots handeln auf demselben eToro-**Demo**konto, ohne gegeneinander zu arbeiten.
+- **Schon umgesetzt:** Die Sperre gegen Gegenpositionen gilt bereits jetzt im Paper-Handel (`oneAccount` in bots.json).
+- **Voraussetzung für Orders:**
+  - Die Demo-Endpunkte der eToro-API müssen bestätigt sein. Die Dokumentation ist für automatische Abrufe gesperrt.
+  - Der Code muss Echtgeld-Endpunkte fest ausschließen.
+- **Schlüssel** gehören nur in `/etc/toi/env` auf dem Server (`ETORO_API_KEY`, `ETORO_USER_KEY`): nie in den Chat, nie ins Repository. Ein Schlüssel, der im Chat stand, gilt als offengelegt und muss neu erzeugt werden.

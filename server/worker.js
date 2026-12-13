@@ -230,6 +230,7 @@ async function cycle() {
       const lastClosed = closed.length ? closed[closed.length - 1].time : null, before = s.acct.closed.length, hadN = s.acct.positions.length;
       ctx.flat = dayEnd(cfg.market, now, etoro, fresh);
       const wait = waitReason(b); if (wait) ctx.noEntry = wait;
+      const opp = opposing(b); if (opp && opp.both) ctx.noEntry = ctx.noEntry || opp.reason; else if (opp) ctx.blockDir = opp;
       if (ctx.flat && s.acct.positions.length && Number.isFinite(price)) { MM.onTick(s, ctx); b.dirty = true; }
       if (closed.length >= 250 && lastClosed !== s.lastBar) { MM.onBar(s, ctx); b.dirty = true; }
       else if (s.acct.positions.length && Number.isFinite(price)) { MM.onTick(s, ctx); b.dirty = true; }
@@ -258,6 +259,19 @@ function dayEnd(market, now, etoro, fresh) {
   if (etoro) return !fresh || (CFG.dayTrade === true && Lab.dayFlat(now));
   if (D.MARKETS[market].goldHours) return !TOI.goldOpen(now) || !TOI.goldOpen(now + 900);
   const d = new Date(now * 1000); return d.getUTCHours() === 23 && d.getUTCMinutes() >= 45;
+}
+
+/** Ein gemeinsames Konto (Vorgabe 13.12.): Bots handeln nicht gegeneinander. Hält irgendein Bot eine Position im selben Markt,
+ *  sind Einstiege in die GEGENrichtung für alle Bots gesperrt (gleiche Richtung bleibt erlaubt). CFG.oneAccount schaltet es ein. */
+function opposing(b) {
+  if (CFG.oneAccount !== true) return null;
+  const open = [...bots.values()].filter((x) => x !== b && x.cfg.market === b.cfg.market).flatMap((x) => x.s.acct.positions.map((p) => ({ dir: p.dir, bot: x.cfg.name })));
+  for (const own of b.s.acct.positions) open.push({ dir: own.dir, bot: b.cfg.name });
+  const dirs = new Set(open.map((p) => p.dir)); if (!dirs.size) return null;
+  const who = [...new Set(open.map((p) => p.bot))].join(", ");
+  if (dirs.size > 1) return { dir: 0, both: true, reason: `gemeinsames Konto: Long und Short offen (${who}) – keine neuen Einstiege, bis eine Seite geschlossen ist` };
+  const d = [...dirs][0];
+  return { dir: -d, reason: `gemeinsames Konto: ${who} ${d === 1 ? "long" : "short"} in ${b.cfg.market} – keine Gegenposition` };
 }
 
 /** requireQualified: Bot handelt erst, wenn das Research (wie live: Daytrading, R-Stufen, Kosten) seine aktuelle Strategie qualifiziert. */
@@ -406,4 +420,4 @@ if (require.main === module) {
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
   if (RUN_SECONDS > 0) setTimeout(() => { const wait = () => (busy ? setTimeout(wait, 500) : stop()); wait(); }, RUN_SECONDS * 1000);
 }
-module.exports = { waitReason, weekendWindow, feed, feeds, cycle, botSummary, bots, server, worker, evidenceFor, escalate, applyReset, failureOf, dayEnd, applyResearch, setResearch: (r) => { research = r; } };
+module.exports = { opposing, waitReason, weekendWindow, feed, feeds, cycle, botSummary, bots, server, worker, evidenceFor, escalate, applyReset, failureOf, dayEnd, applyResearch, setResearch: (r) => { research = r; } };

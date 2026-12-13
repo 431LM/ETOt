@@ -299,3 +299,16 @@ test("Martin: POC/Volumenprofil nur als Messung – Käufer/Verkäufer aus Taker
   assert.equal(v.bias, 1); assert.match(v.text, /Käufer \d+ % → bullish/);
   const nt = Lab.volumeProfile(bars.map(({ tbv, ...x }) => x), 240)[299]; assert.equal(nt.bias, 0); assert.match(nt.text, /keine Taker-Daten/);
 });
+
+test("Gemeinsames Konto: hält ein Bot Gold long, sind Shorts für alle Bots gesperrt (und umgekehrt); gleiche Richtung erlaubt", () => {
+  const W = require("../../server/worker.js"), a = W.bots.get("gold-sweep"), b = W.bots.get("gold-rsi"), all = [...W.bots.values()];
+  const saved = all.map((x) => x.s.acct.positions); for (const x of all) x.s.acct.positions = [];
+  assert.equal(W.opposing(b), null, "nichts offen → nichts gesperrt");
+  a.s.acct.positions = [{ dir: 1, riskEur: 5 }];
+  const o = W.opposing(b); assert.equal(o.dir, -1); assert.match(o.reason, /Gold RSI Daytrader 1h long .* keine Gegenposition/);
+  a.s.acct.positions = [{ dir: -1, riskEur: 5 }]; assert.equal(W.opposing(b).dir, 1, "Short offen → Long gesperrt");
+  b.s.acct.positions = [{ dir: 1, riskEur: 5 }]; assert.ok(W.opposing(W.bots.get("gold-trend")).both, "Altbestand beide Richtungen → keine neuen Einstiege");
+  all.forEach((x, k) => (x.s.acct.positions = saved[k]));
+  // Megamind: gesperrte Richtung wird nicht eröffnet
+  const MM = require("../js/megamind.js"); assert.match(require("fs").readFileSync(require("path").join(__dirname, "../js/megamind.js"), "utf8"), /ctx\.blockDir && cd\.order\.dir === ctx\.blockDir\.dir/); assert.ok(MM);
+});

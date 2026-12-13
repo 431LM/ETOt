@@ -305,5 +305,6 @@
       "note": "BTC/USDT – Kostenmodell eToro-Krypto: 1 % je Seite + 0,02 % Slippage"
     }
   },
-  "dayTrade": true
+  "dayTrade": true,
+  "oneAccount": true
 }

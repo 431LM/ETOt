@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.18.1 – 2026-12-13 (Ein Konto, keine Gegenpositionen)
+* `oneAccount`: Alle Bots gelten als ein gemeinsames Konto. Hält ein Bot Gold long, sind Shorts für alle Bots gesperrt, und umgekehrt. Einstiege in dieselbe Richtung bleiben erlaubt. Gesperrte Signale stehen im Protokoll („… gesperrt – gemeinsames Konto …“).
+* Die Orderausführung auf dem eToro-Demokonto ist noch nicht angebunden. Es fehlen die bestätigten Demo-Endpunkte. Siehe docs/SERVER.md.
 ## 4.18.0 – 2026-12-12 (Neustart: 100 € × 20, nur Daytrading, alle Zahlen auf 0)
 * Alle 10 Bots handeln Gold mit 100 € Einsatz und festem Hebel 20×. Die R-Stufen-Regel (3:1, ab 1 R wird die letzte volle R-Stufe gesichert) gilt für alle.
 * Nur Daytrading:

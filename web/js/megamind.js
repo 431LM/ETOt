@@ -15,6 +15,7 @@
  *  · PAUSE: keine neuen Einstiege, offene Positionen werden weiter verwaltet. STOP: Schleife aus, offene Positionen werden zum aktuellen Kurs geschlossen.
  *  · Mehrere Positionen gleichzeitig nur bis limits.maxPositions und bis zum Gesamtrisiko limits.maxOpenRiskPct (Summe der Verluste am SL).
  *  · Daytrading: ctx.flat = true schließt alle Positionen (Tagesende) und sperrt neue Einstiege.
+ *  · ctx.blockDir = { dir, reason }: Einstiege in diese Richtung gesperrt (gemeinsames Konto, keine Gegenpositionen).
  *  · ctx.noEntry = Begründung: keine neuen Einstiege (offene Positionen werden normal geführt).
  *  · Lernen ist nur einschränkend (Filter/WATCH/PAUSED); nichts davon erhöht Risiko oder ändert die Strategy Registry.
  */
@@ -361,6 +362,7 @@
     // 8) RISK CHECK + 9) PAPER EXECUTION
     const fx = ctx.eurusd > 0 ? ctx.eurusd : 1, price = ctx.price, c = ctx.cost;
     for (const cd of cands) {
+      if (ctx.blockDir && cd.order.dir === ctx.blockDir.dir) { const m = `${cd.name}: ${cd.order.dir === 1 ? "Long" : "Short"} gesperrt – ${ctx.blockDir.reason}`; decision.reasons.push(m); log(s, now, "SETUP EVALUATION", m, "warn"); continue; } // gemeinsames Konto: nicht gegeneinander handeln
       if (cd.filter) { decision.reasons.push(`${cd.name}: Lernfilter – ${cd.filter.reason}`); log(s, now, "SETUP EVALUATION", `${cd.name} blockiert durch Lernfilter (${Learn.FEATURE_NAME[cd.filter.key]} „${cd.filter.value}“)`, "warn", cd.filter.id); continue; }
       const o = cd.order;
       if (!Number.isFinite(price) || (o.dir === 1 ? price <= o.stop : price >= o.stop)) { decision.reasons.push(`${cd.name}: Kurs bereits jenseits des Stops – ungültig`); log(s, now, "SETUP EVALUATION", `${cd.name}: INVALIDATED (Kurs jenseits des Stops)`, "warn"); continue; }
