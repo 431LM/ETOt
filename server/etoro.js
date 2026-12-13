@@ -2,7 +2,8 @@
  *
  * Schlüssel kommen ausschließlich aus der Server-Umgebung (/etc/toi/env), nie aus dem Repository:
  *   ETORO_API_KEY=…   ETORO_USER_KEY=…   (in eToro mit reinen Leserechten anlegen)
- * Optional: ETORO_GOLD_ID=<instrumentId> (überspringt die Instrument-Suche), ETORO_BASE=<Basis-URL>
+ * Optional: ETORO_GOLD_ID / ETORO_BTC_ID / ETORO_ETH_ID=<instrumentId> (überspringt die Instrument-Suche), ETORO_BASE=<Basis-URL>
+ * Website-Charts: GOLD, BTC und ETH kommen über /api/bars von eToro, sobald die Schlüssel gesetzt sind.
  *
  * Endpunkte (eToro Public API, Market Data):
  *   GET {BASE}/api/v1/market-data/search?internalSymbolFull=GOLD
@@ -66,25 +67,31 @@ function shapeOf(x, d = 0) {
   return typeof x;
 }
 
-/** Instrument „GOLD“ (Non Expiry) finden – oder ETORO_GOLD_ID verwenden. */
-async function goldId(fetchImpl) {
-  if (state.instrumentId) return state.instrumentId;
-  const j = await get("/api/v1/market-data/search?internalSymbolFull=GOLD", fetchImpl);
+/** Instrument per eToro-Symbol finden (GOLD = „Gold (Non Expiry)“, BTC, ETH) – oder ETORO_<SYMBOL>_ID verwenden. */
+const ids = {};
+async function instrumentId(sym, fetchImpl) {
+  sym = String(sym || "GOLD").toUpperCase();
+  if (sym === "GOLD" && state.instrumentId) return state.instrumentId;
+  if (ids[sym]) return ids[sym];
+  const env = process.env[`ETORO_${sym}_ID`]; if (env) return (ids[sym] = +env);
+  const j = await get(`/api/v1/market-data/search?internalSymbolFull=${encodeURIComponent(sym)}`, fetchImpl);
   const arr = findArray(j, (o) => { const m = lc(o); return "instrumentid" in m; }) || [];
-  const hit = arr.map(lc).find((m) => String(m.internalsymbolfull ?? m.symbolfull ?? m.symbol ?? "").toUpperCase() === "GOLD") || null;
-  if (!hit) throw new Error("eToro: Instrument GOLD nicht gefunden – ETORO_GOLD_ID setzen");
-  state.instrumentId = +hit.instrumentid; state.instrument = { id: state.instrumentId, name: hit.instrumentdisplayname ?? hit.displayname ?? hit.name ?? "GOLD" };
-  return state.instrumentId;
+  const hit = arr.map(lc).find((m) => String(m.internalsymbolfull ?? m.symbolfull ?? m.symbol ?? "").toUpperCase() === sym) || null;
+  if (!hit) throw new Error(`eToro: Instrument ${sym} nicht gefunden – ETORO_${sym}_ID setzen`);
+  ids[sym] = +hit.instrumentid;
+  if (sym === "GOLD") { state.instrumentId = ids[sym]; state.instrument = { id: ids[sym], name: hit.instrumentdisplayname ?? hit.displayname ?? hit.name ?? "GOLD" }; }
+  return ids[sym];
 }
+const goldId = (fetchImpl) => instrumentId("GOLD", fetchImpl);
 
-/** Letzte `count` Kerzen (max. 1000 je Abruf) im Raster tf. */
-async function candles(tf, count, fetchImpl) {
+/** Letzte `count` Kerzen (max. 1000 je Abruf) im Raster tf; sym = eToro-Symbol (Standard GOLD). */
+async function candles(tf, count, fetchImpl, sym) {
   const iv = INTERVAL[tf]; if (!iv) throw new Error(`eToro: kein Intervall für ${tf} s`);
   try {
-    const id = await goldId(fetchImpl);
+    const id = await instrumentId(sym || "GOLD", fetchImpl);
     const bars = parseCandles(await get(`/api/v1/market-data/instruments/${id}/history/candles/desc/${iv}/${Math.max(1, Math.min(1000, count))}`, fetchImpl), tf);
     state.lastOk = Date.now(); state.lastError = null; return bars;
   } catch (e) { state.lastError = String(e.message || e); throw e; }
 }
 
-module.exports = { enabled, candles, goldId, parseCandles, INTERVAL, state, BASE };
+module.exports = { enabled, candles, goldId, instrumentId, parseCandles, INTERVAL, state, BASE };

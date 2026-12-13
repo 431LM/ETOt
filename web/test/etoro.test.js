@@ -53,3 +53,16 @@ test("Gold ohne eToro-Schlüssel: Übergang über PAXG (24/7, gekennzeichnet); m
   try { const g = await W.feed("GOLD", 300); assert.equal(g.source, "etoro", "Schlüssel da → automatisch eToro"); assert.equal(g.bars.length, 1, "Historie neu, keine PAXG-Kerzen gemischt"); }
   finally { global.fetch = orig; delete process.env.ETORO_API_KEY; delete process.env.ETORO_USER_KEY; ET.state.instrumentId = null; W.feeds.clear(); }
 });
+
+test("Alle Charts über eToro: BTC/ETH werden per Symbol gesucht, Kerzen je Instrument abgerufen", async () => {
+  process.env.ETORO_API_KEY = "test-a"; process.env.ETORO_USER_KEY = "test-b";
+  const seen = [];
+  const f = async (url) => { seen.push(url); if (/search/.test(url)) return { ok: true, json: async () => ({ items: [{ instrumentId: 100000, internalSymbolFull: "BTC" }, { instrumentId: 100001, internalSymbolFull: "ETH" }] }) };
+    return { ok: true, json: async () => ({ candles: [{ fromDate: "2026-12-13T10:00:00Z", open: 1, high: 2, low: 0.5, close: 1.5 }] }) }; };
+  const b = await ET.candles(3600, 10, f, "BTC"); assert.equal(b.length, 1);
+  assert.ok(/internalSymbolFull=BTC/.test(seen[0])); assert.ok(/instruments\/100000\/history\/candles\/desc\/OneHour\/10/.test(seen[1]));
+  await ET.candles(3600, 10, f, "ETH"); assert.ok(seen.some((u) => /instruments\/100001\//.test(u)));
+  delete process.env.ETORO_API_KEY; delete process.env.ETORO_USER_KEY;
+  const app = fs.readFileSync(path.join(__dirname, "../js/app.js"), "utf8");
+  assert.match(app, /\(mid === "BTC" \|\| mid === "ETH"\) && serverUrl\(\)\) return etoroSource\(m\)/, "Website: BTC/ETH über den TOI-Server");
+});

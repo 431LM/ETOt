@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.18.2 – 2026-12-13 (Alle Charts über eToro)
+* Website: Gold, Bitcoin und Ethereum holen ihre Kerzen über den TOI-Server (`/api/bars`). Mit eToro-Schlüsseln auf dem Server kommen alle drei von eToro.
+* Ohne Schlüssel liefert der Server Gold als PAXG-Übergang und BTC/ETH von Binance. Die Quelle steht jeweils dabei.
+* XAUT gibt es bei eToro nicht und bleibt bei Binance.
+* Ohne verbundenen Server laufen BTC/ETH weiter direkt über Binance.
 ## 4.18.1 – 2026-12-13 (Ein Konto, keine Gegenpositionen)
 * `oneAccount`: Alle Bots gelten als ein gemeinsames Konto. Hält ein Bot Gold long, sind Shorts für alle Bots gesperrt, und umgekehrt. Einstiege in dieselbe Richtung bleiben erlaubt. Gesperrte Signale stehen im Protokoll („… gesperrt – gemeinsames Konto …“).
 * Die Orderausführung auf dem eToro-Demokonto ist noch nicht angebunden. Es fehlen die bestätigten Demo-Endpunkte. Siehe docs/SERVER.md.

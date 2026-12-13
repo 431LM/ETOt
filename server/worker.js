@@ -148,6 +148,7 @@ const goldViaEtoro = (market) => market === "GOLD" && CFG.goldSource !== "binanc
 // Übergang (Entscheidung des Nutzers 05.12.): solange keine eToro-Schlüssel auf dem Server sind, Gold über Binance PAXG – ebenfalls 24/7
 // (PAXG wird rund um die Uhr gehandelt), deutlich gekennzeichnet. Mit Schlüsseln wechselt der Worker automatisch auf eToro (Historie neu).
 const goldSrc = () => (ET.enabled() ? "etoro" : "paxg");
+const ETORO_SYM = { GOLD: "GOLD", BTC: "BTC", ETH: "ETH" }; // Website-Charts über eToro (XAUT gibt es bei eToro nicht → Binance)
 const SRC_LABEL = { etoro: "eToro GOLD (Non Expiry)", paxg: "PAXG/USDT (Binance) – Übergang bis eToro-Schlüssel", binance: "Binance" };
 const srcLabel = (market, src) => (src === "binance" ? D.MARKETS[market].symbol + " (Binance)" : SRC_LABEL[src]);
 async function feed(market, tf) {
@@ -356,12 +357,16 @@ const server = http.createServer((req, res) => {
     const q = new URL(req.url, "http://x").searchParams, market = q.get("market"), tf = +q.get("tf"), n = Math.max(1, Math.min(1000, +q.get("n") || 300));
     const f = feeds.get(`${market}|${tf}`);
     if (f && f.bars) return send(res, 200, { source: srcLabel(market, f.source), error: f.error, bars: f.bars.slice(-n) }, origin);
-    if (market === "GOLD" && goldViaEtoro("GOLD")) { // Zeiteinheit ohne Bot (z. B. 1h/4h/1D für den Chart): auf Abruf, 15 s zwischengespeichert
-      if (ET.enabled() && !ET.INTERVAL[tf]) return send(res, 400, { error: `Zeiteinheit ${tf} s bei eToro nicht verfügbar` }, origin);
-      const src = goldSrc(), c = chartCache.get(src + tf);
-      const load = () => (src === "etoro" ? ET.candles(tf, 1000) : D.binance(D.MARKETS.GOLD).history(tf, 1000));
-      const fresh = c && Date.now() - c.at < 15000 ? Promise.resolve(c.bars) : load().then((b) => { chartCache.set(src + tf, { at: Date.now(), bars: b }); return b; });
-      fresh.then((b) => send(res, 200, { source: SRC_LABEL[src], error: null, bars: b.slice(-n) }, origin)).catch((e) => send(res, 502, { error: String(e.message || e) }, origin));
+    // Zeiteinheit/Markt ohne Bot (z. B. 1h/4h/1D, BTC, ETH für den Chart): auf Abruf, 15 s zwischengespeichert.
+    // Mit eToro-Schlüsseln: GOLD/BTC/ETH von eToro; ohne: Gold = PAXG-Übergang, BTC/ETH = Binance (jeweils gekennzeichnet).
+    if (ETORO_SYM[market]) {
+      const src = ET.enabled() ? "etoro" : market === "GOLD" ? "paxg" : "binance";
+      if (src === "etoro" && !ET.INTERVAL[tf]) return send(res, 400, { error: `Zeiteinheit ${tf} s bei eToro nicht verfügbar` }, origin);
+      const ck = market + "|" + src + "|" + tf, c = chartCache.get(ck);
+      const load = () => (src === "etoro" ? ET.candles(tf, 1000, undefined, ETORO_SYM[market]) : D.binance(D.MARKETS[market]).history(tf, 1000));
+      const fresh = c && Date.now() - c.at < 15000 ? Promise.resolve(c.bars) : load().then((b) => { chartCache.set(ck, { at: Date.now(), bars: b }); return b; });
+      const label = src === "etoro" ? (market === "GOLD" ? SRC_LABEL.etoro : `eToro ${ETORO_SYM[market]}`) : srcLabel(market, src);
+      fresh.then((b) => send(res, 200, { source: label, error: null, bars: b.slice(-n) }, origin)).catch((e) => send(res, 502, { error: String(e.message || e) }, origin));
       return;
     }
     return send(res, 404, { error: f && f.error ? f.error : "keine Daten für diesen Markt/Zeitrahmen" }, origin);

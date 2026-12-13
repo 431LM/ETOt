@@ -4870,31 +4870,36 @@ const EXAMPLES = {
       async ticker() { return null; }, streams() { return []; },
     };
   }
-  /** Gold: eToro „GOLD (Non Expiry)“ über den eigenen TOI-Server (/api/bars) – die eToro-Schlüssel liegen nur auf dem Server. */
-  let goldSrcLabel = "Gold-Kurse vom TOI-Server";
+  /** Charts über den eigenen TOI-Server (/api/bars): Gold, BTC und ETH von eToro (Schlüssel nur auf dem Server).
+   *  Ohne eToro-Schlüssel liefert der Server Gold = PAXG-Übergang, BTC/ETH = Binance – die Quelle steht in der Antwort und wird angezeigt. */
+  const srvLabel = {}, srvName = { GOLD: ["Gold (eToro)", "GOLD (Non Expiry)"], BTC: ["Bitcoin (eToro)", "BTC (eToro)"], ETH: ["Ethereum (eToro)", "ETH (eToro)"] };
+  const serverUrl = () => { try { return (JSON.parse(localStorage.getItem("toi.server.v1") || "{}").url || "").replace(/\/+$/, ""); } catch (e) { return ""; } };
   function etoroSource(m) {
-    let url = ""; try { url = (JSON.parse(localStorage.getItem("toi.server.v1") || "{}").url || "").replace(/\/+$/, ""); } catch (e) { /* leer */ }
+    const id = m.id, url = serverUrl();
     const get = async (tf, n) => {
-      if (!url) throw new Error("Gold kommt nur von eToro über den TOI-Server – bitte unter Bots den Server verbinden");
-      const r = await fetch(`${url}/api/bars?market=GOLD&tf=${tf}&n=${n}`, { cache: "no-store" }), j = await r.json().catch(() => ({}));
+      if (!url) throw new Error("Charts kommen über eToro vom TOI-Server – bitte unter Bots den Server verbinden");
+      const r = await fetch(`${url}/api/bars?market=${id}&tf=${tf}&n=${n}`, { cache: "no-store" }), j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "Server HTTP " + r.status);
-      if (j.source && j.source !== goldSrcLabel) { // Server meldet die tatsächliche Quelle (eToro oder PAXG-Übergang) → ehrlich beschriften
-        goldSrcLabel = j.source; const paxg = /PAXG/.test(j.source);
-        Object.assign(MARKETS.GOLD, paxg ? { name: "Gold (PAXG · Übergang)", symbol: "PAXG/USDT (Übergang)", instrument: j.source } : { name: "Gold (eToro)", symbol: "GOLD (Non Expiry)", instrument: j.source });
+      if (j.source && j.source !== srvLabel[id]) { // Server meldet die tatsächliche Quelle (eToro, PAXG-Übergang oder Binance) → ehrlich beschriften
+        srvLabel[id] = j.source; const et = /eToro/.test(j.source);
+        if (id === "GOLD") { goldSrcLabel = j.source; Object.assign(MARKETS.GOLD, et ? { name: "Gold (eToro)", symbol: "GOLD (Non Expiry)", instrument: j.source } : { name: "Gold (PAXG · Übergang)", symbol: "PAXG/USDT (Übergang)", instrument: j.source }); }
+        else if (et) Object.assign(MARKETS[id], { name: srvName[id][0], symbol: srvName[id][1], instrument: j.source });
         try { renderMarkets(); } catch (e) { /* vor dem ersten Rendern */ }
       }
       return j.bars || [];
     };
-    return { id: "etoro", get label() { return goldSrcLabel + " · über TOI-Server"; }, live: true, pollMs: 10000,
+    return { id: "etoro", get label() { return (srvLabel[id] || "Kurse vom TOI-Server") + " · über TOI-Server"; }, live: true, pollMs: 10000,
       async history(tf) { return get(tf, 1000); }, async latest(tf) { return get(tf, 5); }, async ticker() { return null; }, streams() { return []; } };
   }
+  let goldSrcLabel = "Gold-Kurse vom TOI-Server";
   if (S.source !== "twelve" && S.source !== "sim") Object.assign(MARKETS.GOLD, { name: "Gold (eToro)", symbol: "GOLD (Non Expiry)", kind: "eToro", instrument: "eToro „GOLD (Non Expiry)“ – Kurse über den TOI-Server (eToro Public API), 24/7 solange eToro handelt", note: "eToro GOLD (Non Expiry)" });
   function srcFor(mid) {
     const m = MARKETS[mid];
     if (mid === "GOLD" && S.source === "twelve") return D.twelve(m, S.twelveKey);
     if (mid === "GOLD" && S.source === "sim") return simSource(m);
     if (mid === "GOLD") return etoroSource(m); // Vorgabe: Gold nur über eToro (kein Binance-PAXG mehr)
-    return D.binance(m);
+    if ((mid === "BTC" || mid === "ETH") && serverUrl()) return etoroSource(m); // Vorgabe 13.12.: alle Charts über eToro (Server); ohne Server weiter Binance
+    return D.binance(m); // XAUT gibt es bei eToro nicht
   }
 
   // ═══════════════ Marktdaten-Zustand ═══════════════
@@ -5631,7 +5636,7 @@ const EXAMPLES = {
       for (const [m, tf] of combos) {
         const key = `${m.id}|${tf}`; let it = radar.items.get(key);
         try {
-          const src = m.id === "GOLD" ? srcFor("GOLD") : D.binance(m);
+          const src = srcFor(m.id);
           let changed = false;
           if (!it || !it.bars) { it = { bars: await src.history(tf), restMs: Date.now() }; radar.items.set(key, it); changed = true; }
           else if (nowS() >= (it.lastClosed || 0) + 2 * tf - 5) { const f = await src.latest(tf); for (const b of f) { const i = it.bars.length - 1; if (it.bars[i].time === b.time) it.bars[i] = b; else if (b.time > it.bars[i].time) it.bars.push(b); } it.restMs = Date.now(); changed = true; }
@@ -6173,7 +6178,7 @@ const EXAMPLES = {
       } });
   } catch (e) { logErr("MEGAMIND", e); }
   try {
-    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, LWC, CANDLE, chartOpts, tz: TZ, bars: (m, tf, n) => (m === "GOLD" ? srcFor("GOLD").history(tf) : D.binance(MARKETS[m]).history(tf, n)), area: () => S.area, serverChanged: () => { if (MMUI) MMUI.renderFab(); if (curView === "radar") renderRadar(); if (curView === "dash" && HOME) HOME.render(); } });
+    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, LWC, CANDLE, chartOpts, tz: TZ, bars: (m, tf, n) => (srcFor(m).id === "etoro" ? srcFor(m).history(tf) : D.binance(MARKETS[m]).history(tf, n)), area: () => S.area, serverChanged: () => { if (MMUI) MMUI.renderFab(); if (curView === "radar") renderRadar(); if (curView === "dash" && HOME) HOME.render(); } });
   } catch (e) { logErr("Bots", e); }
   try {
     HOME = window.TOIHome.init({ LWC, esc, eur, px, ago, fmtT, area: () => S.area, bots: () => BOTS, mmState: () => (MMUI ? MMUI.state : null), killSwitch: () => !!S.killSwitch,
