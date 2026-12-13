@@ -124,6 +124,13 @@
             {
               "className": "ModuleScript",
               "filePaths": [
+                "src/ServerScriptService/Modules/MineService.luau"
+              ],
+              "name": "MineService"
+            },
+            {
+              "className": "ModuleScript",
+              "filePaths": [
                 "src/ServerScriptService/Modules/MonetizationService.luau"
               ],
               "name": "MonetizationService"
@@ -134,13 +141,6 @@
                 "src/ServerScriptService/Modules/ProgressService.luau"
               ],
               "name": "ProgressService"
-            },
-            {
-              "className": "ModuleScript",
-              "filePaths": [
-                "src/ServerScriptService/Modules/SnowService.luau"
-              ],
-              "name": "SnowService"
             },
             {
               "className": "ModuleScript",

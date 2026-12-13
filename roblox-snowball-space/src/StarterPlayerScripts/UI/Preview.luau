@@ -103,6 +103,22 @@ function Preview.camera(vp: ViewportFrame, cameraId: string)
 	setup(vp, model, center, size * 2.2 + 1, size * 0.2, 0.7)
 end
 
+function Preview.weapon(vp: ViewportFrame, weaponId: string)
+	local tool = Models.Weapon(weaponId)
+	local model = Instance.new("Model")
+	for _, d in tool:GetChildren() do
+		d.Parent = model
+	end
+	for _, d in model:GetDescendants() do
+		if d:IsA("BasePart") then
+			d.Anchored = true
+		end
+	end
+	model:PivotTo(CFrame.Angles(0, 0, math.rad(-35)))
+	local center, size = bounds(model)
+	setup(vp, model, center, size * 1.6 + 1, size * 0.1, 0.7)
+end
+
 function Preview.snowball(vp: ViewportFrame, skinId: string)
 	local ball = Models.Snowball(4, skinId)
 	ball.CFrame = CFrame.new(0, 2, 0)

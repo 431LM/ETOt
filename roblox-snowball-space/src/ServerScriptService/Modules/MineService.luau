@@ -368,12 +368,12 @@ local function nearForge(player: Player): boolean
 end
 
 local function hasRecipe(data: any, recipe: Config.Recipe): boolean
-	for id, n in recipe.ores or {} do
+	for id, n in (recipe.ores or {}) :: { [string]: number } do
 		if (data.ores[id] or 0) < n then
 			return false
 		end
 	end
-	for id, n in recipe.trophies or {} do
+	for id, n in (recipe.trophies or {}) :: { [string]: number } do
 		if (data.trophies[id] or 0) < n then
 			return false
 		end
@@ -382,10 +382,10 @@ local function hasRecipe(data: any, recipe: Config.Recipe): boolean
 end
 
 local function pay(data: any, recipe: Config.Recipe)
-	for id, n in recipe.ores or {} do
+	for id, n in (recipe.ores or {}) :: { [string]: number } do
 		data.ores[id] -= n
 	end
-	for id, n in recipe.trophies or {} do
+	for id, n in (recipe.trophies or {}) :: { [string]: number } do
 		data.trophies[id] -= n
 	end
 	data.coins -= recipe.coins or 0

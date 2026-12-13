@@ -8,7 +8,6 @@ local Config = require(ReplicatedStorage.Shared.Config)
 local Util = require(ReplicatedStorage.Shared.Util)
 local Quests = require(ReplicatedStorage.Shared.Quests)
 local Events = require(ReplicatedStorage.Shared.Events)
-local Shop = require(ReplicatedStorage.Shared.Shop)
 
 local Modules = script.Parent:WaitForChild("Modules")
 local DataService = require(Modules.DataService)

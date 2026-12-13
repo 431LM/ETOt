@@ -41,7 +41,7 @@ Theme.Sections = {
 	Collection = { accent = P.Cyan, tint = rgb(6, 14, 18), title = "Fotoalbum", sub = "SAMMLUNG" },
 	Planets = { accent = rgb(140, 120, 230), tint = rgb(8, 6, 20), title = "Die Risse", sub = "DIMENSIONEN" },
 	Quests = { accent = rgb(200, 180, 140), tint = rgb(16, 12, 8), title = "Opas Tagebuch", sub = "STORY & AUFTRÄGE" },
-	Weapons = { accent = rgb(235, 235, 220), tint = rgb(14, 14, 16), title = "Kameras", sub = "AUSRÜSTUNG" },
+	Weapons = { accent = rgb(235, 235, 220), tint = rgb(14, 14, 16), title = "Ausrüstung", sub = "SCHMIEDE · RÜSTUNG · KAMERA" },
 	Base = { accent = P.Red, tint = rgb(20, 8, 8), title = "Spukscheune", sub = "BASIS" },
 }
 

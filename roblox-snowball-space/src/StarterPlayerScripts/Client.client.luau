@@ -30,7 +30,6 @@ local UIFolder = script.Parent:WaitForChild("UI")
 local Kit = require(UIFolder:WaitForChild("Kit"))
 local Effects = require(UIFolder:WaitForChild("Effects"))
 local Preview = require(UIFolder:WaitForChild("Preview"))
-local Models = require(Shared:WaitForChild("Models"))
 local RemotesFolder = ReplicatedStorage:WaitForChild("Remotes")
 
 local R: any = setmetatable({}, {
@@ -84,6 +83,12 @@ local SOUNDS = {
 	growl = { "rbxasset://sounds/HalloweenGhost.wav", 0.55, 0.7 },
 	bank = { "rbxasset://sounds/victory.wav", 0.8, 0.6 },
 	page = { "rbxasset://sounds/swoosh.wav", 0.6, 0.6 },
+	dig = { "rbxasset://sounds/hit.wav", 0.7, 0.35 },
+	ore = { "rbxasset://sounds/electronicpingshort.wav", 1.1, 0.5 },
+	hurt = { "rbxasset://sounds/hit.wav", 0.55, 0.7 },
+	kill = { "rbxasset://sounds/swoosh.wav", 0.8, 0.7 },
+	slash = { "rbxasset://sounds/swordlunge.wav", 1.15, 0.45 },
+	forge = { "rbxasset://sounds/hit.wav", 1.5, 0.8 },
 }
 local soundCache: { [string]: Sound } = {}
 local function playSound(name: string)
@@ -251,17 +256,15 @@ local function eggOdds(eggId: string): { { id: string, chance: number } }
 	return list
 end
 
+-- reach = der nächste Riss, falls Scherben und Level reichen; nextIndex = der nächste verschlossene Riss
 local function nextPlanetInfo(): (number?, number?)
-	local reach, nextIndex = nil, nil
-	for i, def in Config.Planets do
-		if state.power >= def.required then
-			reach = i
-		end
-		if not nextIndex and i > state.maxPlanet then
-			nextIndex = i
-		end
-	end
+	local nextIndex = if state.maxPlanet < #Config.Planets then state.maxPlanet + 1 else nil
+	local reach = if nextIndex and not state.gateMissing then nextIndex else nil
 	return reach, nextIndex
+end
+
+local function shards(): number
+	return if state and state.ores then state.ores.shard or 0 else 0
 end
 
 ----------------------------------------------------------------------
@@ -589,6 +592,8 @@ end
 local abilityReadyAt = 0
 local abilityCooldown = Config.Photo.emergencyCooldown
 local focusing = false
+local holdAttack, holdDig = false, false
+local nextAttackAt, nextDigAt = 0, 0
 local focusTarget: Model? = nil
 local focusProgress = 0
 local monstersFolder: Instance? = nil
@@ -601,8 +606,38 @@ local function photoRange(): number
 	return Config.PhotoRange(if state then state.upgrades.flash or 0 else 0, myCamera().range)
 end
 
+local function inMine(): boolean
+	return state ~= nil and (state.mineLevel or 0) > 0
+end
+
+-- überall, wo Monster leben: Dimensionen und die Höhlen der Mine
 local function inDimension(): boolean
-	return state ~= nil and state.planet > 0
+	return state ~= nil and (state.planet > 0 or inMine())
+end
+
+-- Werkzeug in die Hand nehmen: "camera" | "weapon" | "pick"
+local manualToolUntil = 0
+local function equipKind(kind: string)
+	local character = player.Character
+	local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+	if not character or not humanoid then
+		return
+	end
+	local attr = if kind == "camera" then "CameraId" elseif kind == "weapon" then "WeaponId" else "Pickaxe"
+	local held = character:FindFirstChildOfClass("Tool")
+	if held and held:GetAttribute(attr) then
+		return
+	end
+	local backpack = player:FindFirstChildOfClass("Backpack")
+	if not backpack then
+		return
+	end
+	for _, tool in backpack:GetChildren() do
+		if tool:IsA("Tool") and tool:GetAttribute(attr) then
+			humanoid:EquipTool(tool)
+			return
+		end
+	end
 end
 
 local function blackHoleActive(): boolean
@@ -663,6 +698,8 @@ local function startFocus()
 	if not (inDimension() or blackHoleActive()) then
 		return
 	end
+	manualToolUntil = os.clock() + 4
+	equipKind("camera")
 	focusing = true
 	focusTarget = nil
 	focusProgress = 0
@@ -925,14 +962,14 @@ local function renderShop(w: Window)
 			local g = starter.grant
 			local weaponVp = Kit.viewport({ Size = UDim2.new(0.42, 0, 0.86, 0), Position = UDim2.fromScale(0, 0.02), ZIndex = 32, Parent = hero })
 			Preview.camera(weaponVp, g.camera)
-			local ballVp = Kit.viewport({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, px(10), 1, -px(10)), Size = Kit.size(90, 90), ZIndex = 33, Parent = hero })
-			Preview.snowball(ballVp, g.ballSkin)
+			local spearVp = Kit.viewport({ AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, px(10), 1, -px(10)), Size = Kit.size(90, 90), ZIndex = 33, Parent = hero })
+			Preview.weapon(spearVp, g.weapon)
 			local right = new("Frame", { Position = UDim2.fromScale(0.44, 0), Size = UDim2.new(0.56, -px(16), 1, 0), BackgroundTransparency = 1, ZIndex = 32, Parent = hero })
 			Kit.label({ Text = "Einmalig · nur einmal pro Spieler", Position = UDim2.fromOffset(0, px(16)), Size = UDim2.new(1, 0, 0, px(13)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAL.Gold, ZIndex = 33, Parent = right })
 			Kit.display({ Text = "Pionier-Paket", Position = UDim2.fromOffset(0, px(30)), Size = UDim2.new(1, 0, 0, px(38)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 34, ZIndex = 33, Parent = right })
 			local items = {
 				{ Cameras.ById[g.camera].name, "schneller scharf, längerer Blitz" },
-				{ "Schneeball „" .. Shop.BallSkinById[g.ballSkin].name .. "“", "leuchtender Skin" },
+				{ Config.WeaponById[g.weapon].name, "sofort kampfbereit" },
 				{ "Premium-Ei", "Chance auf Legendary, Mythic, Secret" },
 				{ fmt(g.coins) .. " Münzen", "für deine ersten Upgrades" },
 				{ "2× Münzen", g.boost.minutes .. " Minuten" },
@@ -975,7 +1012,7 @@ local function renderShop(w: Window)
 	elseif w.tab == "Pässe" then
 		heading(w, "Dauerhafte Vorteile", 1, "Einmal kaufen, für immer behalten.")
 		local gridFrame = grid(w, 220, 190, 2)
-		local glyphs = { DoubleCoins = "coin", DoubleSnow = "snow", VIP = "star", ExtraStorage = "base", AutoCollect = "power", LuckyHatch = "egg" }
+		local glyphs = { DoubleCoins = "coin", DoubleSnow = "power", VIP = "star", ExtraStorage = "base", AutoCollect = "power", LuckyHatch = "egg" }
 		for i, pass in Shop.GamePasses do
 			local c = card(gridFrame, { LayoutOrder = i }, PAL.Gold)
 			Kit.glyph(glyphs[pass.key] or "star", PAL.GoldBright, { Position = UDim2.fromOffset(px(14), px(14)), Size = Kit.size(36, 36), ZIndex = 32, Parent = c })
@@ -995,66 +1032,6 @@ local function renderShop(w: Window)
 				if owned() then
 					b.Text = "IM BESITZ"
 					Kit.tone(b, Kit.Colors.Good, "muted")
-				end
-			end)
-		end
-	else
-		heading(w, "Schneeball-Skins", 1, "Dein Schneeball ist dein Markenzeichen.")
-		local gridFrame = grid(w, 170, 210, 2)
-		for i, skin in Shop.BallSkins do
-			local c = card(gridFrame, { LayoutOrder = i }, if skin.sparkle then PAL.Gold else nil)
-			local vp = Kit.viewport({ Position = UDim2.fromOffset(0, px(4)), Size = UDim2.new(1, 0, 0, px(110)), ZIndex = 32, Parent = c })
-			Preview.snowball(vp, skin.id)
-			Kit.display({ Text = skin.name, Position = UDim2.fromOffset(px(8), px(116)), Size = UDim2.new(1, -px(16), 0, px(26)), MaxText = 20, ZIndex = 32, Parent = c })
-			local note = Kit.label({ Position = UDim2.fromOffset(px(8), px(142)), Size = UDim2.new(1, -px(16), 0, px(13)), TextColor3 = PAL.Frost, MaxText = 10, ZIndex = 32, Parent = c })
-			local product: any = nil
-			for _, p in Shop.Products do
-				if p.grant.ballSkin == skin.id and p.key ~= "StarterPack" then
-					product = p
-				end
-			end
-			local b = Kit.button({ AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 1, -px(10)), Size = UDim2.new(1, -px(20), 0, px(32)), ZIndex = 33, Parent = c }, PAL.Cyan, function()
-				if not state then
-					return
-				end
-				if state.ballSkins[skin.id] then
-					local ok, msg = R.EquipSkin:InvokeServer("ball", skin.id)
-					toast(msg, if ok then PAL.Aurora else PAL.Red)
-				elseif product then
-					buyProduct(product)
-				elseif skin.source == "vip" then
-					buyPass(Shop.PassByKey.VIP)
-				elseif skin.source == "starter" then
-					openWindow("Shop", "Angebote")
-				end
-			end)
-			onUpdate(w, function()
-				if not state then
-					return
-				end
-				if state.equippedBall == skin.id then
-					b.Text, note.Text = "AUSGERÜSTET", "Aktiv"
-					Kit.tone(b, PAL.Aurora, "muted")
-				elseif state.ballSkins[skin.id] then
-					b.Text, note.Text = "AUSRÜSTEN", "Im Besitz"
-					Kit.tone(b, PAL.Cyan, "outline")
-				elseif skin.source == "level" then
-					b.Text, note.Text = "AB STUFE " .. skin.level, "Freischaltung"
-					Kit.tone(b, PAL.Frost, "muted")
-				elseif skin.source == "planet" then
-					b.Text, note.Text = string.upper(Config.Planets[skin.planet].name), "Erreiche den Planeten"
-					Kit.tone(b, PAL.Frost, "muted")
-				elseif skin.source == "vip" then
-					b.Text, note.Text = "VIP-PASS", "Teil des VIP-Passes"
-					Kit.tone(b, PAL.Gold, "outline")
-				elseif skin.source == "starter" then
-					b.Text, note.Text = "PIONIER-PAKET", "Teil des Pakets"
-					Kit.tone(b, PAL.Gold, "outline")
-				elseif product then
-					note.Text = "Exklusiv"
-					price(b, "product", product.id, function()
-						return state.ballSkins[skin.id] == true
-					end)
 				end
 			end)
 		end
@@ -1201,7 +1178,7 @@ local function renderPlanets(w: Window)
 			table.insert(names, Config.Enemies[id].name)
 		end
 		local facts = {
-			{ "Torkraft", fmt(def.required) },
+			{ "Öffnen", def.required .. " Rissscherben · ab Level " .. def.minLevel },
 			{ "Monster", table.concat(names, ", ") },
 			{ "Wächter", if def.boss then Config.Enemies[def.boss].name else "–" },
 			{ "Fundstücke", def.chestName .. " · Tagesschatz · eine Tagebuchseite" },
@@ -1221,8 +1198,7 @@ local function renderPlanets(w: Window)
 			go.Text = if state.planet == index then "DU BIST HIER" else "DURCH DEN RISS"
 			Kit.tone(go, def.accentColor, if state.planet == index then "muted" else "filled")
 		else
-			local need = math.max(0, def.required - (if state then state.power else 0))
-			go.Text = "NOCH " .. fmt(need) .. " TORKRAFT"
+			go.Text = string.format("%d/%d SCHERBEN · LV %d", math.min(shards(), def.required), def.required, def.minLevel)
 			Kit.tone(go, PAL.Frost, "muted")
 		end
 	end
@@ -1373,7 +1349,7 @@ end
 -- Kameras (Ausrüstung)
 ----------------------------------------------------------------------
 local selectedCamera: string? = nil
-local function renderWeapons(w: Window)
+local function renderCameras(w: Window)
 	local holder = new("Frame", { Size = UDim2.new(1, 0, 0, px(380)), BackgroundTransparency = 1, LayoutOrder = 1, ZIndex = 31, Parent = w.content })
 	local list = new("ScrollingFrame", { Size = UDim2.new(0.36, 0, 1, 0), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = px(3), ScrollBarImageColor3 = w.accent, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ZIndex = 31, Parent = holder }, { Kit.list(Enum.FillDirection.Vertical, 4), new("UIPadding", { PaddingRight = UDim.new(0, px(8)) }) })
 	local detail = card(holder, { Position = UDim2.fromScale(0.38, 0), Size = UDim2.fromScale(0.62, 1) }, w.accent)
@@ -1476,9 +1452,187 @@ local function renderWeapons(w: Window)
 end
 
 ----------------------------------------------------------------------
+-- Ausrüstung: Schmiede (Waffen, Rüstung), Trophäen und Kameras
+----------------------------------------------------------------------
+local function nearForge(): boolean
+	local root = getRoot()
+	return root ~= nil and (root.Position - Config.ForgePosition).Magnitude <= 30
+end
+
+local function hexOf(c: Color3): string
+	return string.format("#%02x%02x%02x", math.floor(c.R * 255), math.floor(c.G * 255), math.floor(c.B * 255))
+end
+
+-- Rezept als farbiger Text: grün = genug, rot = fehlt
+local function recipeText(recipe: any): string
+	local parts = {}
+	for _, id in Config.OreOrder do
+		local n = recipe.ores and recipe.ores[id]
+		if n then
+			local have = if state then state.ores[id] or 0 else 0
+			table.insert(parts, string.format('<font color="%s">%d/%d %s</font>', if have >= n then "#8ff0b0" else "#ff8a8a", math.min(have, n), n, Config.Ores[id].name))
+		end
+	end
+	for id, n in recipe.trophies or {} do
+		local have = if state then state.trophies[id] or 0 else 0
+		local t = Config.Trophies[id]
+		table.insert(parts, string.format('<font color="%s">%d/%d %s</font>', if have >= n then "#8ff0b0" else "#ff8a8a", math.min(have, n), n, if t then t.name else id))
+	end
+	return if #parts > 0 then table.concat(parts, " · ") else "kostenlos"
+end
+
+local function recipeReady(recipe: any): boolean
+	if not state then
+		return false
+	end
+	for id, n in recipe.ores or {} do
+		if (state.ores[id] or 0) < n then
+			return false
+		end
+	end
+	for id, n in recipe.trophies or {} do
+		if (state.trophies[id] or 0) < n then
+			return false
+		end
+	end
+	return true
+end
+
+local function oreSummary(w: Window, order: number)
+	local bar = card(w.content, { Size = UDim2.new(1, 0, 0, px(44)), LayoutOrder = order }, w.accent)
+	local text = Kit.text({ Position = UDim2.fromOffset(px(14), px(6)), Size = UDim2.new(1, -px(28), 1, -px(12)), TextXAlignment = Enum.TextXAlignment.Left, RichText = true, MaxText = 14, ZIndex = 32, Parent = bar })
+	text.Font = Kit.FontStrong
+	onUpdate(w, function()
+		if not state then
+			return
+		end
+		local parts = {}
+		for _, id in Config.OreOrder do
+			local def = Config.Ores[id]
+			table.insert(parts, string.format('<font color="%s">%s %s</font>', hexOf(def.color), fmt(state.ores[id] or 0), def.name))
+		end
+		text.Text = table.concat(parts, "   ") .. (if nearForge() then "" else '   <font color="#a0bede">· Schmieden nur am Amboss im Dorf</font>')
+	end)
+end
+
+local function gearRow(w: Window, order: number, def: any, kind: string)
+	local r = card(w.content, { Size = UDim2.new(1, 0, 0, px(96)), LayoutOrder = order }, def.color)
+	local vp = Kit.viewport({ Position = UDim2.fromOffset(px(4), px(4)), Size = Kit.size(88, 88), ZIndex = 32, Parent = r })
+	if kind == "weapon" then
+		Preview.weapon(vp, def.id)
+	else
+		Kit.glyph("base", def.color, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = Kit.size(46, 46), ZIndex = 33, Parent = vp })
+	end
+	Kit.display({ Text = def.name, Position = UDim2.fromOffset(px(100), px(6)), Size = UDim2.new(1, -px(320), 0, px(24)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 20, ZIndex = 32, Parent = r })
+	local stats = if kind == "weapon"
+		then string.format("Schaden %d · Reichweite %d · %s", def.damage, def.range, if def.kind == "ranged" then (if def.splash then "Fernkampf, Fläche" else "Fernkampf") else (if def.arc < 0.25 then "Nahkampf, breit" else "Nahkampf"))
+		else string.format("Schutz %d %% · +%d Leben", math.floor(def.defense * 100 + 0.5), def.hp)
+	Kit.text({ Text = def.desc .. '  <font color="#ffd27a">' .. stats .. "</font>", RichText = true, Position = UDim2.fromOffset(px(100), px(32)), Size = UDim2.new(1, -px(320), 0, px(18)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAL.Frost, MaxText = 12, ZIndex = 32, Parent = r })
+	local recipe = Kit.text({ RichText = true, Position = UDim2.fromOffset(px(100), px(56)), Size = UDim2.new(1, -px(320), 0, px(32)), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, MaxText = 12, ZIndex = 32, Parent = r })
+	local b = Kit.button({ AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -px(12), 0.5, 0), Size = Kit.size(200, 40), ZIndex = 33, Parent = r }, def.color, function()
+		if not state then
+			return
+		end
+		local owned = if kind == "weapon" then state.weapons[def.id] else state.armors[def.id]
+		local equipped = if kind == "weapon" then state.equippedWeapon == def.id else state.equippedArmor == def.id
+		if equipped then
+			if kind == "armor" then
+				local ok, msg = R.Equip:InvokeServer("armor", "")
+				toast(msg, if ok then PAL.Aurora else PAL.Red)
+			end
+			return
+		end
+		if owned then
+			local ok, msg = R.Equip:InvokeServer(kind, def.id)
+			toast(msg, if ok then PAL.Aurora else PAL.Red)
+		elseif state.level < def.level then
+			toast("Dafür brauchst du Level " .. def.level .. ". Besiege Monster und grabe Erz für XP.", PAL.Red)
+		elseif not nearForge() then
+			R.Teleport:FireServer("forge")
+			toast("Ab zur Schmiede! Tippe dort noch einmal auf SCHMIEDEN.", PAL.Gold)
+		else
+			local ok, msg = R.Craft:InvokeServer(kind, def.id)
+			toast(msg, if ok then PAL.Aurora else PAL.Red)
+		end
+	end)
+	onUpdate(w, function()
+		if not state then
+			return
+		end
+		local owned = if kind == "weapon" then state.weapons[def.id] else state.armors[def.id]
+		local equipped = if kind == "weapon" then state.equippedWeapon == def.id else state.equippedArmor == def.id
+		recipe.Text = if owned then '<font color="#8ff0b0">Im Besitz</font>' else "Rezept: " .. recipeText(def.recipe) .. (if def.level > 1 then string.format('  <font color="%s">· ab Level %d</font>', if state.level >= def.level then "#8ff0b0" else "#ff8a8a", def.level) else "")
+		if equipped then
+			b.Text = if kind == "armor" then "ABLEGEN" else "IN DER HAND"
+			Kit.tone(b, PAL.Aurora, "muted")
+		elseif owned then
+			b.Text = if kind == "armor" then "ANLEGEN" else "AUSRÜSTEN"
+			Kit.tone(b, def.color, "outline")
+		elseif state.level < def.level then
+			b.Text = "AB LEVEL " .. def.level
+			Kit.tone(b, PAL.Frost, "muted")
+		elseif recipeReady(def.recipe) then
+			b.Text = if nearForge() then "SCHMIEDEN" else "ZUR SCHMIEDE"
+			Kit.tone(b, PAL.Gold, "filled")
+		else
+			b.Text = "MATERIAL FEHLT"
+			Kit.tone(b, PAL.Frost, "muted")
+		end
+	end)
+end
+
+local function renderGear(w: Window)
+	if w.tab == "Kamera" then
+		renderCameras(w)
+		return
+	end
+	if w.tab == "Trophäen" then
+		heading(w, "Trophäen", 1, "Jedes besiegte Monster kann seine Trophäe fallen lassen. Elite-Monster und Wächter immer – doppelt.")
+		local gridFrame = grid(w, 170, 96, 2)
+		local fromMonster: { [string]: string } = {}
+		for id, def in Config.Enemies do
+			if def.trophy then
+				fromMonster[def.trophy] = def.name
+			end
+		end
+		local ids = {}
+		for id in Config.Trophies do
+			table.insert(ids, id)
+		end
+		table.sort(ids)
+		for i, id in ids do
+			local t = Config.Trophies[id]
+			local c = card(gridFrame, { LayoutOrder = i }, t.color)
+			Kit.diamond(c, 16, t.color, { Position = UDim2.fromOffset(px(20), px(22)), ZIndex = 33 })
+			Kit.display({ Text = t.name, Position = UDim2.fromOffset(px(38), px(8)), Size = UDim2.new(1, -px(44), 0, px(24)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 16, ZIndex = 32, Parent = c })
+			Kit.label({ Text = "von " .. (fromMonster[id] or "?"), Position = UDim2.fromOffset(px(10), px(40)), Size = UDim2.new(1, -px(20), 0, px(12)), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = PAL.Frost, MaxText = 9, ZIndex = 32, Parent = c })
+			local count = Kit.value({ Position = UDim2.fromOffset(px(10), px(58)), Size = UDim2.new(1, -px(20), 0, px(26)), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 20, ZIndex = 32, Parent = c })
+			onUpdate(w, function()
+				local n = if state then state.trophies[id] or 0 else 0
+				count.Text = "× " .. n
+				count.TextColor3 = if n > 0 then PAL.GoldBright else PAL.Frost
+			end)
+		end
+		return
+	end
+	oreSummary(w, 1)
+	if w.tab == "Rüstung" then
+		heading(w, "Rüstungen", 2, "Rüstung fängt Treffer ab und gibt mehr Leben. Gebaut aus Erz und Trophäen.")
+		for i, def in Config.Armors do
+			gearRow(w, 2 + i, def, "armor")
+		end
+	else
+		heading(w, "Waffen", 2, "Keine Schwerter – Speere, Keulen, Hämmer, Armbrust und Zauberstab. Gebaut aus Erz und Trophäen.")
+		for i, def in Config.Weapons do
+			gearRow(w, 2 + i, def, "weapon")
+		end
+	end
+end
+
+----------------------------------------------------------------------
 -- Spukscheune (Basis): Einnahmen, Kasse und Ausbau
 ----------------------------------------------------------------------
-local UPGRADE_GLYPH = { growth = "snow", booster = "power", lens = "star", flash = "bolt", speed = "dash", film = "quests", base = "base" }
+local UPGRADE_GLYPH = { pick = "power", orelamp = "star", lens = "star", flash = "bolt", speed = "dash", film = "quests", base = "base" }
 local function renderBase(w: Window)
 	local stats = card(w.content, { Size = UDim2.new(1, 0, 0, px(84)), LayoutOrder = 1 }, w.accent)
 	local cells = {}
@@ -1553,7 +1707,7 @@ local NAV = {
 	{ key = "Collection", glyph = "collection", caption = "Album" },
 	{ key = "Planets", glyph = "planets", caption = "Risse" },
 	{ key = "Quests", glyph = "quests", caption = "Tagebuch" },
-	{ key = "Weapons", glyph = "weapons", caption = "Kamera" },
+	{ key = "Weapons", glyph = "hammer", caption = "Ausrüstung" },
 	{ key = "Base", glyph = "base", caption = "Scheune" },
 }
 
@@ -1600,11 +1754,12 @@ local function buildUI()
 	local stats = new("Frame", { Position = UDim2.fromOffset(px(58), 0), Size = UDim2.new(1, -px(64), 0, px(46)), BackgroundTransparency = 1, Parent = cluster }, { Kit.list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left, Enum.VerticalAlignment.Center) })
 	ui.coins, ui.income = statBlock(stats, 1, "coin", PAL.Gold, 106)
 	separator(stats, 2)
-	ui.snow, ui.snowSub = statBlock(stats, 3, "snow", PAL.Cyan, 84)
+	ui.hp, ui.hpSub = statBlock(stats, 3, "star", PAL.Red, 74)
 	separator(stats, 4)
-	ui.ball, ui.ballSub = statBlock(stats, 5, "ball", PAL.Ice, 92)
+	ui.ore, ui.oreSub = statBlock(stats, 5, "power", PAL.Gold, 124)
+	ui.ore.RichText = true
 	separator(stats, 6)
-	ui.power, ui.powerSub = statBlock(stats, 7, "power", PAL.Cyan, 84)
+	ui.shard, ui.shardSub = statBlock(stats, 7, "planets", Config.Ores.shard.color, 70)
 	-- Weg zum nächsten Planeten: das deutlichste Element
 	new("Frame", { Position = UDim2.fromOffset(px(10), px(57)), Size = UDim2.new(1, -px(20), 0, 1), BackgroundColor3 = Color3.fromRGB(90, 120, 180), BackgroundTransparency = 0.65, BorderSizePixel = 0, Parent = cluster })
 	ui.goalLabel = Kit.label({ Position = UDim2.fromOffset(px(12), px(63)), Size = Kit.size(110, 11), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 9, Parent = cluster })
@@ -1681,7 +1836,7 @@ local function buildUI()
 			padRight, padBottom = 108, 12
 		end
 	end
-	local pad = new("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -padRight, 1, -padBottom), Size = Kit.size(220, 170), BackgroundTransparency = 1, Visible = false, Parent = root })
+	local pad = new("Frame", { AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -padRight, 1, -padBottom), Size = Kit.size(230, 200), BackgroundTransparency = 1, Visible = false, Parent = root })
 	ui.pad = pad
 	local function roundButton(size: number, pos: UDim2, color: Color3, glyph: string): TextButton
 		local b = new("TextButton", { Text = "", AutoButtonColor = false, AnchorPoint = Vector2.new(1, 1), Position = pos, Size = Kit.size(size, size), BackgroundColor3 = PAL.Void, BackgroundTransparency = 0.2, Parent = pad }, { Kit.round() })
@@ -1714,7 +1869,33 @@ local function buildUI()
 	photoButton.MouseLeave:Connect(function()
 		stopFocus()
 	end)
-	local abilityButton = roundButton(66, UDim2.new(1, -px(116), 1, -px(26)), PAL.GoldBright, "bolt")
+	-- Angriff (unten links im Pad) und Graben (darüber): gedrückt halten wiederholt
+	local attackButton = roundButton(90, UDim2.new(1, -px(116), 1, -px(4)), PAL.Red, "hammer")
+	ui.attackButton = attackButton
+	Kit.label({ Text = "ANGRIFF", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, px(3)), Size = Kit.size(110, 11), TextColor3 = PAL.Red, MaxText = 9, Parent = attackButton })
+	attackButton.MouseButton1Down:Connect(function()
+		holdAttack = true
+	end)
+	attackButton.MouseButton1Up:Connect(function()
+		holdAttack = false
+	end)
+	attackButton.MouseLeave:Connect(function()
+		holdAttack = false
+	end)
+	local digButton = roundButton(70, UDim2.new(1, -px(126), 1, -px(116)), Config.Ores.copper.color, "power")
+	ui.digButton = digButton
+	Kit.label({ Text = "GRABEN", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, px(3)), Size = Kit.size(110, 11), TextColor3 = Config.Ores.copper.color, MaxText = 9, Parent = digButton })
+	digButton.MouseButton1Down:Connect(function()
+		holdDig = true
+	end)
+	digButton.MouseButton1Up:Connect(function()
+		holdDig = false
+	end)
+	digButton.MouseLeave:Connect(function()
+		holdDig = false
+	end)
+	local abilityButton = roundButton(62, UDim2.new(1, -px(20), 1, -px(124)), PAL.GoldBright, "bolt")
+	ui.abilityButton = abilityButton
 	abilityButton.Activated:Connect(function()
 		if os.clock() >= abilityReadyAt then
 			R.Emergency:FireServer()
@@ -1755,18 +1936,18 @@ local function buildUI()
 	end
 
 	windows = {}
-	makeWindow("Shop", { "Angebote", "Pässe", "Skins" }, renderShop)
+	makeWindow("Shop", { "Angebote", "Pässe" }, renderShop)
 	makeWindow("Collection", { "Monster", "Eier" }, renderCollection)
 	makeWindow("Planets", nil, renderPlanets)
 	makeWindow("Quests", { "Aufträge", "Geschichte" }, renderQuests)
-	makeWindow("Weapons", nil, renderWeapons)
+	makeWindow("Weapons", { "Waffen", "Rüstung", "Trophäen", "Kamera" }, renderGear)
 	makeWindow("Base", nil, renderBase)
 	currentWindow = nil
 	-- Hinweisleiste weicht dem Kampf-Pad aus
 	local hintHalf = px(560) / 2
-	local padLeft = vp.X - padRight - px(220)
+	local padLeft = vp.X - padRight - px(230)
 	ui.hintNormal = ui.hint.Position
-	ui.hintCombat = if vp.X / 2 + hintHalf > padLeft - px(8) then UDim2.new(0.5, 0, 1, -(padBottom + px(170) + px(8))) else ui.hint.Position
+	ui.hintCombat = if vp.X / 2 + hintHalf > padLeft - px(8) then UDim2.new(0.5, 0, 1, -(padBottom + px(200) + px(8))) else ui.hint.Position
 	refresh()
 end
 
@@ -1780,6 +1961,9 @@ local function context(): string
 	if state.planet and state.planet > 0 then
 		return "planet"
 	end
+	if inMine() then
+		return "mine"
+	end
 	local root = getRoot()
 	if root then
 		if (root.Position - Config.PortalPosition).Magnitude < 40 then
@@ -1787,6 +1971,9 @@ local function context(): string
 		end
 		if state.base and (root.Position - state.base).Magnitude < 45 then
 			return "base"
+		end
+		if (root.Position - Config.ForgePosition).Magnitude < 30 then
+			return "forge"
 		end
 	end
 	return "earth"
@@ -1810,8 +1997,21 @@ local function buildActions(ctxName: string)
 	end
 	if ctxName == "planet" then
 		actionButton(1, "HEIMWEG", PAL.Frost, 150, "outline", tp("base"))
+	elseif ctxName == "mine" then
+		actionButton(1, "NACH OBEN", PAL.Frost, 150, "outline", tp("surface"))
+		actionButton(2, "AUSRÜSTUNG", PAL.Gold, 150, "outline", function()
+			openWindow("Weapons")
+		end)
+	elseif ctxName == "forge" then
+		actionButton(1, "MINE", PAL.Frost, 120, "outline", tp("snowfield"))
+		actionButton(2, "SCHMIEDEN", PAL.Gold, 200, "filled", function()
+			openWindow("Weapons", "Waffen")
+		end)
+		actionButton(3, "RÜSTUNG", PAL.Gold, 130, "outline", function()
+			openWindow("Weapons", "Rüstung")
+		end)
 	elseif ctxName == "ramp" then
-		actionButton(1, "SCHNEEFELD", PAL.Frost, 140, "outline", tp("snowfield"))
+		actionButton(1, "MINE", PAL.Frost, 120, "outline", tp("snowfield"))
 		local b = actionButton(2, "RISS ÖFFNEN", PAL.Nebula, 230, "filled", function()
 			R.Launch:FireServer()
 		end)
@@ -1819,15 +2019,19 @@ local function buildActions(ctxName: string)
 		local edge = b:FindFirstChild("Edge") :: UIStroke
 		TweenService:Create(edge, M.Breathe, { Thickness = px(4), Transparency = 0.6 }):Play()
 	elseif ctxName == "base" then
-		actionButton(1, "SCHNEEFELD", PAL.Frost, 140, "outline", tp("snowfield"))
+		actionButton(1, "MINE", PAL.Frost, 120, "outline", tp("snowfield"))
 		ui.vaultButton = actionButton(2, "KASSE LEEREN", PAL.Gold, 230, "filled", function()
 			R.CollectVault:FireServer()
 		end)
 		actionButton(3, "DAS TOR", PAL.Nebula, 140, "outline", tp("ramp"))
 	else
-		actionButton(1, "SCHNEEFELD", PAL.Frost, 140, "outline", tp("snowfield"))
-		actionButton(2, "DAS TOR", PAL.Nebula, 150, "outline", tp("ramp"))
-		actionButton(3, "SCHEUNE", PAL.Red, 130, "outline", tp("base"))
+		actionButton(1, "MINE", PAL.Frost, 110, "outline", tp("snowfield"))
+		if state and state.mineDepth > 0 then
+			actionButton(2, "FÖRDERKORB", PAL.Frost, 150, "outline", tp("deep"))
+		end
+		actionButton(3, "SCHMIEDE", PAL.Gold, 130, "outline", tp("forge"))
+		actionButton(4, "DAS TOR", PAL.Nebula, 130, "outline", tp("ramp"))
+		actionButton(5, "SCHEUNE", PAL.Red, 120, "outline", tp("base"))
 	end
 end
 
@@ -1836,60 +2040,47 @@ local function contextHint(ctxName: string): string
 		return clean(state.tutorial.hint)
 	end
 	local reach, nextIndex = nextPlanetInfo()
-	local boosterMult = 1 + 0.15 * (state.upgrades.booster or 0)
 	local carry = state.carry
 	if carry and #carry.list > 0 then
 		return string.format("Du trägst %d Foto%s. Lauf in den Lichtkreis, bevor es dich erwischt!", #carry.list, if #carry.list == 1 then "" else "s")
 	end
+	if ctxName == "mine" then
+		local layer = Config.Mine.layers[state.mineLevel]
+		return (if layer then layer.cavern .. ": " else "") .. "ANGRIFF halten gegen Monster, GRABEN halten für tiefere Schichten. Der Lichtkreis am Förderkorb ist sicher."
+	end
 	if ctxName == "planet" then
-		return "Halte FOTO gedrückt, bis der Sucher scharf ist. Danach: lauf zum Lichtkreis."
+		return "Besiegen geht immer. Einfangen: FOTO halten bis scharf – dann flieh mit dem Foto in den Lichtkreis."
+	end
+	if ctxName == "forge" then
+		return "Am Amboss baust du Waffen und Rüstungen aus Erz und Trophäen."
 	end
 	if blackHoleActive() then
-		return "Der Schlund ist offen. Doppelter Schnee – und der Schlundwandler streift durchs Dorf."
+		return "Der Schlund ist offen. Doppeltes Erz in der Mine – und der Schlundwandler streift durchs Dorf."
 	end
 	if ctxName == "base" and state.vault >= 1 then
 		return "Deine Kasse hält " .. fmt(state.vault) .. " Münzen bereit."
 	end
-	local eggs = 0
-	for _, n in state.eggs do
-		eggs += n
-	end
-	if eggs > 0 and ctxName == "base" then
-		return eggs .. (if eggs == 1 then " Ei wartet" else " Eier warten") .. " im Album darauf, ausgebrütet zu werden."
-	end
 	if ctxName == "ramp" then
 		if reach then
-			return "Das Tor spürt deinen Schneeball. Der Riss nach " .. Config.Planets[reach].name .. " kann geöffnet werden."
+			return "Das Tor spürt deine Rissscherben. Der Riss nach " .. Config.Planets[reach].name .. " kann geöffnet werden."
 		end
-		return "Das Tor bleibt stumm. Rolle mehr Schneehaufen im Schneefeld auf."
-	end
-	if nextIndex and state.maxPlanet < nextIndex then
-		local def = Config.Planets[nextIndex]
-		local snowNeeded = math.ceil(def.required / boosterMult) - state.snow
-		if snowNeeded > 0 then
-			return string.format("Noch %s Schnee, dann öffnet sich der Riss: %s.", fmt(snowNeeded), def.name)
+		if state.gateMissing then
+			return "Das Tor braucht noch " .. state.gateMissing .. "."
 		end
 	end
-	if reach and state.snow > 0 then
-		return "Genug Torkraft für " .. Config.Planets[reach].name .. ". Ab zum Tor!"
+	if reach then
+		return "Genug Rissscherben für " .. Config.Planets[reach].name .. ". Ab zum Tor!"
 	end
-	local bestDef, bestCost = nil, math.huge
-	for _, def in Config.Upgrades do
-		local lvl = state.upgrades[def.id] or 0
-		if lvl < def.max then
-			local cost = Config.UpgradeCost(def, lvl)
-			if cost < bestCost then
-				bestDef, bestCost = def, cost
-			end
+	-- nächste bezahlbare Waffe?
+	for _, def in Config.Weapons do
+		if not state.weapons[def.id] and state.level >= def.level and recipeReady(def.recipe) then
+			return "Du hast genug Material für " .. def.name .. ". Ab zur Schmiede!"
 		end
 	end
-	if bestDef then
-		if state.coins >= bestCost then
-			return bestDef.name .. " ist bezahlbar. Ausbau in der Spukscheune."
-		end
-		return string.format("Noch %s Münzen bis %s.", fmt(bestCost - state.coins), bestDef.name)
+	if nextIndex and state.gateMissing then
+		return "Für " .. Config.Planets[nextIndex].name .. " fehlen noch " .. state.gateMissing .. "."
 	end
-	return "Rolle Schnee, öffne Risse, fotografiere Monster – und renn."
+	return "Grab tief, schmiede gut, besiege Monster – oder fang sie mit der Kamera ein."
 end
 
 ----------------------------------------------------------------------
@@ -1971,13 +2162,17 @@ refresh = function()
 	end
 	ui.coins.Text = fmt(math.floor(coinValue.Value))
 	ui.income.Text = "+" .. fmt(state.income) .. " / s"
-	ui.snow.Text = fmt(state.snow)
-	ui.snowSub.Text = "+" .. fmt(Config.SnowPerPile(state.upgrades.growth or 0)) .. " / Haufen"
-	local tier = Config.BallTier(state.snow)
-	ui.ball.Text = string.format("%.1f", Config.BallDiameter(state.snow))
-	ui.ballSub.Text = Config.BallTiers[tier].name
-	ui.power.Text = fmt(state.power)
-	ui.powerSub.Text = "Torkraft"
+	local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		ui.hp.Text = tostring(math.ceil(humanoid.Health))
+		ui.hpSub.Text = "Leben / " .. math.floor(humanoid.MaxHealth)
+	end
+	local o = state.ores
+	ui.ore.Text = string.format('<font color="%s">%s</font> <font color="%s">%s</font> <font color="%s">%s</font> <font color="%s">%s</font>',
+		hexOf(Config.Ores.copper.color), fmt(o.copper or 0), hexOf(Config.Ores.iron.color), fmt(o.iron or 0), hexOf(Config.Ores.gold.color), fmt(o.gold or 0), hexOf(Config.Ores.frost.color), fmt(o.frost or 0))
+	ui.oreSub.Text = "Kupfer · Eisen · Gold · Frost"
+	ui.shard.Text = fmt(o.shard or 0)
+	ui.shardSub.Text = "Scherben"
 	ui.level.Text = tostring(state.level)
 	Kit.setBar(ui.xpFill, state.xp / math.max(1, state.xpNeed))
 
@@ -1985,8 +2180,8 @@ refresh = function()
 	local reach, nextIndex = nextPlanetInfo()
 	if nextIndex then
 		local def = Config.Planets[nextIndex]
-		local ratio = state.power / def.required
-		ui.goalLabel.Text = "Nächster Riss"
+		local ratio = math.min(shards() / def.required, state.level / def.minLevel)
+		ui.goalLabel.Text = string.format("%d/%d Scherben · Lv %d", math.min(shards(), def.required), def.required, def.minLevel)
 		ui.goalName.Text = def.name
 		ui.goalName.TextColor3 = def.accentColor
 		ui.goalPct.Text = math.floor(math.clamp(ratio, 0, 1) * 100) .. " %"
@@ -2089,11 +2284,18 @@ refresh = function()
 		Kit.tone(ui.vaultButton, PAL.Gold, if state.vault >= 1 then "filled" else "muted")
 	end
 	if ui.launchButton and ui.launchButton.Parent then
-		ui.launchButton.Text = if reach then "RISS ÖFFNEN" else "MEHR SCHNEE NÖTIG"
+		ui.launchButton.Text = if reach then "RISS ÖFFNEN" elseif state.maxPlanet > 0 then "DURCH DAS TOR" else "SCHERBEN NÖTIG"
 		Kit.tone(ui.launchButton, PAL.Nebula, if reach then "filled" else "muted")
 	end
 	ui.hintText.Text = contextHint(ctxName)
-	ui.pad.Visible = ctxName == "planet" or blackHoleActive()
+	local fight = ctxName == "planet" or ctxName == "mine" or blackHoleActive()
+	local root = getRoot()
+	local canDig = root ~= nil and Config.InMineArea(root.Position) and state.planet == 0
+	ui.photoButton.Visible = fight
+	ui.abilityButton.Visible = fight
+	ui.attackButton.Visible = fight
+	ui.digButton.Visible = canDig
+	ui.pad.Visible = fight or canDig
 	ui.hint.Position = if ui.pad.Visible then ui.hintCombat else ui.hintNormal
 	local carry = state.carry
 	if carry then
@@ -2167,13 +2369,8 @@ end
 -- Ereignisse vom Server
 ----------------------------------------------------------------------
 local lastPlanet = -1
-local lastTier: number? = nil
 local pendingDiscover: number? = nil
 
-local function myBall(): BasePart?
-	local folder = workspace:FindFirstChild("ClientSnowballs")
-	return folder and folder:FindFirstChild(player.Name) :: BasePart?
-end
 
 -- Schreck-Moment, wenn ein Monster dich erwischt: kurz, laut, dunkel – aber ohne Blut
 local function jumpscare(monsterId: string, lost: number)
@@ -2199,8 +2396,8 @@ local function jumpscare(monsterId: string, lost: number)
 	playSound("scream")
 	local def = Config.Enemies[monsterId]
 	task.delay(0.9, function()
-		Kit.display({ Text = "ERWISCHT", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.82), Size = Kit.size(600, 60), TextColor3 = PAL.Ice, MaxText = 52, ZIndex = 93, Parent = layer })
-		Kit.text({ Text = (if def then def.name else "Etwas") .. (if lost > 0 then string.format(" hat dich gefangen. %d Foto%s verloren.", lost, if lost == 1 then "" else "s") else " hat dich gefangen."), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.88), Size = Kit.size(600, 22), TextColor3 = PAL.Frost, MaxText = 16, ZIndex = 93, Parent = layer })
+		Kit.display({ Text = "UMGEHAUEN", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.82), Size = Kit.size(600, 60), TextColor3 = PAL.Ice, MaxText = 52, ZIndex = 93, Parent = layer })
+		Kit.text({ Text = (if def then def.name else "Etwas") .. (if lost > 0 then string.format(" hat dich umgehauen. %d Foto%s verloren.", lost, if lost == 1 then "" else "s") else " hat dich umgehauen. Du wachst in Sicherheit auf."), AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0.88), Size = Kit.size(600, 22), TextColor3 = PAL.Frost, MaxText = 16, ZIndex = 93, Parent = layer })
 	end)
 	task.delay(1.9, function()
 		for _, d in layer:GetDescendants() do
@@ -2257,19 +2454,9 @@ R.State.OnClientEvent:Connect(function(newState)
 		stopFocus()
 	end
 	lastPlanet = state.planet
-	-- Wachstumsstufe des Schneeballs: sichtbare Verwandlung
-	local tier = Config.BallTier(state.snow)
-	if lastTier and prev and tier > lastTier and state.planet == 0 then
-		local ball = myBall()
-		local def = Config.BallTiers[tier]
-		if ball then
-			Effects.Tier(ball.Position, ball.Size.X)
-		end
-		banner(def.name, PAL.Cyan, "Wachstumsstufe " .. ROMAN[tier], 2)
-		playSound("tier")
-		shake(0.25, 0.4)
+	if prev and prev.ores and state.ores and (state.ores.shard or 0) > (prev.ores.shard or 0) then
+		vignette(Config.Ores.shard.color, 0.3, 0.6)
 	end
-	lastTier = tier
 	refresh()
 end)
 
@@ -2285,11 +2472,41 @@ R.Sound.OnClientEvent:Connect(function(name: string)
 	playSound(name)
 	if name == "golden" then
 		vignette(PAL.GoldBright, 0.35, 0.7)
-		banner("Goldener Haufen", PAL.GoldBright, "×" .. Config.GoldenPileMult .. " Schnee", 1.4)
+		banner("Rissscherbe", Config.Ores.shard.color, "Damit öffnest du das Tor", 1.4)
 	elseif name == "upgrade" then
 		vignette(PAL.Aurora, 0.15, 0.5)
 	end
 end)
+
+-- Hieb (Bogen aus Licht vor dem Spieler) oder Geschoss (Armbrust, Zauberstab)
+local function swingFx(fx: any)
+	local color = fx.color or PAL.Ice
+	if fx.owner == player.UserId then
+		playSound("slash")
+	end
+	if fx.ranged then
+		local from = fx.at + Vector3.new(0, 1.5, 0)
+		local to = fx.target or (from + (fx.dir or Vector3.zAxis) * 40)
+		local bolt = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Material = Enum.Material.Neon, Color = color, Size = Vector3.new(0.5, 0.5, 3), CFrame = CFrame.lookAt(from, to), Parent = workspace })
+		local l = new("PointLight", { Color = color, Range = 10, Brightness = 1.5, Parent = bolt })
+		local t = math.clamp((to - from).Magnitude / 120, 0.08, 0.5)
+		TweenService:Create(bolt, TweenInfo.new(t, Enum.EasingStyle.Linear), { CFrame = CFrame.lookAt(to, to + (to - from).Unit) }):Play()
+		task.delay(t, function()
+			Effects.Burst("magic", to, 14, color)
+			bolt:Destroy()
+			l:Destroy()
+		end)
+		return
+	end
+	local dir = fx.dir or Vector3.zAxis
+	local base = CFrame.lookAt(fx.at, fx.at + dir)
+	for i = -2, 2 do
+		local a = i * 0.32
+		local piece = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, Material = Enum.Material.Neon, Color = color, Transparency = 0.25, Size = Vector3.new(1.6, 0.15, 0.4), CFrame = base * CFrame.Angles(0, a, 0) * CFrame.new(0, 0.5, -5), Parent = workspace })
+		TweenService:Create(piece, TweenInfo.new(0.25), { Transparency = 1, Size = Vector3.new(2.4, 0.1, 0.2) }):Play()
+		Debris:AddItem(piece, 0.3)
+	end
+end
 
 R.FX.OnClientEvent:Connect(function(fx: any)
 	local kind = fx.kind
@@ -2327,8 +2544,38 @@ R.FX.OnClientEvent:Connect(function(fx: any)
 	elseif kind == "vanish" then
 		Effects.Burst("magic", fx.at, 40, PAL.Nebula)
 		Effects.Ring(fx.at - Vector3.new(0, (fx.size or 6) * 0.5, 0), 6, PAL.Nebula, 0.6)
-	elseif kind == "pile" then
-		Effects.Burst("snow", fx.at + Vector3.new(0, 1, 0), 12)
+	elseif kind == "dig" then
+		Effects.Burst("magic", fx.at, if fx.broke then 16 else 5, fx.color)
+		local root = getRoot()
+		if root and (root.Position - fx.at).Magnitude < 40 then
+			playSound("dig")
+		end
+	elseif kind == "swing" then
+		swingFx(fx)
+	elseif kind == "kill" then
+		Effects.Burst("magic", fx.at, 50, fx.color)
+		Effects.Ring(fx.at - Vector3.new(0, (fx.size or 6) * 0.5, 0), (fx.size or 6) + 4, fx.color or PAL.Ice, 0.6)
+	elseif kind == "hurt" then
+		vignette(PAL.Red, 0.45, 0.45)
+		shake(0.2, 0.6)
+		local root = getRoot()
+		if root then
+			worldPopup(root.Position + Vector3.new(0, 3, 0), "-" .. tostring(fx.amount or 0), PAL.Red, false)
+		end
+		refresh()
+	elseif kind == "aggro" then
+		local def = Config.Enemies[fx.id]
+		vignette(PAL.Red, 0.35, 0.6)
+		playSound("growl")
+		if fx.boss or fx.elite then
+			banner(if fx.boss then "BOSS" else "ELITE", if fx.boss then PAL.Red else PAL.Nebula, (if def then def.name else "Es") .. " greift an!", 1.6)
+		end
+	elseif kind == "torn" then
+		banner("FOTO ENTRISSEN", PAL.Red, "Zu langsam – das Monster hat dich erwischt.", 1.8)
+		shake(0.3, 0.8)
+	elseif kind == "forge" then
+		Effects.Burst("magic", fx.at, 40, fx.color)
+		Effects.Ring(fx.at - Vector3.new(0, 4, 0), 8, fx.color or PAL.Gold, 0.5)
 	else
 		Effects.Play(fx, worldPopup)
 		if kind == "bossSpawn" then
@@ -2402,9 +2649,28 @@ R.Reward.OnClientEvent:Connect(function(info: any)
 		end
 	elseif info.kind == "page" then
 		storyCard(if info.first then "TAGEBUCHSEITE GEFUNDEN" else "TAGEBUCHSEITE", info.title, info.text, PAL.Gold)
+	elseif info.kind == "kill" then
+		local def = Config.Enemies[info.id]
+		local parts = { "+" .. fmt(info.xp or 0) .. " XP", "+" .. fmt(info.coins or 0) .. " Münzen" }
+		if info.trophy and (info.trophyN or 0) > 0 then
+			local t = Config.Trophies[info.trophy]
+			table.insert(parts, (t and t.name or "Trophäe") .. " ×" .. info.trophyN)
+		end
+		if (info.shards or 0) > 0 then
+			table.insert(parts, "+" .. info.shards .. " Rissscherbe" .. (if info.shards > 1 then "n" else ""))
+		end
+		if info.boss or info.elite then
+			banner(if info.boss then "WÄCHTER BESIEGT" else "ELITE BESIEGT", if info.boss then PAL.GoldBright else PAL.Nebula, table.concat(parts, " · "), 2.4)
+		else
+			toast((if def then def.name .. " besiegt: " else "Besiegt: ") .. table.concat(parts, " · "), PAL.GoldBright)
+		end
 	elseif info.kind == "chapter" then
 		storyCard(if info.index == 0 then "PROLOG" elseif info.index == 5 then "EPILOG" else "KAPITEL " .. ROMAN[info.index], info.title, info.text, PAL.Red)
 	end
+end)
+
+R.OpenForge.OnClientEvent:Connect(function()
+	openWindow("Weapons", "Waffen")
 end)
 
 R.Banner.OnClientEvent:Connect(function(text: string, color: Color3)
@@ -2693,68 +2959,107 @@ task.spawn(function()
 	end)
 end)
 
--- Schneebälle: jeder Client rollt die Bälle aller Spieler selbst (kein Ruckeln über das Netzwerk)
-local ballFolder = new("Folder", { Name = "ClientSnowballs", Parent = workspace })
-local balls: { [Player]: { part: BasePart, skin: string, last: Vector3, rot: CFrame } } = {}
-local function updateBalls(dt: number)
-	for _, p in Players:GetPlayers() do
-		local character = p.Character
-		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		local snow = p:GetAttribute("Snow") or 0
-		local skin = p:GetAttribute("BallSkin") or "snow"
-		local b = balls[p]
-		local show = root ~= nil and snow > 0 and math.abs(root.Position.X) < 400 and root.Position.Y < 120 and not root.Anchored
-		if not show then
-			if b then
-				b.part:Destroy()
-				balls[p] = nil
-			end
-			continue
-		end
-		local r = root :: BasePart
-		if b and b.skin ~= skin then
-			b.part:Destroy()
-			b = nil
-		end
-		if not b then
-			local part = Models.Snowball(2, skin)
-			part.Name = p.Name
-			part.CanCollide = false
-			part.CanQuery = false
-			part.CanTouch = false
-			part.Anchored = true
-			for _, d in part:GetDescendants() do
-				if d:IsA("BasePart") then
-					d.CanCollide = false
-					d.CanQuery = false
-					d.CanTouch = false
-				end
-			end
-			part.Parent = ballFolder
-			b = { part = part, skin = skin, last = r.Position, rot = CFrame.identity }
-			balls[p] = b
-		end
-		local bb = b :: any
-		local d = Config.BallDiameter(snow)
-		if math.abs(bb.part.Size.X - d) > 0.01 then
-			Models.ResizeSnowball(bb.part, bb.part.Size.X + (d - bb.part.Size.X) * math.clamp(dt * 6, 0, 1))
-		end
-		local size = bb.part.Size.X
-		local look = r.CFrame.LookVector * Vector3.new(1, 0, 1)
-		look = if look.Magnitude > 0.01 then look.Unit else Vector3.new(0, 0, -1)
-		local pos = Vector3.new(r.Position.X, size / 2, r.Position.Z) + look * (size / 2 + 2)
-		local moved = (pos - bb.last) * Vector3.new(1, 0, 1)
-		if moved.Magnitude > 0.01 and moved.Magnitude < 20 then
-			bb.rot = CFrame.fromAxisAngle(Vector3.yAxis:Cross(moved.Unit), moved.Magnitude / (size / 2)) * bb.rot
-		end
-		bb.last = pos
-		bb.part.CFrame = CFrame.new(pos) * bb.rot
+-- Angreifen und Graben (der Server prüft Reichweite, Abklingzeit und Ziel)
+local mineBlocks: Instance? = nil
+local function doAttack()
+	local data = state and Config.WeaponById[state.equippedWeapon] or Config.WeaponById.stick
+	local now = os.clock()
+	if now < nextAttackAt then
+		return
 	end
-	for p, b in balls do
-		if not p.Parent then
-			b.part:Destroy()
-			balls[p] = nil
+	nextAttackAt = now + data.cooldown
+	manualToolUntil = now + 4
+	stopFocus()
+	equipKind("weapon")
+	R.Attack:FireServer(camera.CFrame.LookVector)
+end
+
+local function digTarget(preferred: BasePart?): BasePart?
+	local root = getRoot()
+	mineBlocks = mineBlocks or (workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("Mine") and workspace.Map.Mine:FindFirstChild("MineBlocks"))
+	if not root or not mineBlocks then
+		return nil
+	end
+	local reach = Config.Mine.reach - 1
+	if preferred and preferred.Parent == mineBlocks and (preferred.Position - root.Position).Magnitude <= reach then
+		return preferred
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { mineBlocks :: Instance }
+	local head = root.Position + Vector3.new(0, 1.5, 0)
+	-- 1. dorthin, wo die Kamera hinschaut  2. vor die Füße  3. direkt darunter
+	local look = camera.CFrame.LookVector
+	for _, dir in { look * reach, (root.CFrame.LookVector * Vector3.new(1, 0, 1) * 5 + Vector3.new(0, -6, 0)), Vector3.new(0, -10, 0) } do
+		local hit = workspace:Raycast(head, dir, params)
+		if hit and hit.Instance:IsA("BasePart") and hit.Instance.Parent == mineBlocks then
+			return hit.Instance :: BasePart
 		end
+	end
+	return nil
+end
+
+local function doDig(preferred: BasePart?)
+	local now = os.clock()
+	if now < nextDigAt then
+		return
+	end
+	nextDigAt = now + Config.Mine.digCooldown + 0.03
+	manualToolUntil = now + 4
+	stopFocus()
+	equipKind("pick")
+	local block = digTarget(preferred)
+	if block then
+		R.Dig:FireServer(block)
+	end
+end
+
+-- Tippen auf die Welt mit Waffe oder Spitzhacke in der Hand
+local mouse = player:GetMouse()
+local function hookTool(tool: Instance)
+	if not tool:IsA("Tool") or tool:GetAttribute("Hooked") then
+		return
+	end
+	tool:SetAttribute("Hooked", true)
+	tool.Activated:Connect(function()
+		if tool:GetAttribute("WeaponId") then
+			doAttack()
+		elseif tool:GetAttribute("Pickaxe") then
+			local target = mouse.Target
+			doDig(if target and target:IsA("BasePart") then target else nil)
+		end
+	end)
+end
+local function hookContainer(container: Instance)
+	for _, c in container:GetChildren() do
+		hookTool(c)
+	end
+	container.ChildAdded:Connect(hookTool)
+end
+player.CharacterAdded:Connect(function(character)
+	hookContainer(character)
+	hookContainer(player:WaitForChild("Backpack"))
+end)
+if player.Character then
+	hookContainer(player.Character)
+	local bp = player:FindFirstChildOfClass("Backpack")
+	if bp then
+		hookContainer(bp)
+	end
+end
+
+-- Stirnlampe in der Mine
+local headlamp: PointLight? = nil
+local function updateHeadlamp(on: boolean)
+	local character = player.Character
+	local head = character and character:FindFirstChild("Head")
+	if on and head then
+		if not headlamp or headlamp.Parent ~= head then
+			headlamp = new("PointLight", { Name = "Headlamp", Color = Color3.fromRGB(255, 226, 180), Range = 30, Brightness = 1.3, Shadows = true, Parent = head })
+		end
+	elseif headlamp then
+		headlamp:Destroy()
+		headlamp = nil
 	end
 end
 
@@ -2831,7 +3136,12 @@ RunService.RenderStepped:Connect(function(dt)
 				R.Focus:FireServer(true)
 			end
 		end
-		if target and now >= photoLock then
+		local tooWeak = target ~= nil and state ~= nil and state.level < Config.CaptureLevel(target:GetAttribute("EnemyId") :: string)
+		if target and tooWeak then
+			focusProgress = 0
+			ui.finderTarget.Visible = false
+			ui.finderInfo.Text = string.format("%s EINFANGEN AB LEVEL %d – BESIEGEN GEHT IMMER", string.upper(Config.Enemies[target:GetAttribute("EnemyId") :: string].name), Config.CaptureLevel(target:GetAttribute("EnemyId") :: string))
+		elseif target and now >= photoLock then
 			local id = target:GetAttribute("EnemyId") :: string
 			local def = Config.Enemies[id]
 			local need = Config.FocusTime(id, if state then state.upgrades.lens or 0 else 0, myCamera().focus)
@@ -2941,7 +3251,12 @@ RunService.RenderStepped:Connect(function(dt)
 		end
 		updateBlackHole(now, step, state == nil or state.planet == 0)
 	end
-	updateBalls(dt)
+	if holdAttack then
+		doAttack()
+	end
+	if holdDig then
+		doDig(nil)
+	end
 
 	envAcc += dt
 	if envAcc < 0.25 or not root or not humanoid then
@@ -2952,26 +3267,29 @@ RunService.RenderStepped:Connect(function(dt)
 	snowfall.Enabled = not onPlanet or state.planet == 1
 	setEnvironment(if onPlanet then state.planet else 0)
 
-	-- Kamera weiter weg, wenn der Schneeball groß ist
-	local minZoom = 0.5
-	if state and state.snow > 0 and not onPlanet then
-		minZoom = math.clamp(Config.BallDiameter(state.snow) * 2.4 + 8, 0.5, 60)
-	end
-	if player.CameraMinZoomDistance ~= minZoom then
-		player.CameraMinZoomDistance = minZoom
+	updateHeadlamp(inMine() or root.Position.Y < -6)
+	if ui.hp then
+		ui.hp.Text = tostring(math.ceil(humanoid.Health))
 	end
 
-	-- Kamera in die Hand, wo es Monster gibt
-	local tool = character:FindFirstChildOfClass("Tool")
-	local needCamera = onPlanet or blackHoleActive()
-	if needCamera and not tool then
-		local backpack = player:FindFirstChildOfClass("Backpack")
-		local item = backpack and backpack:FindFirstChildOfClass("Tool")
-		if item then
-			humanoid:EquipTool(item)
+	-- passendes Werkzeug in die Hand: Mine = Waffe, Schneefeld = Spitzhacke, Dimension = Kamera
+	if os.clock() > manualToolUntil then
+		local tool = character:FindFirstChildOfClass("Tool")
+		local want: string? = nil
+		if inMine() then
+			want = "weapon"
+		elseif onPlanet or blackHoleActive() then
+			want = "camera"
+		elseif Config.InMineArea(root.Position) then
+			want = "pick"
 		end
-	elseif not needCamera and tool then
-		humanoid:UnequipTools()
+		if want then
+			if not tool then
+				equipKind(want)
+			end
+		elseif tool then
+			humanoid:UnequipTools()
+		end
 	end
 
 	if state then
@@ -2983,8 +3301,9 @@ RunService.RenderStepped:Connect(function(dt)
 	end
 end)
 
--- Tastatur am PC: E halten = Foto, F = Notblitz
+-- Tastatur am PC: E halten = Foto, F = Notblitz, Q = Angriff, R = Graben
 local KEYS = { [Enum.KeyCode.B] = "Base", [Enum.KeyCode.P] = "Planets", [Enum.KeyCode.C] = "Collection", [Enum.KeyCode.G] = "Collection", [Enum.KeyCode.J] = "Quests", [Enum.KeyCode.V] = "Weapons", [Enum.KeyCode.N] = "Shop" }
+-- Q halten = Angriff, R halten = Graben
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
 		return
@@ -2992,6 +3311,10 @@ UserInputService.InputBegan:Connect(function(input, processed)
 	local key = input.KeyCode
 	if key == Enum.KeyCode.E then
 		startFocus()
+	elseif key == Enum.KeyCode.Q then
+		holdAttack = true
+	elseif key == Enum.KeyCode.R then
+		holdDig = true
 	elseif key == Enum.KeyCode.F then
 		if os.clock() >= abilityReadyAt then
 			R.Emergency:FireServer()
@@ -3007,6 +3330,10 @@ end)
 UserInputService.InputEnded:Connect(function(input)
 	if input.KeyCode == Enum.KeyCode.E then
 		stopFocus()
+	elseif input.KeyCode == Enum.KeyCode.Q then
+		holdAttack = false
+	elseif input.KeyCode == Enum.KeyCode.R then
+		holdDig = false
 	end
 end)
 
