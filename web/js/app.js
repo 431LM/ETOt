@@ -63,7 +63,7 @@
   const TZ = -new Date().getTimezoneOffset() * 60;
   const chartTime = (t) => t + TZ;
   const fmtT = (t, o) => (t ? new Date(t * 1000).toLocaleString("de-DE", Object.assign({ day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }, o || {})) : "—");
-  const px = (v, d) => (na(v) || v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toLocaleString("de-DE", { minimumFractionDigits: d ?? 2, maximumFractionDigits: d ?? 2 }));
+  const px = (v, d) => (na(v) || v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toLocaleString("de-DE", { minimumFractionDigits: d ?? pxDec(), maximumFractionDigits: d ?? pxDec() }));
   const pct = (v, d) => (na(v) || !Number.isFinite(v) ? "—" : (v > 0 ? "+" : "") + v.toFixed(d ?? 2).replace(".", ",") + " %");
   const eur = (v, sign) => (na(v) || !Number.isFinite(v) ? "—" : (sign && v > 0 ? "+" : "") + v.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €");
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -73,6 +73,7 @@
   const gradeCls = (g) => (g === "STRONG BUY" ? "g-sbuy" : g === "BUY" ? "g-buy" : g === "STRONG SELL" ? "g-ssell" : g === "SELL" ? "g-sell" : /BIAS/.test(g || "") ? "g-bias" : "g-wait");
   const gradeTag = (g) => `<span class="tag ${gradeCls(g)}">${esc(g || "WAIT")}</span>`;
   const M = () => MARKETS[S.market];
+  const pxDec = () => (M() && (M().kind === "Forex" || M().id === "EURUSD") ? 5 : 2); // EUR/USD mit 5 Nachkommastellen wie bei eToro
   // Gold über eToro (GOLD Non Expiry, 24/7): keine Gold-Handelszeiten-Filter – die Kerzen bestimmen, wann gehandelt wird
   const sessGold = (m) => !!m.goldHours && !(m.id === "GOLD" && srcFor("GOLD").id === "etoro");
   const isGoldView = (m) => sessGold(m || M()) && S.goldHours !== false;
@@ -165,7 +166,8 @@
       if (j.source && j.source !== srvLabel[id]) { // Server meldet die tatsächliche Quelle (eToro, PAXG-Übergang oder Binance) → ehrlich beschriften
         srvLabel[id] = j.source; const et = /eToro/.test(j.source);
         if (id === "GOLD") { goldSrcLabel = j.source; Object.assign(MARKETS.GOLD, et ? { name: "Gold (eToro)", symbol: "GOLD (Non Expiry)", instrument: j.source } : { name: "Gold (PAXG · Übergang)", symbol: "PAXG/USDT (Übergang)", instrument: j.source }); }
-        else if (et) Object.assign(MARKETS[id], { name: srvName[id][0], symbol: srvName[id][1], instrument: j.source });
+        else if (et && srvName[id]) Object.assign(MARKETS[id], { name: srvName[id][0], symbol: srvName[id][1], instrument: j.source });
+        else if (et) MARKETS[id].instrument = j.source; // Forex/Rohstoffe/Indizes/Aktien behalten ihren Namen (z. B. EUR/USD)
         try { renderMarkets(); } catch (e) { /* vor dem ersten Rendern */ }
       }
       return j.bars || [];
@@ -235,7 +237,7 @@
     crosshair: { mode: LWC.CrosshairMode.Normal },
     localization: { locale: "de-DE", priceFormatter: (p) => p.toFixed(2) },
   }, extra || {});
-  const chart = LWC.createChart($("chartMain"), chartOpts({ rightPriceScale: { borderColor: "#1A1D24", minimumWidth: 72, scaleMargins: { top: 0.08, bottom: 0.12 } } }));
+  const chart = LWC.createChart($("chartMain"), chartOpts({ rightPriceScale: { borderColor: "#1A1D24", minimumWidth: 72, scaleMargins: { top: 0.08, bottom: 0.12 } }, localization: { locale: "de-DE", priceFormatter: (p) => p.toFixed(pxDec()) } }));
   const sub = LWC.createChart($("chartSub"), chartOpts({ timeScale: { borderColor: "#1A1D24", timeVisible: true, rightOffset: 36 }, handleScale: { axisPressedMouseMove: false } }));
   const candles = chart.addCandlestickSeries({ upColor: CANDLE.up, downColor: CANDLE.down, borderVisible: false, wickUpColor: CANDLE.wickUp, wickDownColor: CANDLE.wickDown });
   const vol = chart.addHistogramSeries({ priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
@@ -308,7 +310,7 @@
           for (const [lab, p, c, rr] of lines) {
             const y = Y(p); if (y === null) continue;
             ctx.strokeStyle = c; ctx.lineWidth = (lab === "Entry" || lab === "SL" ? 1.5 : 1) * hr; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x1, y); ctx.stroke();
-            const txt = `${lab} ${p.toFixed(2)}${rr ? ` (${rr > 0 ? "+" : ""}${rr}R)` : ""}`;
+            const txt = `${lab} ${p.toFixed(pxDec())}${rr ? ` (${rr > 0 ? "+" : ""}${rr}R)` : ""}`;
             const tw = ctx.measureText(txt).width + 8 * hr, lx = Math.max(x0, x1 - tw - 2 * hr);
             ctx.setLineDash([]); ctx.fillStyle = "rgba(0,0,0,.85)"; ctx.fillRect(lx, y - 8 * vr, tw, 15 * vr);
             ctx.fillStyle = c; ctx.fillText(txt, lx + 4 * hr, y + 3.5 * vr); ctx.setLineDash(t.prov ? [5 * hr, 4 * hr] : []);
@@ -358,7 +360,7 @@
           if (x0 !== null && x1 !== null) {
             const box = (a, b, f) => { const ya = Y(a), yb = Y(b); if (ya === null || yb === null) return; ctx.fillStyle = f; ctx.fillRect(x0, Math.min(ya, yb), x1 - x0, Math.max(1, Math.abs(yb - ya))); };
             box(p.zones.target[0], p.zones.target[1], "rgba(0,255,102,.10)"); box(p.zones.stop[0], p.zones.stop[1], "rgba(255,30,86,.12)"); box(p.zones.entry[0], p.zones.entry[1], "rgba(123,97,255,.28)");
-            tag("Ziel " + p.zones.target[1].toFixed(2), x1, Y(p.zones.target[1]), "rgba(0,255,102,.95)"); tag("Stop " + p.zones.stop[1].toFixed(2), x1, Y(p.zones.stop[1]), "rgba(255,30,86,.95)");
+            tag("Ziel " + p.zones.target[1].toFixed(pxDec()), x1, Y(p.zones.target[1]), "rgba(0,255,102,.95)"); tag("Stop " + p.zones.stop[1].toFixed(pxDec()), x1, Y(p.zones.stop[1]), "rgba(255,30,86,.95)");
           }
         }
         ctx.strokeStyle = colr; ctx.lineWidth = (focus ? 2.6 : 1.6) * hr;
@@ -372,7 +374,7 @@
       if (a) {
         const x0 = X(a.i0) ?? 0;
         for (const [lab, v, c2] of [["MEGAMIND #" + a.seq + " Entry", a.entry, "#7B61FF"], ["Stop", a.sl, "#FF1E56"], ...a.targets.map((t, k) => ["Ziel " + (k + 1), t, "#00FF66"])]) {
-          const y = Y(v); if (y === null) continue; ctx.strokeStyle = c2; ctx.lineWidth = 1.4 * hr; ctx.setLineDash([2 * hr, 3 * hr]); seg(x0, y, W, y); ctx.setLineDash([]); tag(`${lab} ${v.toFixed(2)}`, W - 160 * hr, y, c2);
+          const y = Y(v); if (y === null) continue; ctx.strokeStyle = c2; ctx.lineWidth = 1.4 * hr; ctx.setLineDash([2 * hr, 3 * hr]); seg(x0, y, W, y); ctx.setLineDash([]); tag(`${lab} ${v.toFixed(pxDec())}`, W - 160 * hr, y, c2);
         }
       }
     },
@@ -393,6 +395,7 @@
 
   async function loadChart() {
     const token = ++loadToken; clearInterval(pollTimer); livePending = null; $("sPx").textContent = "—";
+    candles.applyOptions({ priceFormat: { type: "price", precision: pxDec(), minMove: 1 / 10 ** pxDec() } });
     const src = srcFor(S.market);
     acct = paperStore.load(); firstPaperRender = true; loadServer(false);
     renderNote();
@@ -400,19 +403,20 @@
     try {
       if (cached && src.id !== "sim") { bars = cached; firstRender = true; notifiedTime = null; recompute(); await poll(true); }
       else {
-        renderPill("Lade Historie …");
+        renderPill("Lade Historie …"); bars = []; setTxt($("qPx"), "—"); $("qPx").dataset.v = ""; // keine Kurse des vorherigen Markts anzeigen
         const h = await src.history(S.tf);
         if (token !== loadToken) return;
         if (h.length < (src.id === "etoro" ? 100 : 300)) throw new Error(`zu wenig Historie (${h.length} Kerzen)`);
         bars = h; conn.lastRestMs = Date.now(); firstRender = true; notifiedTime = null; recompute();
       }
       if (token !== loadToken) return;
-      histCache.set(cacheKey(), bars);
+      histCache.set(cacheKey(), bars); renderQuote(); // Kurs oben rechts zum neuen Markt
       pollTimer = setInterval(() => poll(false), src.id === "binance" ? 30000 : src.pollMs);
       setupStream();
     } catch (e) {
       if (token !== loadToken) return;
       logErr("Historie " + M().symbol, e); conn.lastError = String(e.message || e);
+      bars = []; candles.setData([]); vol.setData([]); // nie die Kerzen des vorherigen Markts unter neuem Namen stehen lassen
       $("gradeWhy").textContent = "Keine Daten: " + (e.message || e); renderPill();
     }
   }
@@ -555,7 +559,7 @@
     // Bericht
     const ds = dsChart(), r = lastRun.rows[lastRun.rows.length - 1];
     const act = disp.filter((p) => !p.dead && p.status === "FORMING");
-    const trig = act.map((p) => { const L = p.raw.breakout; const lv = L.kind === "h" ? L.level : L.kind === "line" ? PAT.lineAt(L.line, n - 1) : NaN; return Number.isFinite(lv) ? `${p.name}: Schluss ${p.dir === 1 ? "über" : p.dir === -1 ? "unter" : "jenseits"} ${lv.toFixed(2)} (${((lv - price) / aN).toFixed(1)} ATR entfernt)` : `${p.name}: Ausbruch aus einer der beiden Linien`; });
+    const trig = act.map((p) => { const L = p.raw.breakout; const lv = L.kind === "h" ? L.level : L.kind === "line" ? PAT.lineAt(L.line, n - 1) : NaN; return Number.isFinite(lv) ? `${p.name}: Schluss ${p.dir === 1 ? "über" : p.dir === -1 ? "unter" : "jenseits"} ${lv.toFixed(pxDec())} (${((lv - price) / aN).toFixed(1)} ATR entfernt)` : `${p.name}: Ausbruch aus einer der beiden Linien`; });
     const best = disp.find((p) => !p.dead && p.zones && p.dir !== 0);
     const libSt = (type) => { const st = RESEARCH && RESEARCH.registry.strategies.find((x) => x.id === "pattern-" + type); return st ? st.status : "—"; };
     analysis = { title: `${M().name} ${TF_LABEL[S.tf]}`, at: nowS(), patterns: disp.map((p) => ({ id: p.id, name: p.name, status: p.status, detTime: p.raw.detTime, bTime: p.raw.bTime })),
@@ -790,7 +794,7 @@
     $("rrInfo").textContent = Number.isFinite(lv.roomR) ? `Raum ${lv.roomR.toFixed(1)} R` : lv.roomR === Infinity ? "Raum frei" : "";
     const rows = [["Entry", lv.entry, 0], ["SL", lv.sl, -1], ["TP1", lv.tp1, 1], ["TP2", lv.tp2, 2], ["TP3", lv.tp3, 3], ["TP4", lv.tp4, 4]];
     $("lvTab").innerHTML = `<span class="h"></span><span class="h">Quelle</span><span class="h">eToro${ref() ? "" : " (–)"}</span><span class="h">R</span><span></span>` +
-      rows.map(([k, v, rr]) => `<span class="${k === "SL" ? "no" : k === "Entry" ? "" : "ok"}">${k}</span><span>${px(v)}</span><span>${ref() ? px(withRef(v)) : "—"}</span><span class="mu">${rr ? (rr > 0 ? "+" : "") + rr : "0"}</span><button type="button" data-copy="${na(v) ? "" : withRef(v).toFixed(2)}" title="Kopieren">⧉</button>`).join("");
+      rows.map(([k, v, rr]) => `<span class="${k === "SL" ? "no" : k === "Entry" ? "" : "ok"}">${k}</span><span>${px(v)}</span><span>${ref() ? px(withRef(v)) : "—"}</span><span class="mu">${rr ? (rr > 0 ? "+" : "") + rr : "0"}</span><button type="button" data-copy="${na(v) ? "" : withRef(v).toFixed(pxDec())}" title="Kopieren">⧉</button>`).join("");
     const acc = paperAcctLocal();
     const size = acc && !na(lv.sl) ? TOI.paperSize(acc, lv.entry, lv.sl, EURUSD) : null;
     $("lvHint").innerHTML = na(R) ? "" : `Risiko ${px(R)} USD je Einheit (${pct(R / lv.entry * 100, 2).replace("+", "")} · ${(R / r.atr).toFixed(2).replace(".", ",")} ATR).` + (size ? ` Browser-Konto: ${size.units.toFixed(4)} Einheiten, Risiko ${eur(size.riskEur)}, Margin ${eur(size.marginEur)}${size.capped ? " (durch Hebel begrenzt)" : ""}.` : "") + (st.signal ? "" : " <span class='wa'>Kein bestätigtes Signal.</span>");
@@ -1351,7 +1355,8 @@
   }
   document.querySelectorAll("#nav button[data-view]").forEach((b) => b.addEventListener("click", () => go(b.dataset.view)));
   /** Handelsbereiche klar getrennt: GOLD (PAXG, XAUT – getrennte Instrumente) und BITCOIN (BTC; ETH als weiteres Krypto-Instrument) */
-  const areaOf = (mid) => (mid === "GOLD" || mid === "XAUT" ? "GOLD" : "BTC");
+  const areaOf = (mid) => (mid === "GOLD" || mid === "XAUT" || mid === "EURUSD" ? "GOLD" : "BTC");
+  const AREA_ALWAYS = { GOLD: ["GOLD", "EURUSD"] }; // Vorgabe 14.12.: im Hauptchart zwischen Gold und EUR/USD wechseln (EUR/USD-Bot)
   function setArea(a, quiet) {
     S.area = a === "BTC" ? "BTC" : "GOLD"; save();
     $("areaSw").dataset.area = S.area;
@@ -1366,8 +1371,8 @@
   $("navScrim").addEventListener("click", () => navOpen(false));
   document.querySelector('#nav [data-mmopen]').addEventListener("click", () => { navOpen(false); if (MMUI) MMUI.open(); });
   function renderMarkets() {
-    if ($("btnTv")) $("btnTv").hidden = S.area !== "GOLD";
-    $("mkts").innerHTML = Object.values(MARKETS).filter((m) => (S.watch.includes(m.id) || m.id === S.market) && areaOf(m.id) === S.area).map((m) => `<button class="mkt" data-m="${m.id}" aria-pressed="${m.id === S.market}" title="${esc(m.note)}">${esc(m.name)}</button>`).join("");
+    if ($("btnTv")) $("btnTv").hidden = S.area !== "GOLD" || S.market === "EURUSD"; // Vergleich Spot-Gold nur bei Gold
+    $("mkts").innerHTML = Object.values(MARKETS).filter((m) => (S.watch.includes(m.id) || m.id === S.market || (AREA_ALWAYS[S.area] || []).includes(m.id)) && areaOf(m.id) === S.area).map((m) => `<button class="mkt" data-m="${m.id}" aria-pressed="${m.id === S.market}" title="${esc(m.note)}">${esc(m.name)}</button>`).join("");
   }
   $("mkts").addEventListener("click", (e) => {
     const b = e.target.closest("[data-m]"); if (!b || b.dataset.m === S.market) return;

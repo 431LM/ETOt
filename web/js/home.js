@@ -18,7 +18,7 @@
     const B = A.bots(), ov = B && B.connected ? B.overview : null, ar = A.area();
     if (ov) {
       const trades = tradesData || { trades: [], bots: ov.bots.map((b) => ({ id: b.id, run: b.run, since: null })) };
-      const inAr = (b) => (ar === "GOLD" ? b.market === "GOLD" : b.market !== "GOLD"); // GOLD-Bereich: Gold-Bots; BITCOIN-Bereich: alle übrigen Märkte (kein BTC-Bot mehr)
+      const G = { GOLD: 1, EURUSD: 1 }, inAr = (b) => (ar === "GOLD" ? !!G[b.market] : !G[b.market]); // GOLD-Bereich: Gold- und EUR/USD-Bots (Vorgabe 14.12.); BITCOIN-Bereich: alle übrigen Märkte
       const bots = ov.bots.filter((b) => inAr(b) && (sel === "all" || b.id === sel));
       const ids = new Set(bots.map((b) => b.id));
       const tr = trades.trades.filter((t) => ids.has(t.bot)), cur = new Map(trades.bots.map((b) => [b.id, b.run]));

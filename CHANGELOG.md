@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.21.1 – 2026-12-14 (Hauptchart: Gold ↔ EUR/USD)
+* Im Bereich GOLD gibt es im Hauptchart jetzt den Schalter „EUR/USD“ neben Gold (eToro) und Gold (XAUT). Die Kurse kommen von eToro über den Server, wie beim EUR/USD-Bot. Die Startseite zeigt im Bereich GOLD auch den EUR/USD-Bot.
+* EUR/USD wird mit 5 Nachkommastellen angezeigt: Kurs, Preisachse, Entry/SL/TP-Beschriftungen.
+* Fehler behoben: Bei Forex-, Index- und Aktienmärkten brach das Laden ab, weil eine Namenstabelle nur Gold, BTC und ETH kannte. Der Chart behielt dann die Gold-Kerzen unter neuem Namen. Bei einem Ladefehler leert sich der Chart jetzt, und der Kurs oben rechts wechselt mit dem Markt.
 ## 4.21.0 – 2026-12-14 (Ausbruch-Scanner Aktien)
 * Neu: `server/scanner.js`. Der Server prüft alle 15 Minuten 34 US-Aktien bei eToro auf 1h-Kerzen, zum Beispiel NVIDIA, Tesla, AMD, Palantir, Coinbase, MicroStrategy, Super Micro, Robinhood, SoFi, Marathon und Riot. Die Kerzen speichert er in `TOI_DATA/bars-SCAN-<Aktie>-3600.json`.
 * Regel wie bei den Bots: Schluss über dem 20-Kerzen-Hoch (`turtle-donchian-3r`), nur Long, 3R-Ziel netto, Einstieg nur 10–15 Uhr New York, flat vor Börsenschluss, Kosten wie die Aktien-Bots. Ein Treffer ist ein Ausbruch in der letzten abgeschlossenen Stunde.

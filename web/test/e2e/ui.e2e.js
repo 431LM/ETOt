@@ -134,7 +134,7 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
   const btc = await page.evaluate(() => ({ m: window.__TOI_APP__.settings.market, chips: [...document.querySelectorAll("#mkts [data-m]")].map((b) => b.dataset.m), view: document.querySelector(".view.on") && document.querySelector(".view.on").id }));
   check("Umschalter BITCOIN: nur Krypto-Instrumente, Ansicht bleibt", btc.m === "BTC" && btc.chips.every((x) => x === "BTC" || x === "ETH") && btc.view === "v-pat", JSON.stringify(btc));
   await page.click('#areaSw [data-area="GOLD"]'); await page.waitForTimeout(1500);
-  check("Umschalter GOLD: nur Gold-Instrumente (PAXG/XAUT getrennt)", await page.evaluate(() => window.__TOI_APP__.settings.market === "GOLD" && [...document.querySelectorAll("#mkts [data-m]")].every((b) => b.dataset.m === "GOLD" || b.dataset.m === "XAUT")));
+  check("Umschalter GOLD: Gold-Instrumente (PAXG/XAUT getrennt) + EUR/USD (Vorgabe 14.12.)", await page.evaluate(() => window.__TOI_APP__.settings.market === "GOLD" && [...document.querySelectorAll("#mkts [data-m]")].every((b) => ["GOLD", "XAUT", "EURUSD"].includes(b.dataset.m)) && !!document.querySelector("#mkts [data-m=EURUSD]")));
   await page.click('#nav [data-view="bots"]'); await page.waitForTimeout(500);
   check("Bots-Seite: mit (Test-)Server verbunden, Bot-Liste wird angezeigt", (await page.$("#botGrid")) !== null && !(await page.isVisible("#botsSetup")));
   await page.evaluate(() => window.__TOI_APP__.go("data")); await page.waitForTimeout(300);
