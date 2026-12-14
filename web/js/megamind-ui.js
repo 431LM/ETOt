@@ -9,7 +9,7 @@
 (function (root) {
   "use strict";
   const KEY = "toi.megamind.v1";
-  let A = null, S = null, timer = null, busy = false, hist = null, histKey = "", lastRestMs = 0, lastError = null, panelTab = "over", lastNotified = 0;
+  let A = null, S = null, timer = null, busy = false, hist = null, histKey = "", lastRestMs = 0, lastError = null, panelTab = "gen2", lastNotified = 0;
   const $ = (id) => document.getElementById(id);
   const f2 = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d).replace(".", ",") : "—");
   const sg = (x, d = 2) => (Number.isFinite(x) ? (x > 0 ? "+" : "") + x.toFixed(d).replace(".", ",") : "—");
@@ -102,7 +102,7 @@
         <button class="btn" data-mm="CLEAR" type="button">⌫ CLEAR / HIDE DRAWINGS</button>
       </div>
       <div class="mmTabs" role="tablist">
-        <button data-tab="over" type="button">Übersicht</button><button data-tab="bots" type="button">Bots</button><button data-tab="live" type="button">Live</button><button data-tab="setup" type="button">Setup</button><button data-tab="trade" type="button">Trade</button>
+        <button data-tab="gen2" type="button">Gen 2 · Order Flow</button><button data-tab="over" type="button">Übersicht</button><button data-tab="bots" type="button">Bots</button><button data-tab="live" type="button">Live</button><button data-tab="setup" type="button">Setup</button><button data-tab="trade" type="button">Trade</button>
         <button data-tab="learn" type="button">Learning</button><button data-tab="perf" type="button">Performance</button><button data-tab="strat" type="button">Strategien</button>
         <button data-tab="risk" type="button">Risiken</button><button data-tab="analysis" type="button">Analyse</button><button data-mm="LIB" type="button">Patterns →</button>
       </div>
@@ -147,10 +147,46 @@
     const dot = $("mmFabDot"); if (!dot) return;
     const r = robot();
     $("mmFab").dataset.mode = r.srv && r.srv.state !== "IDLE" ? "RUNNING" : S.mode; $("mmFab").dataset.state = r.state;
-    $("mmFabState").textContent = r.state;
+    const fl = A.flow && A.flow(), pd = fl && fl.prediction; $("mmFabState").textContent = pd ? `v2 ${pd.p >= 0.5 ? "↑" + Math.round(pd.p * 100) : "↓" + Math.round((1 - pd.p) * 100)}%` : r.state;
     dot.title = S.mode;
     $("mmFab").title = `MEGAMIND · ${r.state}${r.srv ? ` · Server: ${r.srv.bots.length} Bots, ${r.srv.open} offen` : " · Server nicht verbunden"} · Browser-Agent: ${S.mode}`;
     const nv = document.getElementById("mmNavState"); if (nv) nv.textContent = r.state === "IDLE" ? "" : r.state.split(" ")[0];
+  }
+
+  // ───────────── MEGAMIND v2 · Gen 2 (Order Flow, Auction Market Theory, Liquidity Intelligence) ─────────────
+  const k$ = (v) => (Number.isFinite(v) ? (Math.abs(v) >= 1e6 ? f2(v / 1e6, 2) + " Mio $" : Math.abs(v) >= 1e3 ? f2(v / 1e3, 0) + "k $" : f2(v, 0) + " $") : "—");
+  const pc = (v, d = 0) => (Number.isFinite(v) ? f2(v, d) + " %" : "—");
+  const tmS = (t) => (t ? new Date(t * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : "—");
+  function pGen2() {
+    const mk = A.market ? A.market() : "GOLD", fl = A.flow ? A.flow() : null, err = A.flowErr ? A.flowErr() : null;
+    if (mk !== "GOLD" && mk !== "EURUSD") return `<div class="hint">MEGAMIND v2 (Order Flow) rechnet für <b>Gold (eToro)</b> und <b>EUR/USD</b>. Im Chart oben einen der beiden Märkte wählen.</div>`;
+    if (!fl || fl.market !== mk) return `<div class="hint">${err ? '<span class="no">Server: ' + A.esc(err) + "</span>" : "Lade Order-Flow-Daten vom Server …"}</div>`;
+    if (fl.note) return `<div class="hint">${A.esc(fl.note)}</div>`;
+    const P = fl.prediction, mo = fl.model || {}, pre = mo.pre, live = mo.live || {}, w = fl.who || {}, X = (v) => A.px(v);
+    const up = P ? P.p : NaN, dirTxt = !P ? "—" : P.dir > 0 ? "→ Long" : P.dir < 0 ? "→ Short" : "→ kein Trade (unter 58 %)";
+    let h = `<h3>Vorhersage nächste ${fl.H} Stunden · ${mk === "GOLD" ? "Gold (eToro)" : "EUR/USD"}</h3>
+      <div class="tiles"><div class="tile"><div class="k">Richtung</div><div class="v ${up >= 0.5 ? "ok" : "no"}">${P ? (up >= 0.5 ? "↑ " + Math.round(up * 100) : "↓ " + Math.round((1 - up) * 100)) + " %" : "—"}</div></div><div class="tile"><div class="k">Bot</div><div class="v" style="font-size:14px">${dirTxt}</div></div>
+      <div class="tile"><div class="k">Treffer live</div><div class="v">${live.n ? pc(live.hitRate * 100) + ` <span class="mu" style="font-size:11px">(${live.n})</span>` : "—"}</div></div><div class="tile"><div class="k">Treffer Vortraining</div><div class="v">${pre ? pc(pre.hitRate * 100, 1) + ` <span class="mu" style="font-size:11px">(${pre.n})</span>` : "—"}</div></div></div>`;
+    if (P && P.contrib) h += `<div class="mu" style="font-size:11.5px">Gründe (Beitrag zur Wahrscheinlichkeit): ${P.contrib.map((c) => `<span class="${c.c > 0 ? "ok" : "no"}">${A.esc(c.name)} ${c.c > 0 ? "↑" : "↓"}</span>`).join(" · ")} · Kerze ${tmS(P.time)}</div>`;
+    h += `<div class="mu" style="font-size:11px">Wahrscheinlichkeit aus einem lernenden Modell (logistische Regression, lernt nach jeder Stunde aus dem eToro-Ergebnis). Treffer = Richtung über ${fl.H} h, nur Bewegungen über den Kosten. Keine Gewinnzusage. Die Bots „MEGAMIND v2“ handeln ab 58 %.</div>`;
+    h += `<h3>Wer kauft, wer verkauft?</h3><div class="tiles"><div class="tile"><div class="k">letzte Stunde Käufer</div><div class="v ${w.lastBarBuyPct >= 50 ? "ok" : "no"}">${pc(w.lastBarBuyPct)}</div></div><div class="tile"><div class="k">24 h Käufer</div><div class="v">${pc(w.buyPct24)}</div></div><div class="tile"><div class="k">Aggressor 5 min</div><div class="v">${pc(w.aggrBuyPct5m)} Kauf</div></div><div class="tile"><div class="k">Delta / CVD</div><div class="v" style="font-size:13px">${k$(w.delta)} / ${k$(w.cvd)}</div></div></div>`;
+    const pr = fl.profile, pt = fl.profileTrades;
+    if (pr) h += `<h3>Wo wurde am meisten gehandelt? (Volume Profile)</h3><table class="mmT"><tr><th></th><th>${A.esc(pr.span)}</th><th>${pt ? A.esc(pt.span) : ""}</th></tr><tr><td>POC (meistes Volumen)</td><td>${X(pr.poc)}</td><td>${pt ? X(pt.poc) : "—"}</td></tr><tr><td>Value Area oben (VAH)</td><td>${X(pr.vah)}</td><td>${pt ? X(pt.vah) : "—"}</td></tr><tr><td>Value Area unten (VAL)</td><td>${X(pr.val)}</td><td>${pt ? X(pt.val) : "—"}</td></tr></table><div class="mu" style="font-size:11px">HVN (akzeptiert): ${pr.hvn.map(X).join(" · ") || "—"} · LVN (abgelehnt, schneller Durchlauf): ${pr.lvn.map(X).join(" · ") || "—"} · Käuferanteil ${pc(pr.buyShare * 100)}</div>`;
+    const bk = fl.book;
+    if (bk) h += `<h3>Wo sitzen die größten offenen Orders? (Orderbuch)</h3><div class="mu" style="font-size:11.5px">Ungleichgewicht ±0,25 %: <b class="${bk.imbalance > 0 ? "ok" : "no"}">${sg(bk.imbalance * 100, 0)} %</b> (Bid ${k$(bk.bidUsd)} · Ask ${k$(bk.askUsd)})</div><table class="mmT"><tr><th>Preis</th><th>Seite</th><th>Größe</th><th>× Median</th><th>steht seit</th></tr>${bk.walls.slice(0, 8).map((x) => `<tr><td>${X(x.p)}</td><td class="${x.side > 0 ? "ok" : "no"}">${x.side > 0 ? "Bid (Kauf)" : "Ask (Verkauf)"}</td><td>${k$(x.usd)}</td><td>${f2(x.strength, 1)}</td><td>${pc(x.persist * 100)} der Zeit</td></tr>`).join("")}</table>${bk.pulled.length ? `<div class="no" style="font-size:11.5px">Entfernte große Orders (mögliches Spoofing): ${bk.pulled.map((x) => `${x.side > 0 ? "Bid" : "Ask"} ${X(x.p)} (${k$(x.usd)})`).join(" · ")}</div>` : ""}`;
+    h += `<h3>Wo liegen Stopps und Liquidationen?</h3><table class="mmT"><tr><th>Preis</th><th>was</th><th>Gewicht</th></tr>${(fl.stops || []).slice(0, 8).map((z) => `<tr><td>${X(z.p)}</td><td class="${z.side > 0 ? "no" : "ok"}">${A.esc(z.why)}</td><td>${f2(z.w, 2)}</td></tr>`).join("")}${(fl.liquidations.zones || []).slice(0, 6).map((z) => `<tr><td>${X(z.p)}</td><td style="color:#d946ef">${A.esc(z.why)}</td><td>${k$(z.usd)}</td></tr>`).join("")}</table><div class="mu" style="font-size:11px">Stopps sind vermutet (Swing-Hochs/-Tiefs, gleiche Hochs/Tiefs, runde Zahlen). Liquidationen geschätzt aus Open-Interest-Zuwachs × typischem Hebel – nur mit Futures-Daten.</div>`;
+    if (fl.liquidations.recent.length) h += `<div style="font-size:11.5px">Echte Liquidationen zuletzt: ${fl.liquidations.recent.slice(-6).map((l) => `<span class="${l.side > 0 ? "ok" : "no"}">${A.esc(l.what)} ${X(l.p)} ${k$(l.usd)}</span>`).join(" · ")}</div>`;
+    h += `<h3>Absorption, Sweeps, Wechsel, Divergenzen</h3>${(fl.events || []).length ? `<table class="mmT">${fl.events.slice(-10).reverse().map((e) => `<tr><td>${tmS(e.t)}</td><td><b>${A.esc(e.kind)}</b></td><td class="${e.dir > 0 ? "ok" : "no"}">${A.esc(e.text)}${e.p ? " · " + X(e.p) : ""}</td></tr>`).join("")}</table>` : '<div class="hint">keine Ereignisse in den letzten 60 Stunden</div>'}`;
+    const fp = (fl.footprint || []).slice(-3);
+    if (fp.length) h += `<h3>Footprint (15 min, Bid × Ask je Preisstufe)</h3><div style="display:flex;gap:8px;overflow-x:auto">${fp.map((b) => { const lv = b.levels, mx = Math.max(1, ...lv.map((L) => L[1] + L[2])), im = new Map(b.imb.map((x) => [x[0], x[1]])); return `<table class="mmT" style="font-size:10.5px;white-space:nowrap"><tr><th colspan="2">${tmS(b.time)} · Δ <span class="${b.delta >= 0 ? "ok" : "no"}">${k$(b.delta)}</span>${b.stacked ? (b.stacked > 0 ? " · gestapelte Käufer-Imbalance" : " · gestapelte Verkäufer-Imbalance") : ""}</th></tr>${lv.slice(0, 18).map((L) => `<tr style="${L[0] === b.poc ? "outline:1px solid rgba(250,204,21,.6)" : ""}"><td>${X(L[0])}</td><td><span class="${im.get(L[0]) === -1 ? "no" : ""}" style="opacity:${0.4 + 0.6 * L[1] / mx}">${k$(L[1])}</span> × <span class="${im.get(L[0]) === 1 ? "ok" : ""}" style="opacity:${0.4 + 0.6 * L[2] / mx}">${k$(L[2])}</span></td></tr>`).join("")}</table>`; }).join("")}</div>`;
+    const tp = fl.tape;
+    if (tp) h += `<h3>Time & Sales (große Trades ≥ ${k$(tp.thresholdUsd)})</h3><div class="mu" style="font-size:11.5px">große Trades netto 15 min: <b class="${tp.largeNet15m >= 0 ? "ok" : "no"}">${sg((tp.largeNet15m || 0) * 100, 0)} %</b> · ${tp.trades6h} Trades in 6 h${tp.series.length ? ` · Serien: ${tp.series.slice(-3).map((x) => `<span class="${x.side > 0 ? "ok" : "no"}">${x.n}× ${x.side > 0 ? "Kauf" : "Verkauf"} ${k$(x.usd)}</span>`).join(" · ")}` : ""}</div><table class="mmT">${tp.large.slice(-8).reverse().map((x) => `<tr><td>${new Date(x.t).toLocaleTimeString("de-DE")}</td><td class="${x.side > 0 ? "ok" : "no"}">${x.side > 0 ? "Kauf (Aggressor)" : "Verkauf (Aggressor)"}</td><td>${X(x.p)}</td><td>${k$(x.usd)}</td></tr>`).join("")}</table>`;
+    const fu = fl.futures;
+    h += `<h3>Open Interest, Funding, Positionierung</h3>${fu && fu.symbol ? `<div style="font-size:12px">Kontrakt ${A.esc(fu.symbol)} · OI ${fu.oi ? k$(fu.oi.usd) : "—"} (${pc(fu.oiChange24h, 1)} in 24 h) · ${A.esc(fu.regime || "")} · Funding ${fu.funding ? f2(fu.funding.rate * 100, 4) + " %" : "—"}${fu.longShort ? ` · Konten long ${pc(fu.longShort.longPct)}` : ""} · Liquidations-Stream ${fu.liqStream ? "live" : "aus"}</div>` : `<div class="hint">${A.esc((fu && fu.note) || "—")}</div>`}`;
+    h += `<h3>Options-Flow / Gamma</h3><div class="hint">${A.esc(fl.options)}</div>`;
+    if (mo.weights) h += `<h3>Was MEGAMIND gelernt hat (Gewichte)</h3><table class="mmT"><tr><th>Merkmal</th><th>Gewicht</th><th>Treffer allein</th></tr>${Object.entries(mo.weights).map(([k, v]) => { const pf = mo.perFeature && mo.perFeature[k]; return `<tr><td>${A.esc(k)}</td><td class="${v > 0 ? "ok" : v < 0 ? "no" : ""}">${sg(v, 3)}</td><td>${pf && pf.n ? pc(pf.hit * 100) + ` (${pf.n})` : "—"}</td></tr>`; }).join("")}</table>`;
+    h += `<div class="mu" style="font-size:11px;margin-top:8px">Datenquelle: ${A.esc(fl.proxy)}. Preise auf eToro umgerechnet (× ${f2(fl.ratio, 5)}). eToro selbst liefert für diese Märkte kein Volumen, kein Orderbuch und keine Trades.</div>`;
+    return h;
   }
 
   // ───────────── Panel-Inhalte ─────────────
@@ -160,7 +196,8 @@
     $("mmSub").innerHTML = `<span class="mmMode m-${S.mode}">${S.mode}</span> · ${S.book === "VALIDATED" ? "nur validierte Strategien" : "Exploration (nicht validiert, nur Paper)"} · ${A.esc(M.name)} ${A.TF_LABEL[S.tf]} · Konto ${A.eur(S.acct.balance)}`;
     $("mmPause").textContent = S.mode === "PAUSED" ? "▶ FORTSETZEN" : "❚❚ PAUSE";
     document.querySelectorAll("#mmPanel [data-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === panelTab)));
-    const fn = { over: pOver, bots: pBots, live: pLive, setup: pSetup, trade: pTrade, learn: pLearn, perf: pPerf, strat: pStrat, risk: pRisk, analysis: pAnalysis }[panelTab] || pLive;
+    if (panelTab === "gen2" && A.loadFlow) A.loadFlow(false);
+    const fn = { gen2: pGen2, over: pOver, bots: pBots, live: pLive, setup: pSetup, trade: pTrade, learn: pLearn, perf: pPerf, strat: pStrat, risk: pRisk, analysis: pAnalysis }[panelTab] || pLive;
     $("mmBody").innerHTML = fn();
   }
   function pipeline() {
@@ -386,7 +423,7 @@
     A = api; S = load(); buildDom(); renderFab(); ensureLoop(); setInterval(renderFab, 5000);
     $("patLib") && $("patLib").addEventListener("click", (e) => { const c = e.target.closest("[data-type]"); if (c) showPatternCard(c.dataset.type); });
     $("patDetail") && $("patDetail").addEventListener("click", (e) => { const b = e.target.closest("[data-showchart]"); if (b) A.findPatternInChart(b.dataset.showchart); });
-    return { renderLibrary, showPatternCard, get state() { return S; }, control, cycle, open() { $("mmPanel").hidden = false; renderPanel(); }, tab(t) { panelTab = t; $("mmPanel").hidden = false; renderPanel(); }, render: renderPanel, renderFab };
+    return { wantsFlow: () => isOpen() && panelTab === "gen2", flowChanged: () => { if (isOpen() && panelTab === "gen2") renderPanel(); renderFab(); }, renderLibrary, showPatternCard, get state() { return S; }, control, cycle, open() { $("mmPanel").hidden = false; renderPanel(); }, tab(t) { panelTab = t; $("mmPanel").hidden = false; renderPanel(); }, render: renderPanel, renderFab };
   }
   root.TOIMegamindUI = { init };
 })(typeof self !== "undefined" ? self : this);

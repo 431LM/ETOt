@@ -24,6 +24,8 @@ const ET = require(path.join(ROOT, "server/etoro.js"));
 const KB = require(path.join(ROOT, "server/keybox.js"));
 const DEMO = require(path.join(ROOT, "server/etoro-demo.js"));
 const SCAN = require(path.join(ROOT, "server/scanner.js"));
+require(path.join(ROOT, "web/js/flow.js")); // registriert die Gen-2-Strategie „gen2-flow-3r“ im Strategy Lab
+const FLOWE = require(path.join(ROOT, "server/flow-engine.js"));
 let keybox = null; // versiegelte eToro-Schlüssel (server/etoro-keys.sealed.json), Status ohne Werte
 
 const VERSION = "4.0.0";
@@ -255,6 +257,12 @@ async function scanCycle() {
   } catch (e) { log("Scanner: " + String(e.message || e)); }
   finally { scanBusy = false; }
 }
+// ───────────── MEGAMIND v2: Order Flow (Gen 2) ─────────────
+const flow = FLOWE.create({ DATA, log, fetchJson: (u, o) => D.fetchJSON(u, o), H: 4 });
+const isGen2 = (id) => /^gen2-flow/.test(id || "");
+const flowMarkets = () => { const m = new Map([["GOLD|3600", ["GOLD", 3600]], ["EURUSD|3600", ["EURUSD", 3600]]]); for (const b of bots.values()) if (isGen2(b.s.only[0])) m.set(b.cfg.market + "|" + b.cfg.tf, [b.cfg.market, b.cfg.tf]); return [...m.values()]; };
+let flowBusy = false;
+const flowTick = () => { if (flowBusy || CFG.flow === false) return; flowBusy = true; flow.tick(flowMarkets()).catch((e) => log("Flow: " + (e.message || e))).finally(() => { flowBusy = false; }); };
 const scannerBrief = () => (scanner ? { at: scanner.at, hits: scanner.hits, n: scanner.rows.length, evidence: { n: scanner.evidence.n, meanR: scanner.evidence.meanR, t: scanner.evidence.t, qualified: scanner.evidence.qualified } } : null);
 async function eurusd() {
   if (Date.now() - eurAt < 600000) return EURUSD;
@@ -318,6 +326,7 @@ async function cycle() {
       const opp = opposing(b); if (opp && opp.both) ctx.noEntry = ctx.noEntry || opp.reason; else if (opp) ctx.blockDir = opp;
       if (cfg.longOnly && !ctx.blockDir) ctx.blockDir = { dir: -1, reason: "nur Long (Vorgabe: nur einsteigen, wenn es belegt nach oben geht)" };
       if (ctx.flat && s.acct.positions.length && Number.isFinite(price)) { MM.onTick(s, ctx); b.dirty = true; }
+      if (isGen2(s.only[0]) && lastClosed !== s.lastBar) { try { const g = await flow.ensure(cfg.market, tf, closed); if (!g) ctx.noEntry = ctx.noEntry || "Order-Flow-Vorhersage für diese Kerze noch nicht bereit (Stellvertreter-Daten fehlen)"; } catch (e) { ctx.noEntry = ctx.noEntry || "Order Flow: " + (e.message || e); } }
       if (closed.length >= 250 && lastClosed !== s.lastBar) { MM.onBar(s, ctx); b.dirty = true; }
       else if (s.acct.positions.length && Number.isFinite(price)) { MM.onTick(s, ctx); b.dirty = true; }
       for (const t of s.acct.closed.slice(before)) log(`${cfg.id}: Trade #${t.seq} ${t.reason} ${t.r.toFixed(2)} R ${t.pnlEur.toFixed(2)} €`);
@@ -328,6 +337,7 @@ async function cycle() {
       b.robot = MM.robotState(b.s, now); b.data = { status: ds.status, reasons: ds.reasons, ageS: ds.ageS, source: srcLabel(cfg.market, f.source) };
       if (b.dirty) { writeAtomic(b.file, MM.serialize(b.s)); b.dirty = false; }
     }
+    flowTick();
     try { await demoSync(); } catch (e) { log("eToro-Demo Fehler", e); }
     try { await collect(); } catch (e) { log("Sammler Fehler", e); }
     worker.lastCycle = nowS(); worker.cycleMs = Date.now() - t0; cycles++;
@@ -438,7 +448,7 @@ function botSummary(b) {
 }
 function overview() {
   return { version: VERSION, now: nowS(), lastCycle: worker.lastCycle, killSwitch: worker.killSwitch, eurusd: EURUSD, host: process.env.TOI_HOST || "server", runEndsAt: RUN_SECONDS ? worker.startedAt + RUN_SECONDS : null,
-    research: research && research.bots ? { at: research.at, datasets: research.datasets, best: Object.fromEntries(Object.entries(research.bots).map(([k, v]) => [k, v.best ? { strategy: v.best.strategy, wfTrades: v.best.wfTrades, wfExpR: v.best.wfExpR, x2: v.best.x2 } : null])) } : null, markets: CFG.markets, bots: [...bots.values()].map(botSummary), scanner: scannerBrief(), etoroDemo: CFG.etoroDemo === true || Object.keys(demo.state.map).length ? Object.assign({ on: CFG.etoroDemo === true }, demo.summary()) : null, errors: worker.errors.slice(-5) };
+    research: research && research.bots ? { at: research.at, datasets: research.datasets, best: Object.fromEntries(Object.entries(research.bots).map(([k, v]) => [k, v.best ? { strategy: v.best.strategy, wfTrades: v.best.wfTrades, wfExpR: v.best.wfExpR, x2: v.best.x2 } : null])) } : null, markets: CFG.markets, bots: [...bots.values()].map(botSummary), scanner: scannerBrief(), flow: flowMarkets().map(([m, tf]) => flow.brief(m, tf)).filter(Boolean), etoroDemo: CFG.etoroDemo === true || Object.keys(demo.state.map).length ? Object.assign({ on: CFG.etoroDemo === true }, demo.summary()) : null, errors: worker.errors.slice(-5) };
 }
 function send(res, code, obj, origin) {
   const h = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -451,6 +461,11 @@ const server = http.createServer((req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, null, origin);
   if (req.method === "GET" && p === "/api/health") return send(res, 200, { ok: true, version: VERSION, startedAt: worker.startedAt, lastCycle: worker.lastCycle, cycleMs: worker.cycleMs, bots: bots.size }, origin);
   if (req.method === "GET" && p === "/api/etoro") return send(res, 200, { enabled: ET.enabled(), base: ET.BASE, instrumentId: ET.state.instrumentId, instrument: ET.state.instrument, lastOk: ET.state.lastOk, lastError: ET.state.lastError, lastShape: ET.state.lastShape, calls: ET.state.calls, keybox, demo: demo.summary(), mode: !goldViaEtoro("GOLD") ? "Binance" : ET.enabled() ? "eToro" : "PAXG-Übergang (keine eToro-Schlüssel)", retryAt: etoroRetryAt || null, feeds: [...feeds.entries()].map(([k, f]) => ({ key: k, source: f.source, bars: f.bars ? f.bars.length : 0, last: f.bars && f.bars.length ? f.bars[f.bars.length - 1] : null, error: f.error })) }, origin); // keine Schlüssel
+  if (req.method === "GET" && p === "/api/flow") { // MEGAMIND v2: Order-Flow-Analyse je eToro-Markt (Stellvertreter-Daten, Preise auf eToro umgerechnet)
+    const q = url.searchParams, market = q.get("market") || "GOLD", tf = +q.get("tf") || 3600, f = feeds.get(`${market}|${tf}`);
+    const closedB = f && f.bars ? f.bars.filter((x) => x.time + tf <= nowS()) : [];
+    try { return send(res, 200, flow.analysis(market, tf, closedB), origin); } catch (e) { return send(res, 500, { error: String(e.message || e) }, origin); }
+  }
   if (req.method === "GET" && p === "/api/scanner") return send(res, 200, scanner || { rows: [], hits: [], evidence: null, note: ET.enabled() ? "erster Scan läuft" : "keine eToro-Schlüssel" }, origin);
   if (req.method === "GET" && p === "/api/bars") { // Kerzen genau aus der Quelle, mit der die Bots rechnen (Website-Charts); Gold = eToro
     const q = new URL(req.url, "http://x").searchParams, market = q.get("market"), tf = +q.get("tf"), n = Math.max(1, Math.min(1000, +q.get("n") || 300));
@@ -526,7 +541,7 @@ if (require.main === module) {
   // Konfiguration geändert (anderer Markt je Bot) → altes Ergebnis passt nicht mehr: neuer Lauf nach 3 min
   const stale = !research || !research.bots || [...bots.values()].some((b) => { const rr = research.bots[b.cfg.id]; return !rr || (rr.market && rr.market !== b.cfg.market); });
   setTimeout(() => { researchSpawn(); setInterval(researchSpawn, EVERY); }, stale || Date.now() - lastR > EVERY ? 180000 : EVERY - (Date.now() - lastR));
-  const stop = () => { for (const b of bots.values()) writeAtomic(b.file, MM.serialize(b.s)); writeAtomic(path.join(DATA, "worker.json"), worker); if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview()); log("beendet – Zustand gespeichert"); process.exit(0); };
+  const stop = () => { try { flow.save(); } catch (e) { /* */ } for (const b of bots.values()) writeAtomic(b.file, MM.serialize(b.s)); writeAtomic(path.join(DATA, "worker.json"), worker); if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview()); log("beendet – Zustand gespeichert"); process.exit(0); };
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
   if (RUN_SECONDS > 0) setTimeout(() => { const wait = () => (busy ? setTimeout(wait, 500) : stop()); wait(); }, RUN_SECONDS * 1000);
 }

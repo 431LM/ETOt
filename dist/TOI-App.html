@@ -452,7 +452,7 @@
     <div id="ctool">
       <span class="seg" id="tfSeg" role="group" aria-label="Timeframe"></span>
       <div class="layersWrap"><button class="ibtn" id="btnLayers" type="button" aria-expanded="false">◧ Ebenen ▾</button><div class="chips layersPop" id="indChips"></div></div>
-      <label class="hint">Unten <select id="subSel"><option value="rsi">RSI</option><option value="macd">MACD</option><option value="atr">ATR</option><option value="off">aus</option></select></label>
+      <label class="hint">Unten <select id="subSel"><option value="rsi">RSI</option><option value="macd">MACD</option><option value="atr">ATR</option><option value="cvd">CVD (Order Flow)</option><option value="delta">Delta (Order Flow)</option><option value="off">aus</option></select></label>
       <button class="ibtn" id="btnPanel" type="button" title="Analyse-Panel ein/aus">◫ Panel</button>
       <button class="ibtn" id="btnTv" type="button" title="Vergleichs-Chart Spot-Gold (TradingView) – nur Anzeige">⇄ Spot-Gold</button>
     </div>
@@ -4006,7 +4006,7 @@ const EXAMPLES = {
 (function (root) {
   "use strict";
   const KEY = "toi.megamind.v1";
-  let A = null, S = null, timer = null, busy = false, hist = null, histKey = "", lastRestMs = 0, lastError = null, panelTab = "over", lastNotified = 0;
+  let A = null, S = null, timer = null, busy = false, hist = null, histKey = "", lastRestMs = 0, lastError = null, panelTab = "gen2", lastNotified = 0;
   const $ = (id) => document.getElementById(id);
   const f2 = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d).replace(".", ",") : "—");
   const sg = (x, d = 2) => (Number.isFinite(x) ? (x > 0 ? "+" : "") + x.toFixed(d).replace(".", ",") : "—");
@@ -4099,7 +4099,7 @@ const EXAMPLES = {
         <button class="btn" data-mm="CLEAR" type="button">⌫ CLEAR / HIDE DRAWINGS</button>
       </div>
       <div class="mmTabs" role="tablist">
-        <button data-tab="over" type="button">Übersicht</button><button data-tab="bots" type="button">Bots</button><button data-tab="live" type="button">Live</button><button data-tab="setup" type="button">Setup</button><button data-tab="trade" type="button">Trade</button>
+        <button data-tab="gen2" type="button">Gen 2 · Order Flow</button><button data-tab="over" type="button">Übersicht</button><button data-tab="bots" type="button">Bots</button><button data-tab="live" type="button">Live</button><button data-tab="setup" type="button">Setup</button><button data-tab="trade" type="button">Trade</button>
         <button data-tab="learn" type="button">Learning</button><button data-tab="perf" type="button">Performance</button><button data-tab="strat" type="button">Strategien</button>
         <button data-tab="risk" type="button">Risiken</button><button data-tab="analysis" type="button">Analyse</button><button data-mm="LIB" type="button">Patterns →</button>
       </div>
@@ -4144,10 +4144,46 @@ const EXAMPLES = {
     const dot = $("mmFabDot"); if (!dot) return;
     const r = robot();
     $("mmFab").dataset.mode = r.srv && r.srv.state !== "IDLE" ? "RUNNING" : S.mode; $("mmFab").dataset.state = r.state;
-    $("mmFabState").textContent = r.state;
+    const fl = A.flow && A.flow(), pd = fl && fl.prediction; $("mmFabState").textContent = pd ? `v2 ${pd.p >= 0.5 ? "↑" + Math.round(pd.p * 100) : "↓" + Math.round((1 - pd.p) * 100)}%` : r.state;
     dot.title = S.mode;
     $("mmFab").title = `MEGAMIND · ${r.state}${r.srv ? ` · Server: ${r.srv.bots.length} Bots, ${r.srv.open} offen` : " · Server nicht verbunden"} · Browser-Agent: ${S.mode}`;
     const nv = document.getElementById("mmNavState"); if (nv) nv.textContent = r.state === "IDLE" ? "" : r.state.split(" ")[0];
+  }
+
+  // ───────────── MEGAMIND v2 · Gen 2 (Order Flow, Auction Market Theory, Liquidity Intelligence) ─────────────
+  const k$ = (v) => (Number.isFinite(v) ? (Math.abs(v) >= 1e6 ? f2(v / 1e6, 2) + " Mio $" : Math.abs(v) >= 1e3 ? f2(v / 1e3, 0) + "k $" : f2(v, 0) + " $") : "—");
+  const pc = (v, d = 0) => (Number.isFinite(v) ? f2(v, d) + " %" : "—");
+  const tmS = (t) => (t ? new Date(t * 1000).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }) : "—");
+  function pGen2() {
+    const mk = A.market ? A.market() : "GOLD", fl = A.flow ? A.flow() : null, err = A.flowErr ? A.flowErr() : null;
+    if (mk !== "GOLD" && mk !== "EURUSD") return `<div class="hint">MEGAMIND v2 (Order Flow) rechnet für <b>Gold (eToro)</b> und <b>EUR/USD</b>. Im Chart oben einen der beiden Märkte wählen.</div>`;
+    if (!fl || fl.market !== mk) return `<div class="hint">${err ? '<span class="no">Server: ' + A.esc(err) + "</span>" : "Lade Order-Flow-Daten vom Server …"}</div>`;
+    if (fl.note) return `<div class="hint">${A.esc(fl.note)}</div>`;
+    const P = fl.prediction, mo = fl.model || {}, pre = mo.pre, live = mo.live || {}, w = fl.who || {}, X = (v) => A.px(v);
+    const up = P ? P.p : NaN, dirTxt = !P ? "—" : P.dir > 0 ? "→ Long" : P.dir < 0 ? "→ Short" : "→ kein Trade (unter 58 %)";
+    let h = `<h3>Vorhersage nächste ${fl.H} Stunden · ${mk === "GOLD" ? "Gold (eToro)" : "EUR/USD"}</h3>
+      <div class="tiles"><div class="tile"><div class="k">Richtung</div><div class="v ${up >= 0.5 ? "ok" : "no"}">${P ? (up >= 0.5 ? "↑ " + Math.round(up * 100) : "↓ " + Math.round((1 - up) * 100)) + " %" : "—"}</div></div><div class="tile"><div class="k">Bot</div><div class="v" style="font-size:14px">${dirTxt}</div></div>
+      <div class="tile"><div class="k">Treffer live</div><div class="v">${live.n ? pc(live.hitRate * 100) + ` <span class="mu" style="font-size:11px">(${live.n})</span>` : "—"}</div></div><div class="tile"><div class="k">Treffer Vortraining</div><div class="v">${pre ? pc(pre.hitRate * 100, 1) + ` <span class="mu" style="font-size:11px">(${pre.n})</span>` : "—"}</div></div></div>`;
+    if (P && P.contrib) h += `<div class="mu" style="font-size:11.5px">Gründe (Beitrag zur Wahrscheinlichkeit): ${P.contrib.map((c) => `<span class="${c.c > 0 ? "ok" : "no"}">${A.esc(c.name)} ${c.c > 0 ? "↑" : "↓"}</span>`).join(" · ")} · Kerze ${tmS(P.time)}</div>`;
+    h += `<div class="mu" style="font-size:11px">Wahrscheinlichkeit aus einem lernenden Modell (logistische Regression, lernt nach jeder Stunde aus dem eToro-Ergebnis). Treffer = Richtung über ${fl.H} h, nur Bewegungen über den Kosten. Keine Gewinnzusage. Die Bots „MEGAMIND v2“ handeln ab 58 %.</div>`;
+    h += `<h3>Wer kauft, wer verkauft?</h3><div class="tiles"><div class="tile"><div class="k">letzte Stunde Käufer</div><div class="v ${w.lastBarBuyPct >= 50 ? "ok" : "no"}">${pc(w.lastBarBuyPct)}</div></div><div class="tile"><div class="k">24 h Käufer</div><div class="v">${pc(w.buyPct24)}</div></div><div class="tile"><div class="k">Aggressor 5 min</div><div class="v">${pc(w.aggrBuyPct5m)} Kauf</div></div><div class="tile"><div class="k">Delta / CVD</div><div class="v" style="font-size:13px">${k$(w.delta)} / ${k$(w.cvd)}</div></div></div>`;
+    const pr = fl.profile, pt = fl.profileTrades;
+    if (pr) h += `<h3>Wo wurde am meisten gehandelt? (Volume Profile)</h3><table class="mmT"><tr><th></th><th>${A.esc(pr.span)}</th><th>${pt ? A.esc(pt.span) : ""}</th></tr><tr><td>POC (meistes Volumen)</td><td>${X(pr.poc)}</td><td>${pt ? X(pt.poc) : "—"}</td></tr><tr><td>Value Area oben (VAH)</td><td>${X(pr.vah)}</td><td>${pt ? X(pt.vah) : "—"}</td></tr><tr><td>Value Area unten (VAL)</td><td>${X(pr.val)}</td><td>${pt ? X(pt.val) : "—"}</td></tr></table><div class="mu" style="font-size:11px">HVN (akzeptiert): ${pr.hvn.map(X).join(" · ") || "—"} · LVN (abgelehnt, schneller Durchlauf): ${pr.lvn.map(X).join(" · ") || "—"} · Käuferanteil ${pc(pr.buyShare * 100)}</div>`;
+    const bk = fl.book;
+    if (bk) h += `<h3>Wo sitzen die größten offenen Orders? (Orderbuch)</h3><div class="mu" style="font-size:11.5px">Ungleichgewicht ±0,25 %: <b class="${bk.imbalance > 0 ? "ok" : "no"}">${sg(bk.imbalance * 100, 0)} %</b> (Bid ${k$(bk.bidUsd)} · Ask ${k$(bk.askUsd)})</div><table class="mmT"><tr><th>Preis</th><th>Seite</th><th>Größe</th><th>× Median</th><th>steht seit</th></tr>${bk.walls.slice(0, 8).map((x) => `<tr><td>${X(x.p)}</td><td class="${x.side > 0 ? "ok" : "no"}">${x.side > 0 ? "Bid (Kauf)" : "Ask (Verkauf)"}</td><td>${k$(x.usd)}</td><td>${f2(x.strength, 1)}</td><td>${pc(x.persist * 100)} der Zeit</td></tr>`).join("")}</table>${bk.pulled.length ? `<div class="no" style="font-size:11.5px">Entfernte große Orders (mögliches Spoofing): ${bk.pulled.map((x) => `${x.side > 0 ? "Bid" : "Ask"} ${X(x.p)} (${k$(x.usd)})`).join(" · ")}</div>` : ""}`;
+    h += `<h3>Wo liegen Stopps und Liquidationen?</h3><table class="mmT"><tr><th>Preis</th><th>was</th><th>Gewicht</th></tr>${(fl.stops || []).slice(0, 8).map((z) => `<tr><td>${X(z.p)}</td><td class="${z.side > 0 ? "no" : "ok"}">${A.esc(z.why)}</td><td>${f2(z.w, 2)}</td></tr>`).join("")}${(fl.liquidations.zones || []).slice(0, 6).map((z) => `<tr><td>${X(z.p)}</td><td style="color:#d946ef">${A.esc(z.why)}</td><td>${k$(z.usd)}</td></tr>`).join("")}</table><div class="mu" style="font-size:11px">Stopps sind vermutet (Swing-Hochs/-Tiefs, gleiche Hochs/Tiefs, runde Zahlen). Liquidationen geschätzt aus Open-Interest-Zuwachs × typischem Hebel – nur mit Futures-Daten.</div>`;
+    if (fl.liquidations.recent.length) h += `<div style="font-size:11.5px">Echte Liquidationen zuletzt: ${fl.liquidations.recent.slice(-6).map((l) => `<span class="${l.side > 0 ? "ok" : "no"}">${A.esc(l.what)} ${X(l.p)} ${k$(l.usd)}</span>`).join(" · ")}</div>`;
+    h += `<h3>Absorption, Sweeps, Wechsel, Divergenzen</h3>${(fl.events || []).length ? `<table class="mmT">${fl.events.slice(-10).reverse().map((e) => `<tr><td>${tmS(e.t)}</td><td><b>${A.esc(e.kind)}</b></td><td class="${e.dir > 0 ? "ok" : "no"}">${A.esc(e.text)}${e.p ? " · " + X(e.p) : ""}</td></tr>`).join("")}</table>` : '<div class="hint">keine Ereignisse in den letzten 60 Stunden</div>'}`;
+    const fp = (fl.footprint || []).slice(-3);
+    if (fp.length) h += `<h3>Footprint (15 min, Bid × Ask je Preisstufe)</h3><div style="display:flex;gap:8px;overflow-x:auto">${fp.map((b) => { const lv = b.levels, mx = Math.max(1, ...lv.map((L) => L[1] + L[2])), im = new Map(b.imb.map((x) => [x[0], x[1]])); return `<table class="mmT" style="font-size:10.5px;white-space:nowrap"><tr><th colspan="2">${tmS(b.time)} · Δ <span class="${b.delta >= 0 ? "ok" : "no"}">${k$(b.delta)}</span>${b.stacked ? (b.stacked > 0 ? " · gestapelte Käufer-Imbalance" : " · gestapelte Verkäufer-Imbalance") : ""}</th></tr>${lv.slice(0, 18).map((L) => `<tr style="${L[0] === b.poc ? "outline:1px solid rgba(250,204,21,.6)" : ""}"><td>${X(L[0])}</td><td><span class="${im.get(L[0]) === -1 ? "no" : ""}" style="opacity:${0.4 + 0.6 * L[1] / mx}">${k$(L[1])}</span> × <span class="${im.get(L[0]) === 1 ? "ok" : ""}" style="opacity:${0.4 + 0.6 * L[2] / mx}">${k$(L[2])}</span></td></tr>`).join("")}</table>`; }).join("")}</div>`;
+    const tp = fl.tape;
+    if (tp) h += `<h3>Time & Sales (große Trades ≥ ${k$(tp.thresholdUsd)})</h3><div class="mu" style="font-size:11.5px">große Trades netto 15 min: <b class="${tp.largeNet15m >= 0 ? "ok" : "no"}">${sg((tp.largeNet15m || 0) * 100, 0)} %</b> · ${tp.trades6h} Trades in 6 h${tp.series.length ? ` · Serien: ${tp.series.slice(-3).map((x) => `<span class="${x.side > 0 ? "ok" : "no"}">${x.n}× ${x.side > 0 ? "Kauf" : "Verkauf"} ${k$(x.usd)}</span>`).join(" · ")}` : ""}</div><table class="mmT">${tp.large.slice(-8).reverse().map((x) => `<tr><td>${new Date(x.t).toLocaleTimeString("de-DE")}</td><td class="${x.side > 0 ? "ok" : "no"}">${x.side > 0 ? "Kauf (Aggressor)" : "Verkauf (Aggressor)"}</td><td>${X(x.p)}</td><td>${k$(x.usd)}</td></tr>`).join("")}</table>`;
+    const fu = fl.futures;
+    h += `<h3>Open Interest, Funding, Positionierung</h3>${fu && fu.symbol ? `<div style="font-size:12px">Kontrakt ${A.esc(fu.symbol)} · OI ${fu.oi ? k$(fu.oi.usd) : "—"} (${pc(fu.oiChange24h, 1)} in 24 h) · ${A.esc(fu.regime || "")} · Funding ${fu.funding ? f2(fu.funding.rate * 100, 4) + " %" : "—"}${fu.longShort ? ` · Konten long ${pc(fu.longShort.longPct)}` : ""} · Liquidations-Stream ${fu.liqStream ? "live" : "aus"}</div>` : `<div class="hint">${A.esc((fu && fu.note) || "—")}</div>`}`;
+    h += `<h3>Options-Flow / Gamma</h3><div class="hint">${A.esc(fl.options)}</div>`;
+    if (mo.weights) h += `<h3>Was MEGAMIND gelernt hat (Gewichte)</h3><table class="mmT"><tr><th>Merkmal</th><th>Gewicht</th><th>Treffer allein</th></tr>${Object.entries(mo.weights).map(([k, v]) => { const pf = mo.perFeature && mo.perFeature[k]; return `<tr><td>${A.esc(k)}</td><td class="${v > 0 ? "ok" : v < 0 ? "no" : ""}">${sg(v, 3)}</td><td>${pf && pf.n ? pc(pf.hit * 100) + ` (${pf.n})` : "—"}</td></tr>`; }).join("")}</table>`;
+    h += `<div class="mu" style="font-size:11px;margin-top:8px">Datenquelle: ${A.esc(fl.proxy)}. Preise auf eToro umgerechnet (× ${f2(fl.ratio, 5)}). eToro selbst liefert für diese Märkte kein Volumen, kein Orderbuch und keine Trades.</div>`;
+    return h;
   }
 
   // ───────────── Panel-Inhalte ─────────────
@@ -4157,7 +4193,8 @@ const EXAMPLES = {
     $("mmSub").innerHTML = `<span class="mmMode m-${S.mode}">${S.mode}</span> · ${S.book === "VALIDATED" ? "nur validierte Strategien" : "Exploration (nicht validiert, nur Paper)"} · ${A.esc(M.name)} ${A.TF_LABEL[S.tf]} · Konto ${A.eur(S.acct.balance)}`;
     $("mmPause").textContent = S.mode === "PAUSED" ? "▶ FORTSETZEN" : "❚❚ PAUSE";
     document.querySelectorAll("#mmPanel [data-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === panelTab)));
-    const fn = { over: pOver, bots: pBots, live: pLive, setup: pSetup, trade: pTrade, learn: pLearn, perf: pPerf, strat: pStrat, risk: pRisk, analysis: pAnalysis }[panelTab] || pLive;
+    if (panelTab === "gen2" && A.loadFlow) A.loadFlow(false);
+    const fn = { gen2: pGen2, over: pOver, bots: pBots, live: pLive, setup: pSetup, trade: pTrade, learn: pLearn, perf: pPerf, strat: pStrat, risk: pRisk, analysis: pAnalysis }[panelTab] || pLive;
     $("mmBody").innerHTML = fn();
   }
   function pipeline() {
@@ -4383,7 +4420,7 @@ const EXAMPLES = {
     A = api; S = load(); buildDom(); renderFab(); ensureLoop(); setInterval(renderFab, 5000);
     $("patLib") && $("patLib").addEventListener("click", (e) => { const c = e.target.closest("[data-type]"); if (c) showPatternCard(c.dataset.type); });
     $("patDetail") && $("patDetail").addEventListener("click", (e) => { const b = e.target.closest("[data-showchart]"); if (b) A.findPatternInChart(b.dataset.showchart); });
-    return { renderLibrary, showPatternCard, get state() { return S; }, control, cycle, open() { $("mmPanel").hidden = false; renderPanel(); }, tab(t) { panelTab = t; $("mmPanel").hidden = false; renderPanel(); }, render: renderPanel, renderFab };
+    return { wantsFlow: () => isOpen() && panelTab === "gen2", flowChanged: () => { if (isOpen() && panelTab === "gen2") renderPanel(); renderFab(); }, renderLibrary, showPatternCard, get state() { return S; }, control, cycle, open() { $("mmPanel").hidden = false; renderPanel(); }, tab(t) { panelTab = t; $("mmPanel").hidden = false; renderPanel(); }, render: renderPanel, renderFab };
   }
   root.TOIMegamindUI = { init };
 })(typeof self !== "undefined" ? self : this);
@@ -4811,7 +4848,7 @@ const EXAMPLES = {
     tp1R: 1, tp2R: 2, tp3R: 3, tp4R: 4, projBars: 30, volValidPct: 90,
     useHtf: true, useVola: true, goldHours: true, usePatterns: false, trigRetest: false, projLive: true, patternNames: false,
     twelveKey: "", notify: false, refs: {}, memMode: "server", sub: "rsi", panel: true, killSwitch: false, limits: {}, mmDraw: false, area: "GOLD", navWide: false,
-    ind: { ema9: true, ema20: true, ema50: true, ema200: true, vwap: true, vol: true, struct: true, zones: true, patterns: true, proj: true, levels: true, signals: true, trend: true },
+    ind: { ema9: true, ema20: true, ema50: true, ema200: true, vwap: true, vol: true, struct: true, zones: true, patterns: true, proj: true, levels: true, signals: true, trend: true, flow: true },
     watch: ["GOLD", "XAUT", "BTC", "ETH"], radarTfs: [900, 3600, 14400, 86400], rCat: "alle", rSort: "beste", rMkt: "", rTf: "",
   };
   const store = {
@@ -4833,6 +4870,7 @@ const EXAMPLES = {
     return s;
   }
   let S = loadSettings();
+  if (S.ind && S.ind.flow === undefined) S.ind.flow = true; // MEGAMIND v2: Order-Flow-Ebene ab Start sichtbar (Gold, EUR/USD)
   const save = () => store.set("toi.settings", S);
 
   // ═══════════════ Hilfen ═══════════════
@@ -5026,6 +5064,7 @@ const EXAMPLES = {
     macdH: sub.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false }),
     macdL: sub.addLineSeries(lo("#22c3e6")), macdS: sub.addLineSeries(lo("#f2a33a")),
     atr: sub.addLineSeries(lo("#b07cf0", 1.5, { lastValueVisible: true })),
+    cvd: sub.addLineSeries(lo("#38bdf8", 1.5, { lastValueVisible: true, priceFormat: { type: "volume" } })), dlt: sub.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false, priceFormat: { type: "volume" } }),
   };
   for (const v of [30, 50, 70]) subS.rsi.createPriceLine({ price: v, color: v === 50 ? "#23272F" : "#2A2F3A", lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: false });
   // Zeitachsen koppeln
@@ -5037,9 +5076,78 @@ const EXAMPLES = {
   $("chartMain").addEventListener("touchstart", () => { subActive = false; }, { passive: true });
   sub.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (syncing || !r || !subActive) return; syncing = true; chart.timeScale().setVisibleLogicalRange(r); syncing = false; });
 
+  // ═══════════════ MEGAMIND v2 · Order Flow (Gen 2) – Daten vom Server (/api/flow) ═══════════════
+  const FLOW_MK = { GOLD: 1, EURUSD: 1 };
+  let flowData = null, flowAt = 0, flowErr = null, flowTry = 0, flowTryMk = null, flowBusy = false;
+  const flowWanted = () => FLOW_MK[S.market] && (S.ind.flow || S.sub === "cvd" || S.sub === "delta" || (MMUI && MMUI.wantsFlow && MMUI.wantsFlow()));
+  async function loadFlow(force) {
+    if (!FLOW_MK[S.market]) { if (flowData) { flowData = null; overlay.flow = null; overlay.update(); } return null; }
+    if (!flowWanted() && !force) return flowData;
+    if (!force && flowData && flowData.market === S.market && Date.now() - flowAt < 30000) return flowData;
+    // Kein Dauerfeuer: nach einem Versuch (auch Fehler) frühestens nach 30 s erneut, außer bei Marktwechsel
+    if (flowBusy || (flowTryMk === S.market && Date.now() - flowTry < (force ? 3000 : 30000))) return flowData;
+    flowBusy = true; flowTry = Date.now(); flowTryMk = S.market;
+    try {
+      const r = await fetch(`${serverUrl()}/api/flow?market=${S.market}&tf=3600`, { cache: "no-store" }), j = await r.json();
+      if (!r.ok || j.error) throw new Error(j.error || "HTTP " + r.status);
+      if (j.market !== S.market) return flowData;
+      flowData = j; flowAt = Date.now(); flowErr = null;
+    } catch (e) { flowErr = String(e.message || e); } finally { flowBusy = false; }
+    overlay.flow = S.ind.flow && flowData && flowData.market === S.market ? flowData : null; overlay.update();
+    if ((S.sub === "cvd" || S.sub === "delta") && lastRun) renderSub(lastRun.rows, formingBar());
+    if (MMUI && MMUI.flowChanged) MMUI.flowChanged();
+    return flowData;
+  }
+  setInterval(() => { if (flowWanted()) loadFlow(false); }, 30000);
+  /** CVD/Delta je Chart-Kerze (Stunden-Daten des Stellvertreters, bei kleineren Zeiteinheiten die laufende Stunde) */
+  function flowSeries(rows) {
+    if (!flowData || flowData.market !== S.market || !flowData.cvd || !flowData.cvd.length) return null;
+    const h = flowData.cvd, tf = S.tf; let k = 0;
+    return rows.map((r) => { const t0 = r.time, t1 = r.time + tf; let d = 0, c = null, any = false;
+      if (tf >= 3600) { for (const x of h) if (x.t >= t0 && x.t < t1) { d += x.d; c = x.c; any = true; } }
+      else { while (k < h.length - 1 && h[k + 1].t <= t0) k++; const x = h[k]; if (x && x.t <= t0 && t0 < x.t + 3600) { d = x.d; c = x.c; any = true; } }
+      return { time: chartTime(r.time), d: any ? d : null, c: any ? c : null }; });
+  }
+  function drawFlow(fl, ctx, hr, vr, W, H, ts, Y) {
+    if (fl.market !== S.market || !bars.length) return;
+    const lb = bars[bars.length - 1], xl = ts.timeToCoordinate(chartTime(lb.time)), bs = (ts.options().barSpacing || 6) * hr;
+    const X = (t) => (xl === null ? null : xl * hr + ((t - lb.time) / S.tf - 0.5) * bs);
+    // Liquiditäts-Heatmap: sichtbare Limit-Orders über die Zeit (15-s-Schnappschüsse)
+    const hm = fl.heatmap;
+    if (hm && hm.z && hm.z.length) {
+      const dt = hm.t.length > 1 ? (hm.t[hm.t.length - 1] - hm.t[0]) / (hm.t.length - 1) : 15, cw = Math.max(1, dt / S.tf * bs);
+      for (let c = 0; c < hm.z.length; c++) { const x = X(hm.t[c]); if (x === null || x < -cw || x > W) continue; const row = hm.z[c];
+        for (let j = 0; j < hm.rows; j++) { const v = +row[j]; if (v < 2) continue; const p = hm.p0 + j * hm.step, y1 = Y(p), y2 = Y(p + hm.step); if (y1 === null || y2 === null) continue;
+          ctx.fillStyle = v >= 7 ? `rgba(250,204,21,${0.25 + v * 0.05})` : `rgba(56,189,248,${0.06 + v * 0.05})`; ctx.fillRect(x, Math.min(y1, y2), cw + 0.5, Math.max(1, Math.abs(y2 - y1))); } }
+    }
+    // Volume Profile (rechts): Käufer grün, Verkäufer rot; POC, Value Area
+    const pr = fl.profile;
+    if (pr && pr.bins && pr.bins.length) {
+      const mx = Math.max(...pr.bins.map((b) => b[1])), PW = Math.min(W * 0.22, 180 * hr), step = pr.bins.length > 1 ? Math.abs(pr.bins[1][0] - pr.bins[0][0]) : 1;
+      for (const [p, v, buy] of pr.bins) { const y1 = Y(p - step / 2), y2 = Y(p + step / 2); if (y1 === null || y2 === null) continue; const top = Math.min(y1, y2), h = Math.max(1, Math.abs(y2 - y1) - 0.5), w = v / mx * PW, wb = v > 0 ? w * buy / v : 0;
+        const inVA = p <= pr.vah && p >= pr.val; ctx.fillStyle = inVA ? "rgba(0,255,102,.30)" : "rgba(0,255,102,.16)"; ctx.fillRect(W - w, top, wb, h); ctx.fillStyle = inVA ? "rgba(255,30,86,.30)" : "rgba(255,30,86,.16)"; ctx.fillRect(W - w + wb, top, w - wb, h); }
+      const line = (p, col, dash, lab) => { const y = Y(p); if (y === null) return; ctx.strokeStyle = col; ctx.lineWidth = 1.2 * hr; ctx.setLineDash(dash.map((d) => d * hr)); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = col; ctx.fillText(lab, W - PW - 70 * hr, y - 3 * vr); };
+      line(pr.poc, "rgba(250,204,21,.9)", [6, 3], `POC ${px(pr.poc)}`); line(pr.vah, "rgba(226,232,240,.45)", [2, 4], `VAH ${px(pr.vah)}`); line(pr.val, "rgba(226,232,240,.45)", [2, 4], `VAL ${px(pr.val)}`);
+    }
+    const x0 = X(lb.time - 10 * S.tf), xs = x0 === null ? W * 0.6 : Math.max(0, x0);
+    const seg = (p, col, lab, dash) => { const y = Y(p); if (y === null) return; ctx.strokeStyle = col; ctx.lineWidth = 1.4 * hr; ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(xs, y); ctx.lineTo(W, y); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = col; ctx.fillText(lab, xs + 2 * hr, y - 3 * vr); };
+    // Orderbuch-Wände, vermutete Stopp-Cluster, geschätzte Liquidationen
+    if (fl.book) for (const w of fl.book.walls.slice(0, 6)) seg(w.p, w.side > 0 ? "rgba(56,189,248,.85)" : "rgba(251,146,60,.85)", `${w.side > 0 ? "Bid" : "Ask"}-Wand ${Math.round(w.usd / 1000)}k $${w.persist >= 0.8 ? " · steht" : ""}`);
+    for (const z of (fl.stops || []).slice(0, 6)) seg(z.p, z.side > 0 ? "rgba(255,30,86,.6)" : "rgba(0,255,102,.6)", z.side > 0 ? "Buy-Stops vermutet ↑" : "Sell-Stops vermutet ↓", [3 * hr, 3 * hr]);
+    for (const z of ((fl.liquidations && fl.liquidations.zones) || []).slice(0, 5)) seg(z.p, "rgba(217,70,239,.8)", `${z.side > 0 ? "Short" : "Long"}-Liquidationen geschätzt ${Math.round(z.usd / 1000)}k $`, [1 * hr, 3 * hr]);
+    // Ereignisse: Sweep, Absorption, Divergenz, Wechsel
+    const byT = new Map(bars.map((b) => [b.time, b])), SYM = { Sweep: "⚡", Absorption: "■", Divergenz: "◆", Wechsel: "⇄" };
+    for (const e of fl.events || []) { const b = byT.get(Math.floor(e.t / S.tf) * S.tf) || (S.tf < 3600 ? byT.get(e.t + 3600 - S.tf) : null); if (!b) continue; const x = ts.timeToCoordinate(chartTime(b.time)); if (x === null) continue;
+      const y = Y(e.dir > 0 ? b.low : b.high); if (y === null) continue; ctx.fillStyle = e.dir > 0 ? "rgba(0,255,102,.95)" : "rgba(255,30,86,.95)"; ctx.fillText(SYM[e.kind] || "•", x * hr - 4 * hr, e.dir > 0 ? y + 14 * vr : y - 6 * vr); }
+    // Vorhersage
+    const pd = fl.prediction;
+    if (pd) { const up = pd.p, txt = `MEGAMIND v2 · nächste ${pd.horizonH} h: ${up >= 0.5 ? "↑ " + Math.round(up * 100) : "↓ " + Math.round((1 - up) * 100)} %${pd.dir ? (pd.dir > 0 ? " → Long" : " → Short") : " → kein Trade"} · ${pd.why || ""}`;
+      ctx.font = `${11 * vr}px ui-sans-serif, system-ui, sans-serif`; const tw = ctx.measureText(txt).width; ctx.fillStyle = "rgba(11,13,16,.82)"; ctx.fillRect(8 * hr, 26 * vr, tw + 12 * hr, 18 * vr); ctx.fillStyle = pd.dir > 0 ? "#7DFFB0" : pd.dir < 0 ? "#FF8FA8" : "#E2E8F0"; ctx.fillText(txt, 14 * hr, 39 * vr); ctx.font = `${10.5 * vr}px ui-sans-serif, system-ui, sans-serif`; }
+  }
+
   // Overlay: Zonen, Trendband, Trade-Level, Projektion (direkt auf die Zeichenfläche – kein setData pro Tick)
   const overlay = {
-    zones: [], proj: null, trade: null, ribbon: null, dw: null, _c: null, _s: null, _req: null,
+    zones: [], proj: null, trade: null, ribbon: null, dw: null, flow: null, _c: null, _s: null, _req: null,
     attached(p) { this._c = p.chart; this._s = p.series; this._req = p.requestUpdate; }, detached() {}, updateAllViews() {},
     update() { if (this._req) this._req(); },
     paneViews() {
@@ -5051,6 +5159,7 @@ const EXAMPLES = {
       const ts = this._c.timeScale(), s = this._s;
       const Y = (p) => { const y = s.priceToCoordinate(p); return y === null ? null : y * vr; };
       ctx.font = `${10.5 * vr}px ui-sans-serif, system-ui, sans-serif`;
+      if (this.flow) drawFlow(this.flow, ctx, hr, vr, W, H, ts, Y);
       // Trendband (Marktstruktur je Kerze)
       const rb = this.ribbon, vis = ts.getVisibleLogicalRange();
       if (rb && vis) {
@@ -5187,6 +5296,7 @@ const EXAMPLES = {
       }
       if (token !== loadToken) return;
       histCache.set(cacheKey(), bars); renderQuote(); // Kurs oben rechts zum neuen Markt
+      overlay.flow = null; if (flowWanted()) loadFlow(true); else if (!FLOW_MK[S.market]) flowData = null;
       pollTimer = setInterval(() => poll(false), src.id === "binance" ? 30000 : src.pollMs);
       setupStream();
     } catch (e) {
@@ -5462,7 +5572,10 @@ const EXAMPLES = {
     subS.macdH.setData(show === "macd" ? pad(rows.map((r) => (na(r.macdHist) ? { time: chartTime(r.time) } : { time: chartTime(r.time), value: r.macdHist, color: r.macdHist >= 0 ? "rgba(0,255,102,.6)" : "rgba(255,30,86,.6)" }))) : []);
     subS.macdL.setData(show === "macd" ? L("macdLine") : []); subS.macdS.setData(show === "macd" ? L("macdSignal") : []);
     subS.atr.setData(show === "atr" ? L("atr") : []);
-    $("subLabel").textContent = show === "rsi" ? "RSI 14 · 30 / 70" : show === "macd" ? "MACD 12/26/9 · Histogramm, Linie, Signal" : show === "atr" ? "ATR 14" : "";
+    const fd = flowSeries(rows); // MEGAMIND v2: CVD / Delta aus echten Aggressor-Daten des Stellvertreters (1h)
+    subS.cvd.setData(show === "cvd" && fd ? pad(fd.map((x) => (x.c === null ? { time: x.time } : { time: x.time, value: x.c }))) : []);
+    subS.dlt.setData(show === "delta" && fd ? pad(fd.map((x) => (x.d === null ? { time: x.time } : { time: x.time, value: x.d, color: x.d >= 0 ? "rgba(0,255,102,.6)" : "rgba(255,30,86,.6)" }))) : []);
+    $("subLabel").textContent = show === "rsi" ? "RSI 14 · 30 / 70" : show === "macd" ? "MACD 12/26/9 · Histogramm, Linie, Signal" : show === "atr" ? "ATR 14" : show === "cvd" || show === "delta" ? (fd ? `${show === "cvd" ? "CVD (kumuliertes Delta)" : "Delta je Stunde"} · aggressive Käufe − Verkäufe in USD · ${flowData.symbols.join("+")} (Stellvertreter)` : "CVD/Delta: nur Gold und EUR/USD mit Server – Daten werden geladen …") : "";
     const r = chart.timeScale().getVisibleLogicalRange(); if (r && show !== "off") { syncing = true; sub.timeScale().setVisibleLogicalRange(r); syncing = false; }
   }
   function computeActiveTrade(closed) {
@@ -6156,7 +6269,7 @@ const EXAMPLES = {
   });
   function renderTfSeg() { $("tfSeg").innerHTML = CHART_TFS.map((tf) => `<button type="button" data-tf="${tf}" aria-pressed="${tf === S.tf}">${TF_LABEL[tf]}</button>`).join(""); }
   $("tfSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-tf]"); if (!b || +b.dataset.tf === S.tf) return; S.tf = +b.dataset.tf; save(); renderTfSeg(); setupStream(); loadChart(); });
-  const IND = [["ema9", "EMA 9"], ["ema20", "EMA 20"], ["ema50", "EMA 50"], ["ema200", "EMA 200"], ["vwap", "VWAP"], ["vol", "Volumen"], ["struct", "Struktur/BOS"], ["zones", "S/R-Zonen"], ["trend", "Trendband"], ["patterns", "Muster"], ["signals", "Signale"], ["levels", "Trade-Level"], ["proj", "Projektion"]];
+  const IND = [["ema9", "EMA 9"], ["ema20", "EMA 20"], ["ema50", "EMA 50"], ["ema200", "EMA 200"], ["vwap", "VWAP"], ["vol", "Volumen"], ["struct", "Struktur/BOS"], ["zones", "S/R-Zonen"], ["trend", "Trendband"], ["patterns", "Muster"], ["signals", "Signale"], ["levels", "Trade-Level"], ["proj", "Projektion"], ["flow", "Order Flow (Gen 2)"]];
   const plainView = () => IND.every(([k]) => !S.ind[k]);
   function renderInd() { $("indChips").innerHTML = `<span class="chip" role="button" tabindex="0" data-ind="__plain" aria-pressed="${plainView()}">eToro-Ansicht (nur Kerzen)</span>` + IND.map(([k, l]) => `<span class="chip" role="button" tabindex="0" data-ind="${k}" aria-pressed="${!!S.ind[k]}">${l}</span>`).join(""); }
   $("indChips").addEventListener("click", (e) => {
@@ -6164,11 +6277,11 @@ const EXAMPLES = {
     if (c.dataset.ind === "__plain") { // alle Ebenen aus (wie eToro) – erneut tippen stellt die vorherige Auswahl wieder her
       if (plainView()) S.ind = Object.assign({}, S.indPrev || DEF.ind); else { S.indPrev = Object.assign({}, S.ind); for (const [k] of IND) S.ind[k] = false; }
     } else S.ind[c.dataset.ind] = !S.ind[c.dataset.ind];
-    save(); renderInd();
+    save(); renderInd(); if (c.dataset.ind === "flow" || c.dataset.ind === "__plain") { overlay.flow = S.ind.flow && flowData && flowData.market === S.market ? flowData : null; loadFlow(true); }
     if (lastRun) { const vb = viewBars(), closed = lastClosedArr || vb.filter((b) => isClosed(b)), f = formingBar(); render(closed, f, params()); renderLive(); }
   });
   $("subSel").value = S.sub;
-  $("subSel").addEventListener("change", (e) => { S.sub = e.target.value; save(); if (lastRun) { const f = formingBar(); renderSub(lastRun.rows, f); } });
+  $("subSel").addEventListener("change", (e) => { S.sub = e.target.value; save(); if (lastRun) { const f = formingBar(); renderSub(lastRun.rows, f); } if (S.sub === "cvd" || S.sub === "delta") loadFlow(true); });
   // Vergleichs-Chart Spot-Gold: offizielles TradingView-Widget (Einbettung mit Quellenhinweis), nur Anzeige – keine Datenquelle der Bots
   const TV_IV = { 60: "1", 300: "5", 900: "15", 1800: "30", 3600: "60", 14400: "240", 86400: "D", 604800: "W" };
   function openTv() {
@@ -6238,7 +6351,7 @@ const EXAMPLES = {
     MMUI = window.TOIMegamindUI.init({ D, TOI, PAT, MM, Learn, Risk, Lab, TF_LABEL, go, toast, esc, fmtT, eur, px, ago, nowS,
       research: () => RESEARCH, killSwitch: () => !!S.killSwitch, eurusd: () => EURUSD, costFor: (mk) => { const c = costFor(mk); return { spread: c.spread || 0, slippage: c.slippage || 0, commissionPct: c.commissionPct || 0, slipPct: c.commissionPct ? 0.02 : 0 }; },
       liveAnalysis, setDraw, analysisState: () => analysis, focusPattern, findPatternInChart, agentChanged: () => { if (S.mmDraw && curView === "chart") liveAnalysis(false); },
-      server: () => (BOTS ? BOTS.aggregate() : null), go2: (v) => go(v),
+      server: () => (BOTS ? BOTS.aggregate() : null), go2: (v) => go(v), flow: () => flowData, flowErr: () => flowErr, loadFlow, market: () => S.market, serverUrl,
       chartSummary: () => {
         if (!lastRun || !lastClosedArr) return null;
         const r = lastRun.rows[lastRun.rows.length - 1], reg = Lab.regimes(lastClosedArr.slice(-400))[Math.min(399, lastClosedArr.length - 1)];

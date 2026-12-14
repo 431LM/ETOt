@@ -16,6 +16,7 @@ function testServer() {
       try {
         if (u.pathname === "/api/overview") { res.writeHead(200, h); return res.end(JSON.stringify({ version: "test", now: Math.floor(Date.now() / 1000), killSwitch: false, bots: [] })); }
         if (u.pathname === "/api/trades") { res.writeHead(200, h); return res.end(JSON.stringify({ trades: [], bots: [] })); }
+        if (u.pathname === "/api/flow") { res.writeHead(200, h); return res.end(JSON.stringify({ error: "Order Flow nicht im Test-Server" })); }
         if (u.pathname !== "/api/bars") { res.writeHead(404, h); return res.end('{"error":"nicht im Test-Server"}'); }
         const k = await (await fetch(`https://data-api.binance.vision/api/v3/klines?symbol=PAXGUSDT&interval=${IV[u.searchParams.get("tf")]}&limit=${Math.min(1000, +u.searchParams.get("n") || 300)}`)).json();
         res.writeHead(200, h); res.end(JSON.stringify({ source: "Test (PAXG)", bars: k.map((a) => ({ time: a[0] / 1000, open: +a[1], high: +a[2], low: +a[3], close: +a[4], volume: +a[5] })) }));

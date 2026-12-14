@@ -35,7 +35,7 @@
     tp1R: 1, tp2R: 2, tp3R: 3, tp4R: 4, projBars: 30, volValidPct: 90,
     useHtf: true, useVola: true, goldHours: true, usePatterns: false, trigRetest: false, projLive: true, patternNames: false,
     twelveKey: "", notify: false, refs: {}, memMode: "server", sub: "rsi", panel: true, killSwitch: false, limits: {}, mmDraw: false, area: "GOLD", navWide: false,
-    ind: { ema9: true, ema20: true, ema50: true, ema200: true, vwap: true, vol: true, struct: true, zones: true, patterns: true, proj: true, levels: true, signals: true, trend: true },
+    ind: { ema9: true, ema20: true, ema50: true, ema200: true, vwap: true, vol: true, struct: true, zones: true, patterns: true, proj: true, levels: true, signals: true, trend: true, flow: true },
     watch: ["GOLD", "XAUT", "BTC", "ETH"], radarTfs: [900, 3600, 14400, 86400], rCat: "alle", rSort: "beste", rMkt: "", rTf: "",
   };
   const store = {
@@ -57,6 +57,7 @@
     return s;
   }
   let S = loadSettings();
+  if (S.ind && S.ind.flow === undefined) S.ind.flow = true; // MEGAMIND v2: Order-Flow-Ebene ab Start sichtbar (Gold, EUR/USD)
   const save = () => store.set("toi.settings", S);
 
   // ═══════════════ Hilfen ═══════════════
@@ -250,6 +251,7 @@
     macdH: sub.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false }),
     macdL: sub.addLineSeries(lo("#22c3e6")), macdS: sub.addLineSeries(lo("#f2a33a")),
     atr: sub.addLineSeries(lo("#b07cf0", 1.5, { lastValueVisible: true })),
+    cvd: sub.addLineSeries(lo("#38bdf8", 1.5, { lastValueVisible: true, priceFormat: { type: "volume" } })), dlt: sub.addHistogramSeries({ priceLineVisible: false, lastValueVisible: false, priceFormat: { type: "volume" } }),
   };
   for (const v of [30, 50, 70]) subS.rsi.createPriceLine({ price: v, color: v === 50 ? "#23272F" : "#2A2F3A", lineWidth: 1, lineStyle: LWC.LineStyle.Dashed, axisLabelVisible: false });
   // Zeitachsen koppeln
@@ -261,9 +263,78 @@
   $("chartMain").addEventListener("touchstart", () => { subActive = false; }, { passive: true });
   sub.timeScale().subscribeVisibleLogicalRangeChange((r) => { if (syncing || !r || !subActive) return; syncing = true; chart.timeScale().setVisibleLogicalRange(r); syncing = false; });
 
+  // ═══════════════ MEGAMIND v2 · Order Flow (Gen 2) – Daten vom Server (/api/flow) ═══════════════
+  const FLOW_MK = { GOLD: 1, EURUSD: 1 };
+  let flowData = null, flowAt = 0, flowErr = null, flowTry = 0, flowTryMk = null, flowBusy = false;
+  const flowWanted = () => FLOW_MK[S.market] && (S.ind.flow || S.sub === "cvd" || S.sub === "delta" || (MMUI && MMUI.wantsFlow && MMUI.wantsFlow()));
+  async function loadFlow(force) {
+    if (!FLOW_MK[S.market]) { if (flowData) { flowData = null; overlay.flow = null; overlay.update(); } return null; }
+    if (!flowWanted() && !force) return flowData;
+    if (!force && flowData && flowData.market === S.market && Date.now() - flowAt < 30000) return flowData;
+    // Kein Dauerfeuer: nach einem Versuch (auch Fehler) frühestens nach 30 s erneut, außer bei Marktwechsel
+    if (flowBusy || (flowTryMk === S.market && Date.now() - flowTry < (force ? 3000 : 30000))) return flowData;
+    flowBusy = true; flowTry = Date.now(); flowTryMk = S.market;
+    try {
+      const r = await fetch(`${serverUrl()}/api/flow?market=${S.market}&tf=3600`, { cache: "no-store" }), j = await r.json();
+      if (!r.ok || j.error) throw new Error(j.error || "HTTP " + r.status);
+      if (j.market !== S.market) return flowData;
+      flowData = j; flowAt = Date.now(); flowErr = null;
+    } catch (e) { flowErr = String(e.message || e); } finally { flowBusy = false; }
+    overlay.flow = S.ind.flow && flowData && flowData.market === S.market ? flowData : null; overlay.update();
+    if ((S.sub === "cvd" || S.sub === "delta") && lastRun) renderSub(lastRun.rows, formingBar());
+    if (MMUI && MMUI.flowChanged) MMUI.flowChanged();
+    return flowData;
+  }
+  setInterval(() => { if (flowWanted()) loadFlow(false); }, 30000);
+  /** CVD/Delta je Chart-Kerze (Stunden-Daten des Stellvertreters, bei kleineren Zeiteinheiten die laufende Stunde) */
+  function flowSeries(rows) {
+    if (!flowData || flowData.market !== S.market || !flowData.cvd || !flowData.cvd.length) return null;
+    const h = flowData.cvd, tf = S.tf; let k = 0;
+    return rows.map((r) => { const t0 = r.time, t1 = r.time + tf; let d = 0, c = null, any = false;
+      if (tf >= 3600) { for (const x of h) if (x.t >= t0 && x.t < t1) { d += x.d; c = x.c; any = true; } }
+      else { while (k < h.length - 1 && h[k + 1].t <= t0) k++; const x = h[k]; if (x && x.t <= t0 && t0 < x.t + 3600) { d = x.d; c = x.c; any = true; } }
+      return { time: chartTime(r.time), d: any ? d : null, c: any ? c : null }; });
+  }
+  function drawFlow(fl, ctx, hr, vr, W, H, ts, Y) {
+    if (fl.market !== S.market || !bars.length) return;
+    const lb = bars[bars.length - 1], xl = ts.timeToCoordinate(chartTime(lb.time)), bs = (ts.options().barSpacing || 6) * hr;
+    const X = (t) => (xl === null ? null : xl * hr + ((t - lb.time) / S.tf - 0.5) * bs);
+    // Liquiditäts-Heatmap: sichtbare Limit-Orders über die Zeit (15-s-Schnappschüsse)
+    const hm = fl.heatmap;
+    if (hm && hm.z && hm.z.length) {
+      const dt = hm.t.length > 1 ? (hm.t[hm.t.length - 1] - hm.t[0]) / (hm.t.length - 1) : 15, cw = Math.max(1, dt / S.tf * bs);
+      for (let c = 0; c < hm.z.length; c++) { const x = X(hm.t[c]); if (x === null || x < -cw || x > W) continue; const row = hm.z[c];
+        for (let j = 0; j < hm.rows; j++) { const v = +row[j]; if (v < 2) continue; const p = hm.p0 + j * hm.step, y1 = Y(p), y2 = Y(p + hm.step); if (y1 === null || y2 === null) continue;
+          ctx.fillStyle = v >= 7 ? `rgba(250,204,21,${0.25 + v * 0.05})` : `rgba(56,189,248,${0.06 + v * 0.05})`; ctx.fillRect(x, Math.min(y1, y2), cw + 0.5, Math.max(1, Math.abs(y2 - y1))); } }
+    }
+    // Volume Profile (rechts): Käufer grün, Verkäufer rot; POC, Value Area
+    const pr = fl.profile;
+    if (pr && pr.bins && pr.bins.length) {
+      const mx = Math.max(...pr.bins.map((b) => b[1])), PW = Math.min(W * 0.22, 180 * hr), step = pr.bins.length > 1 ? Math.abs(pr.bins[1][0] - pr.bins[0][0]) : 1;
+      for (const [p, v, buy] of pr.bins) { const y1 = Y(p - step / 2), y2 = Y(p + step / 2); if (y1 === null || y2 === null) continue; const top = Math.min(y1, y2), h = Math.max(1, Math.abs(y2 - y1) - 0.5), w = v / mx * PW, wb = v > 0 ? w * buy / v : 0;
+        const inVA = p <= pr.vah && p >= pr.val; ctx.fillStyle = inVA ? "rgba(0,255,102,.30)" : "rgba(0,255,102,.16)"; ctx.fillRect(W - w, top, wb, h); ctx.fillStyle = inVA ? "rgba(255,30,86,.30)" : "rgba(255,30,86,.16)"; ctx.fillRect(W - w + wb, top, w - wb, h); }
+      const line = (p, col, dash, lab) => { const y = Y(p); if (y === null) return; ctx.strokeStyle = col; ctx.lineWidth = 1.2 * hr; ctx.setLineDash(dash.map((d) => d * hr)); ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = col; ctx.fillText(lab, W - PW - 70 * hr, y - 3 * vr); };
+      line(pr.poc, "rgba(250,204,21,.9)", [6, 3], `POC ${px(pr.poc)}`); line(pr.vah, "rgba(226,232,240,.45)", [2, 4], `VAH ${px(pr.vah)}`); line(pr.val, "rgba(226,232,240,.45)", [2, 4], `VAL ${px(pr.val)}`);
+    }
+    const x0 = X(lb.time - 10 * S.tf), xs = x0 === null ? W * 0.6 : Math.max(0, x0);
+    const seg = (p, col, lab, dash) => { const y = Y(p); if (y === null) return; ctx.strokeStyle = col; ctx.lineWidth = 1.4 * hr; ctx.setLineDash(dash || []); ctx.beginPath(); ctx.moveTo(xs, y); ctx.lineTo(W, y); ctx.stroke(); ctx.setLineDash([]); ctx.fillStyle = col; ctx.fillText(lab, xs + 2 * hr, y - 3 * vr); };
+    // Orderbuch-Wände, vermutete Stopp-Cluster, geschätzte Liquidationen
+    if (fl.book) for (const w of fl.book.walls.slice(0, 6)) seg(w.p, w.side > 0 ? "rgba(56,189,248,.85)" : "rgba(251,146,60,.85)", `${w.side > 0 ? "Bid" : "Ask"}-Wand ${Math.round(w.usd / 1000)}k $${w.persist >= 0.8 ? " · steht" : ""}`);
+    for (const z of (fl.stops || []).slice(0, 6)) seg(z.p, z.side > 0 ? "rgba(255,30,86,.6)" : "rgba(0,255,102,.6)", z.side > 0 ? "Buy-Stops vermutet ↑" : "Sell-Stops vermutet ↓", [3 * hr, 3 * hr]);
+    for (const z of ((fl.liquidations && fl.liquidations.zones) || []).slice(0, 5)) seg(z.p, "rgba(217,70,239,.8)", `${z.side > 0 ? "Short" : "Long"}-Liquidationen geschätzt ${Math.round(z.usd / 1000)}k $`, [1 * hr, 3 * hr]);
+    // Ereignisse: Sweep, Absorption, Divergenz, Wechsel
+    const byT = new Map(bars.map((b) => [b.time, b])), SYM = { Sweep: "⚡", Absorption: "■", Divergenz: "◆", Wechsel: "⇄" };
+    for (const e of fl.events || []) { const b = byT.get(Math.floor(e.t / S.tf) * S.tf) || (S.tf < 3600 ? byT.get(e.t + 3600 - S.tf) : null); if (!b) continue; const x = ts.timeToCoordinate(chartTime(b.time)); if (x === null) continue;
+      const y = Y(e.dir > 0 ? b.low : b.high); if (y === null) continue; ctx.fillStyle = e.dir > 0 ? "rgba(0,255,102,.95)" : "rgba(255,30,86,.95)"; ctx.fillText(SYM[e.kind] || "•", x * hr - 4 * hr, e.dir > 0 ? y + 14 * vr : y - 6 * vr); }
+    // Vorhersage
+    const pd = fl.prediction;
+    if (pd) { const up = pd.p, txt = `MEGAMIND v2 · nächste ${pd.horizonH} h: ${up >= 0.5 ? "↑ " + Math.round(up * 100) : "↓ " + Math.round((1 - up) * 100)} %${pd.dir ? (pd.dir > 0 ? " → Long" : " → Short") : " → kein Trade"} · ${pd.why || ""}`;
+      ctx.font = `${11 * vr}px ui-sans-serif, system-ui, sans-serif`; const tw = ctx.measureText(txt).width; ctx.fillStyle = "rgba(11,13,16,.82)"; ctx.fillRect(8 * hr, 26 * vr, tw + 12 * hr, 18 * vr); ctx.fillStyle = pd.dir > 0 ? "#7DFFB0" : pd.dir < 0 ? "#FF8FA8" : "#E2E8F0"; ctx.fillText(txt, 14 * hr, 39 * vr); ctx.font = `${10.5 * vr}px ui-sans-serif, system-ui, sans-serif`; }
+  }
+
   // Overlay: Zonen, Trendband, Trade-Level, Projektion (direkt auf die Zeichenfläche – kein setData pro Tick)
   const overlay = {
-    zones: [], proj: null, trade: null, ribbon: null, dw: null, _c: null, _s: null, _req: null,
+    zones: [], proj: null, trade: null, ribbon: null, dw: null, flow: null, _c: null, _s: null, _req: null,
     attached(p) { this._c = p.chart; this._s = p.series; this._req = p.requestUpdate; }, detached() {}, updateAllViews() {},
     update() { if (this._req) this._req(); },
     paneViews() {
@@ -275,6 +346,7 @@
       const ts = this._c.timeScale(), s = this._s;
       const Y = (p) => { const y = s.priceToCoordinate(p); return y === null ? null : y * vr; };
       ctx.font = `${10.5 * vr}px ui-sans-serif, system-ui, sans-serif`;
+      if (this.flow) drawFlow(this.flow, ctx, hr, vr, W, H, ts, Y);
       // Trendband (Marktstruktur je Kerze)
       const rb = this.ribbon, vis = ts.getVisibleLogicalRange();
       if (rb && vis) {
@@ -411,6 +483,7 @@
       }
       if (token !== loadToken) return;
       histCache.set(cacheKey(), bars); renderQuote(); // Kurs oben rechts zum neuen Markt
+      overlay.flow = null; if (flowWanted()) loadFlow(true); else if (!FLOW_MK[S.market]) flowData = null;
       pollTimer = setInterval(() => poll(false), src.id === "binance" ? 30000 : src.pollMs);
       setupStream();
     } catch (e) {
@@ -686,7 +759,10 @@
     subS.macdH.setData(show === "macd" ? pad(rows.map((r) => (na(r.macdHist) ? { time: chartTime(r.time) } : { time: chartTime(r.time), value: r.macdHist, color: r.macdHist >= 0 ? "rgba(0,255,102,.6)" : "rgba(255,30,86,.6)" }))) : []);
     subS.macdL.setData(show === "macd" ? L("macdLine") : []); subS.macdS.setData(show === "macd" ? L("macdSignal") : []);
     subS.atr.setData(show === "atr" ? L("atr") : []);
-    $("subLabel").textContent = show === "rsi" ? "RSI 14 · 30 / 70" : show === "macd" ? "MACD 12/26/9 · Histogramm, Linie, Signal" : show === "atr" ? "ATR 14" : "";
+    const fd = flowSeries(rows); // MEGAMIND v2: CVD / Delta aus echten Aggressor-Daten des Stellvertreters (1h)
+    subS.cvd.setData(show === "cvd" && fd ? pad(fd.map((x) => (x.c === null ? { time: x.time } : { time: x.time, value: x.c }))) : []);
+    subS.dlt.setData(show === "delta" && fd ? pad(fd.map((x) => (x.d === null ? { time: x.time } : { time: x.time, value: x.d, color: x.d >= 0 ? "rgba(0,255,102,.6)" : "rgba(255,30,86,.6)" }))) : []);
+    $("subLabel").textContent = show === "rsi" ? "RSI 14 · 30 / 70" : show === "macd" ? "MACD 12/26/9 · Histogramm, Linie, Signal" : show === "atr" ? "ATR 14" : show === "cvd" || show === "delta" ? (fd ? `${show === "cvd" ? "CVD (kumuliertes Delta)" : "Delta je Stunde"} · aggressive Käufe − Verkäufe in USD · ${flowData.symbols.join("+")} (Stellvertreter)` : "CVD/Delta: nur Gold und EUR/USD mit Server – Daten werden geladen …") : "";
     const r = chart.timeScale().getVisibleLogicalRange(); if (r && show !== "off") { syncing = true; sub.timeScale().setVisibleLogicalRange(r); syncing = false; }
   }
   function computeActiveTrade(closed) {
@@ -1380,7 +1456,7 @@
   });
   function renderTfSeg() { $("tfSeg").innerHTML = CHART_TFS.map((tf) => `<button type="button" data-tf="${tf}" aria-pressed="${tf === S.tf}">${TF_LABEL[tf]}</button>`).join(""); }
   $("tfSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-tf]"); if (!b || +b.dataset.tf === S.tf) return; S.tf = +b.dataset.tf; save(); renderTfSeg(); setupStream(); loadChart(); });
-  const IND = [["ema9", "EMA 9"], ["ema20", "EMA 20"], ["ema50", "EMA 50"], ["ema200", "EMA 200"], ["vwap", "VWAP"], ["vol", "Volumen"], ["struct", "Struktur/BOS"], ["zones", "S/R-Zonen"], ["trend", "Trendband"], ["patterns", "Muster"], ["signals", "Signale"], ["levels", "Trade-Level"], ["proj", "Projektion"]];
+  const IND = [["ema9", "EMA 9"], ["ema20", "EMA 20"], ["ema50", "EMA 50"], ["ema200", "EMA 200"], ["vwap", "VWAP"], ["vol", "Volumen"], ["struct", "Struktur/BOS"], ["zones", "S/R-Zonen"], ["trend", "Trendband"], ["patterns", "Muster"], ["signals", "Signale"], ["levels", "Trade-Level"], ["proj", "Projektion"], ["flow", "Order Flow (Gen 2)"]];
   const plainView = () => IND.every(([k]) => !S.ind[k]);
   function renderInd() { $("indChips").innerHTML = `<span class="chip" role="button" tabindex="0" data-ind="__plain" aria-pressed="${plainView()}">eToro-Ansicht (nur Kerzen)</span>` + IND.map(([k, l]) => `<span class="chip" role="button" tabindex="0" data-ind="${k}" aria-pressed="${!!S.ind[k]}">${l}</span>`).join(""); }
   $("indChips").addEventListener("click", (e) => {
@@ -1388,11 +1464,11 @@
     if (c.dataset.ind === "__plain") { // alle Ebenen aus (wie eToro) – erneut tippen stellt die vorherige Auswahl wieder her
       if (plainView()) S.ind = Object.assign({}, S.indPrev || DEF.ind); else { S.indPrev = Object.assign({}, S.ind); for (const [k] of IND) S.ind[k] = false; }
     } else S.ind[c.dataset.ind] = !S.ind[c.dataset.ind];
-    save(); renderInd();
+    save(); renderInd(); if (c.dataset.ind === "flow" || c.dataset.ind === "__plain") { overlay.flow = S.ind.flow && flowData && flowData.market === S.market ? flowData : null; loadFlow(true); }
     if (lastRun) { const vb = viewBars(), closed = lastClosedArr || vb.filter((b) => isClosed(b)), f = formingBar(); render(closed, f, params()); renderLive(); }
   });
   $("subSel").value = S.sub;
-  $("subSel").addEventListener("change", (e) => { S.sub = e.target.value; save(); if (lastRun) { const f = formingBar(); renderSub(lastRun.rows, f); } });
+  $("subSel").addEventListener("change", (e) => { S.sub = e.target.value; save(); if (lastRun) { const f = formingBar(); renderSub(lastRun.rows, f); } if (S.sub === "cvd" || S.sub === "delta") loadFlow(true); });
   // Vergleichs-Chart Spot-Gold: offizielles TradingView-Widget (Einbettung mit Quellenhinweis), nur Anzeige – keine Datenquelle der Bots
   const TV_IV = { 60: "1", 300: "5", 900: "15", 1800: "30", 3600: "60", 14400: "240", 86400: "D", 604800: "W" };
   function openTv() {
@@ -1462,7 +1538,7 @@
     MMUI = window.TOIMegamindUI.init({ D, TOI, PAT, MM, Learn, Risk, Lab, TF_LABEL, go, toast, esc, fmtT, eur, px, ago, nowS,
       research: () => RESEARCH, killSwitch: () => !!S.killSwitch, eurusd: () => EURUSD, costFor: (mk) => { const c = costFor(mk); return { spread: c.spread || 0, slippage: c.slippage || 0, commissionPct: c.commissionPct || 0, slipPct: c.commissionPct ? 0.02 : 0 }; },
       liveAnalysis, setDraw, analysisState: () => analysis, focusPattern, findPatternInChart, agentChanged: () => { if (S.mmDraw && curView === "chart") liveAnalysis(false); },
-      server: () => (BOTS ? BOTS.aggregate() : null), go2: (v) => go(v),
+      server: () => (BOTS ? BOTS.aggregate() : null), go2: (v) => go(v), flow: () => flowData, flowErr: () => flowErr, loadFlow, market: () => S.market, serverUrl,
       chartSummary: () => {
         if (!lastRun || !lastClosedArr) return null;
         const r = lastRun.rows[lastRun.rows.length - 1], reg = Lab.regimes(lastClosedArr.slice(-400))[Math.min(399, lastClosedArr.length - 1)];

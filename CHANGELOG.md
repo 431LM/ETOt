@@ -1,5 +1,37 @@
 # Changelog
 
+## 4.22.0 – 2026-12-14 (MEGAMIND v2 · Gen 2: Order Flow und lernende Vorhersage)
+* Vorgabe: MEGAMIND soll Order Flow und Marktstruktur lernen und als „Vorhersager auf Gen-2-Stufe“ aktiv rechnen und handeln, für Gold und EUR/USD.
+* Datenquelle: eToro liefert kein Volumen, kein Orderbuch und keine Trades. Deshalb nutzt der Server öffentliche Binance-Marktdaten von Stellvertretern: Gold = PAXG/USDT + XAUT/USDT (tokenisiertes Gold), EUR/USD = EUR/USDT. Das ist **nicht identisch** mit dem eToro-Instrument. Preise rechnet der Server mit dem Verhältnis zum eToro-Kurs auf die eToro-Skala um. Gehandelt und abgerechnet wird weiter auf eToro-Kursen.
+* Neu: `web/js/flow.js` (Analyse) und `server/flow-engine.js` (Sammler und Modell). Gesammelt werden: 1h-Kerzen mit Käufer-/Verkäufer-Volumen, Einzeltrades alle 5 s (6 h), Orderbuch alle 15 s (bis 1000 Stufen, 6 h). Open Interest, Funding, Long/Short-Verhältnis und Liquidationen von Binance-Futures kommen nur dazu, wenn der Server sie erreicht.
+* Was MEGAMIND v2 berechnet:
+  * Volume Profile mit POC, VAH/VAL (70 %), HVN/LVN.
+  * Footprint je 15 min: Bid/Ask je Preisstufe, Delta, diagonale Imbalances ≥ 3:1, gestapelte Imbalances.
+  * CVD mit Divergenzen; Delta je Kerze als z-Wert.
+  * Absorption (viel Volumen, kaum Bewegung) und Käufer↔Verkäufer-Wechsel.
+  * Vermutete Stopp-Cluster an Swing-Hochs/-Tiefs, gleichen Hochs/Tiefs und runden Zahlen; Liquidity Sweeps (Cluster abgeholt, Schluss zurück).
+  * Orderbuch: Wände (≥ 3× Median) mit Lebensdauer, gezogene Wände (möglicher Spoof), Ungleichgewicht ±0,25 %, Heatmap.
+  * Tape: große Trades (oberstes 1 %), Serien, Käuferanteil 5 min.
+  * Liquidationszonen aus dem Open-Interest-Anstieg × Hebel 10/25/50/100, sofern Futures-Daten da sind.
+  * Options-Flow und Gamma: Dafür gibt es keine freie, erlaubte Quelle. Die App zeigt das offen an und erfindet nichts.
+* Vorhersager: Eine logistische Regression mit 14 Merkmalen sagt die Richtung der nächsten 4 Stunden voraus. Sie lernt nach jeder Stunde aus dem eToro-Ergebnis. Bewegungen unter den Kosten zählen nicht. Beim Start trainiert sie vor, Kerze für Kerze ohne Blick in die Zukunft, auf etwa 4000 Stunden Stellvertreter-Historie. Die Ausgabe ist eine Modell-Wahrscheinlichkeit für die Richtung. Sie ist **keine Gewinnwahrscheinlichkeit**.
+* Zwei neue Paper-Bots (Dauerbetrieb, 100 € Einsatz, Spiegel auf das eToro-**Demo**konto):
+  * „MEGAMIND v2 · Gold Order Flow 1h“ mit 20× Hebel.
+  * „MEGAMIND v2 · EUR/USD Order Flow 1h“ mit 30× Hebel.
+  * Einstieg Long ab 58 %, Short ab 58 % für „fällt“. Stop hinter dem abgeholten Stopp-Cluster (1,2–2,5 ATR), sonst 2 ATR. Ziel 3R netto, spätestens nach 4 Kerzen raus.
+  * Risikoregeln wie bei allen Bots: Risk Engine, höchstens 3 Positionen, Kill-Switch bei 8 Verlusten in Folge bzw. 2000 € Drawdown, 50.000-$-Grenze.
+* Messung vor dem Start (1h, eToro-Kurse als Ergebnis, nach Kosten, ohne Blick in die Zukunft, etwa 6 Wochen):
+  * Gold: 220 Trades (etwa 7 je Handelstag), 60–61 % richtige Richtung, Ø +0,07 R, beide Hälften positiv.
+  * EUR/USD: 63,5 % richtige Richtung, aber Ø −0,04 R, weil die Kosten die kleinen Bewegungen auffressen.
+  * Vortraining auf Stellvertreter-Historie: Gold 57,7 % (3665 Vorhersagen), EUR/USD 60 % (3194).
+  * Auf 15m war beides negativ (Gold −0,1 R, EUR/USD −0,5 R), deshalb 1h.
+  * Das ist **kein Beleg**: Der Zeitraum ist kurz, und die Futures-Merkmale (Open Interest, Liquidationen) und Orderbuch-Merkmale fehlen in der Historie. Sie kommen erst live dazu. Kein Bot ist gewinnsicher.
+* Anzeige:
+  * Chart (Ebene „Order Flow (Gen 2)“, für Gold und EUR/USD): Liquiditäts-Heatmap, Volume Profile rechts mit Käufer-/Verkäuferanteil, POC/VAH/VAL, Wände, Stopp- und Liquidationszonen, Ereignis-Symbole und das Vorhersage-Kästchen.
+  * Unteres Fenster: neu „CVD (Order Flow)“ und „Delta“.
+  * MEGAMIND-Panel: neuer erster Reiter „Gen 2 · Order Flow“. Er zeigt Vorhersage und Gründe, wer kauft und wer verkauft, Profil, Orderbuch, Stopps und Liquidationen, Footprint, Tape, Open Interest/Funding und die gelernten Gewichte.
+  * Der Roboter unten rechts zeigt die aktuelle Vorhersage, z. B. „v2 ↓73%“.
+  * Daten unter `/api/flow?market=GOLD|EURUSD&tf=3600`.
 ## 4.21.3 – 2026-12-14 (EUR/USD-Bot handelt aktiv: 15m)
 * Vorgabe: „Der muss aktiv handeln, selbst wenn er nur 50 ct mitnimmt, Hauptsache Trades.“ Der EUR/USD-Bot handelt deshalb auf 15m-Kerzen mit RSI(2), Long und Short. Er steigt bei RSI(2) unter 20 bzw. über 80 ein (vorher 10/90). Einsatz bleibt 100 € × 30. Die Strategie ist fest, das Research wechselt sie nicht.
 * Neu in `bots.json`: `params` legt feste Strategie-Parameter je Bot fest. Weder Research noch Neustart stellen sie nach.

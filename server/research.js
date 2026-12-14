@@ -22,6 +22,7 @@ const ROOT = path.resolve(__dirname, "..");
 const TOI = require(path.join(ROOT, "web/toi-engine.js"));
 const D = require(path.join(ROOT, "web/js/data.js"));
 const Lab = require(path.join(ROOT, "web/js/lab.js"));
+require(path.join(__dirname, "../web/js/flow.js")); // Gen-2-Strategie registrieren (Bots mit fester Strategie)
 const ET = require(path.join(ROOT, "server/etoro.js"));
 /** Nur Long (Vorgabe 13.12. für die Multi-Markt-Bots): Short-Einstiege werden verworfen – wie live (ctx.blockDir). */
 function longOnly(S) { return Object.assign({}, S, { decide(w, i, pos) { const o = S.decide(w, i, pos); return o && o.side === "entry" && o.dir === -1 ? null : o; } }); }

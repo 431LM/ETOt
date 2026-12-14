@@ -1,5 +1,24 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## MEGAMIND v2 · Gen 2 Order Flow (4.22, 2026-12-14)
+
+Es gibt zwei neue Bots, die die Order-Flow-Vorhersage handeln: `megamind-gold` (Gold, 100 € × 20) und `megamind-eurusd` (EUR/USD, 100 € × 30). Beide laufen auf 1h im Dauerbetrieb und verwenden die Strategie `gen2-flow-3r`, fest eingestellt.
+
+* **Daten:** Binance-Spot-Stellvertreter, nicht das eToro-Instrument.
+  * Gold: PAXG/USDT + XAUT/USDT.
+  * EUR/USD: EUR/USDT.
+  * Kerzen mit Taker-Buy-Volumen, aggTrades und Orderbuch-Tiefe.
+  * Futures (Open Interest, Funding, Long/Short, Liquidationen) nur, wenn der Server `fapi.binance.com` erreicht. Er prüft das alle 6 h.
+* **Modell:** logistische Regression, 14 Merkmale (Delta-z, CVD-Steigung, Divergenz, Absorption, Wechsel, Sweep, POC-Abstand, Lage in der Value Area, Orderbuch, Wände, Stopp-Sog, OI, Tape, Momentum).
+  * Ziel: Richtung über 4 Kerzen, nur Bewegungen über den Kosten.
+  * Lernt nach jeder Stunde aus dem eToro-Schluss.
+  * Zustand liegt in `TOI_DATA/flow-<Markt>-3600.json`, die Stellvertreter-Kerzen in `bars-FLOW-<Symbol>-3600.json`.
+* **Handel:** Einstieg ab 58 % für eine Richtung. Stop hinter dem abgeholten Stopp-Cluster (1,2–2,5 ATR), sonst 2 ATR. Ziel 3R netto, höchstens 4 Kerzen. Ohne aktuelle Vorhersage gibt es keinen Einstieg.
+* **Messung vor dem Start (nach Kosten, kein Beleg):**
+  * Gold 1h: Ø +0,07 R bei 60–61 % richtiger Richtung, etwa 7 Trades je Handelstag.
+  * EUR/USD 1h: Ø −0,04 R bei 63,5 %.
+* **Ehrlich:** Die Wahrscheinlichkeiten sind Modellwerte, keine Gewinnwahrscheinlichkeiten. Für Options-Flow und Gamma gibt es keine freie, erlaubte Datenquelle, deshalb fehlen sie.
+
 ## Ausbruch-Scanner Aktien (4.21, 2026-12-14)
 
 - `server/scanner.js`, Takt 15 min, 34 US-Aktien bei eToro, 1h. API: `/api/scanner`, Kurzfassung in `/api/overview` (`scanner`).
