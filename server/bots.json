@@ -6,13 +6,12 @@
   "bots": [
     {
       "id": "gold-trend",
-      "name": "EUR/USD Long Daytrader 1h",
+      "name": "EUR/USD Long & Short Daytrader 1h",
       "market": "EURUSD",
-      "strategy": "turtle-donchian-3r",
+      "strategy": "rsi2-connors-3r",
       "tf": 3600,
       "mode": "always",
       "candidates": [
-        "rsi2-connors-3r",
         "toi-core-3r",
         "momentum-3r",
         "turtle-soup-3r",
@@ -31,9 +30,9 @@
       "resetReason": "Umstellung 13.12. (Vorgabe): nur noch 4 Gold-Bots; dieser Bot handelt EURUSD – nur Long, 100 € × 30 (Höchst-Hebel eToro), nur mit Research-Beleg nach Kosten, Daytrading.",
       "resetClearTotals": true,
       "requireQualified": false,
-      "longOnly": true,
+      "longOnly": false,
       "_replaced": "bis 13.12.2026: Gold Breakout Daytrader 1h (GOLD, turtle-donchian-3r, 60m)",
-      "_activeNote": "14.12. (Vorgabe): EUR/USD-Bot handelt sofort, ohne auf einen Research-Beleg zu warten. 100 € × 30, nur Long, Strategie Breakout 1h (turtle-donchian-3r; auf EUR/USD bisher beste: 18 WF-Trades, +0,13 R nach Kosten – NICHT belegt). Research darf zu einer belegten Strategie wechseln."
+      "_activeNote": "14.12. (Vorgabe „aggressiver“): RSI(2) 1h, Long UND Short (Short nur im bearishen Markt, with3R), 100 € × 30 (eToro-Höchsthebel EUR/USD), ohne Research-Beleg. Messung 42 Tage 1h: 24 Trades (~4/Woche), Ø +0,08 R nach Kosten – NICHT belegt; vorher Breakout nur Long: 18 Trades, Ø −0,27 R. Research darf zu einer belegten Strategie wechseln."
     },
     {
       "id": "gold-sweep",

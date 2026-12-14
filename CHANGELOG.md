@@ -1,5 +1,9 @@
 # Changelog
 
+## 4.21.2 – 2026-12-14 (EUR/USD-Bot aggressiver: RSI(2) Long & Short)
+* Vorgabe „aggressiver“: Der EUR/USD-Bot handelt jetzt RSI(2) auf 1h, Long und Short. Short nur, wenn der Markt bearish ist (Regel aller 3R-Strategien). Einsatz bleibt 100 € × 30, das ist der höchste Hebel bei eToro für EUR/USD.
+* Grund für RSI(2) (Messung der letzten 42 Tage, 1h, nach Kosten): Das ist die einzige Variante mit mehr Trades und Ø über 0: 24 Trades (~4 pro Woche), Ø +0,08 R. Das ist kein Beleg. Zum Vergleich: der bisherige Breakout nur Long hatte 18 Trades und Ø −0,27 R. Breakout Long & Short, 10er-Breakout und 15m brachten 5–25 Trades pro Woche, aber Ø −0,31 bis −0,53 R.
+* Short-Positionen gehen wie Long über den Demo-Spiegel auf das eToro-Demokonto.
 ## 4.21.1 – 2026-12-14 (Hauptchart: Gold ↔ EUR/USD)
 * Im Bereich GOLD gibt es im Hauptchart jetzt den Schalter „EUR/USD“ neben Gold (eToro) und Gold (XAUT). Die Kurse kommen von eToro über den Server, wie beim EUR/USD-Bot. Die Startseite zeigt im Bereich GOLD auch den EUR/USD-Bot.
 * EUR/USD wird mit 5 Nachkommastellen angezeigt: Kurs, Preisachse, Entry/SL/TP-Beschriftungen.
