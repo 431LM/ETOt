@@ -1,5 +1,13 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## Ausbruch-Scanner Aktien (4.21, 2026-12-14)
+
+- `server/scanner.js`, Takt 15 min, 34 US-Aktien bei eToro, 1h. API: `/api/scanner`, Kurzfassung in `/api/overview` (`scanner`).
+- Regel: `turtle-donchian-3r`, nur Long, `Lab.usFlat`, Kosten 0,075 % + 0,02 % je Seite. Treffer = Long-Signal auf der letzten abgeschlossenen Kerze mit Ausführung im Fenster 10–15 Uhr New York.
+- Beleg (gepoolt über alle Aktien): ≥ 60 Trades, Mittel > 0 R, beide Hälften > 0, t ≥ 2, ×2 Kosten > 0.
+- Handelt nicht. Erste Messung (14.12.): 444 Trades, Ø −0,19 R, t −5,1, also nicht qualifiziert.
+- Ein Bot, der Scanner-Treffer handelt, wäre erst sinnvoll, wenn der Beleg qualifiziert ist. Das muss der Nutzer freigeben.
+
 ## Stand 4.20 (2026-12-13) – 4 Gold-Bots, 6 Bots auf weiteren eToro-Märkten
 
 **Vorgaben des Nutzers:**

@@ -23,6 +23,7 @@ const Learn = require(path.join(ROOT, "web/js/learn.js"));
 const ET = require(path.join(ROOT, "server/etoro.js"));
 const KB = require(path.join(ROOT, "server/keybox.js"));
 const DEMO = require(path.join(ROOT, "server/etoro-demo.js"));
+const SCAN = require(path.join(ROOT, "server/scanner.js"));
 let keybox = null; // versiegelte eToro-Schlüssel (server/etoro-keys.sealed.json), Status ohne Werte
 
 const VERSION = "4.0.0";
@@ -231,6 +232,29 @@ async function collect() {
     catch (e) { log(`Kerzen sammeln ${m.id} ${tf / 60} min: ${String(e.message || e)}`); }
   }
 }
+// ───────────── Ausbruch-Scanner Aktien (nur Anzeige + Beleg, keine Orders) ─────────────
+let scanner = readJson(path.join(DATA, "scanner.json"), null), scanBusy = false;
+const scanBars = new Map();
+async function scanCycle() {
+  if (scanBusy || !ET.enabled() || CFG.scanner === false) return; scanBusy = true;
+  try {
+    const all = {}, fails = [];
+    for (const sym of SCAN.UNIVERSE) {
+      let b = scanBars.get(sym); if (!b) b = readJson(barsFile("SCAN-" + sym, SCAN.TF), []);
+      try { const fr = await ET.candles(SCAN.TF, b.length ? 30 : 1000, undefined, sym); const t0 = fr.length ? fr[0].time : Infinity; b = b.filter((x) => x.time < t0).concat(fr).slice(-3000); saveBars("SCAN-" + sym, SCAN.TF, fr); }
+      catch (e) { fails.push(`${sym}: ${String(e.message || e).slice(0, 80)}`); if (!b.length) { all[sym] = []; continue; } }
+      await new Promise((r) => setTimeout(r, 400)); // eToro-Abruflimit schonen (die Bots laden parallel)
+      scanBars.set(sym, b); all[sym] = b;
+    }
+    if (fails.length) log(`Scanner: ${fails.length} Abrufe fehlgeschlagen (nächster Versuch in 15 min) – ${fails.slice(0, 3).join(" · ")}`);
+    const r = SCAN.scan(all, nowS()); r.lastRun = new Date().toISOString();
+    const prev = scanner && scanner.hits ? scanner.hits : [];
+    for (const h of r.hits) if (!prev.includes(h)) log(`Scanner: Ausbruch ${h} (Beleg ${r.evidence.qualified ? "qualifiziert" : "NICHT qualifiziert"}, ${r.evidence.n} Trades, Ø ${r.evidence.meanR.toFixed(2)} R)`);
+    scanner = r; writeAtomic(path.join(DATA, "scanner.json"), r);
+  } catch (e) { log("Scanner: " + String(e.message || e)); }
+  finally { scanBusy = false; }
+}
+const scannerBrief = () => (scanner ? { at: scanner.at, hits: scanner.hits, n: scanner.rows.length, evidence: { n: scanner.evidence.n, meanR: scanner.evidence.meanR, t: scanner.evidence.t, qualified: scanner.evidence.qualified } } : null);
 async function eurusd() {
   if (Date.now() - eurAt < 600000) return EURUSD;
   try { const d = await D.fetchJSON("https://data-api.binance.vision/api/v3/ticker/price?symbol=EURUSDT", { retries: 1 }); if (+d.price > 0.5 && +d.price < 2) { EURUSD = +d.price; eurAt = Date.now(); } } catch (e) { /* alter Wert */ }
@@ -413,7 +437,7 @@ function botSummary(b) {
 }
 function overview() {
   return { version: VERSION, now: nowS(), lastCycle: worker.lastCycle, killSwitch: worker.killSwitch, eurusd: EURUSD, host: process.env.TOI_HOST || "server", runEndsAt: RUN_SECONDS ? worker.startedAt + RUN_SECONDS : null,
-    research: research && research.bots ? { at: research.at, datasets: research.datasets, best: Object.fromEntries(Object.entries(research.bots).map(([k, v]) => [k, v.best ? { strategy: v.best.strategy, wfTrades: v.best.wfTrades, wfExpR: v.best.wfExpR, x2: v.best.x2 } : null])) } : null, markets: CFG.markets, bots: [...bots.values()].map(botSummary), etoroDemo: CFG.etoroDemo === true || Object.keys(demo.state.map).length ? Object.assign({ on: CFG.etoroDemo === true }, demo.summary()) : null, errors: worker.errors.slice(-5) };
+    research: research && research.bots ? { at: research.at, datasets: research.datasets, best: Object.fromEntries(Object.entries(research.bots).map(([k, v]) => [k, v.best ? { strategy: v.best.strategy, wfTrades: v.best.wfTrades, wfExpR: v.best.wfExpR, x2: v.best.x2 } : null])) } : null, markets: CFG.markets, bots: [...bots.values()].map(botSummary), scanner: scannerBrief(), etoroDemo: CFG.etoroDemo === true || Object.keys(demo.state.map).length ? Object.assign({ on: CFG.etoroDemo === true }, demo.summary()) : null, errors: worker.errors.slice(-5) };
 }
 function send(res, code, obj, origin) {
   const h = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -426,6 +450,7 @@ const server = http.createServer((req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, null, origin);
   if (req.method === "GET" && p === "/api/health") return send(res, 200, { ok: true, version: VERSION, startedAt: worker.startedAt, lastCycle: worker.lastCycle, cycleMs: worker.cycleMs, bots: bots.size }, origin);
   if (req.method === "GET" && p === "/api/etoro") return send(res, 200, { enabled: ET.enabled(), base: ET.BASE, instrumentId: ET.state.instrumentId, instrument: ET.state.instrument, lastOk: ET.state.lastOk, lastError: ET.state.lastError, lastShape: ET.state.lastShape, calls: ET.state.calls, keybox, demo: demo.summary(), mode: !goldViaEtoro("GOLD") ? "Binance" : ET.enabled() ? "eToro" : "PAXG-Übergang (keine eToro-Schlüssel)", retryAt: etoroRetryAt || null, feeds: [...feeds.entries()].map(([k, f]) => ({ key: k, source: f.source, bars: f.bars ? f.bars.length : 0, last: f.bars && f.bars.length ? f.bars[f.bars.length - 1] : null, error: f.error })) }, origin); // keine Schlüssel
+  if (req.method === "GET" && p === "/api/scanner") return send(res, 200, scanner || { rows: [], hits: [], evidence: null, note: ET.enabled() ? "erster Scan läuft" : "keine eToro-Schlüssel" }, origin);
   if (req.method === "GET" && p === "/api/bars") { // Kerzen genau aus der Quelle, mit der die Bots rechnen (Website-Charts); Gold = eToro
     const q = new URL(req.url, "http://x").searchParams, market = q.get("market"), tf = +q.get("tf"), n = Math.max(1, Math.min(1000, +q.get("n") || 300));
     const f = feeds.get(`${market}|${tf}`);
@@ -493,6 +518,7 @@ if (require.main === module) {
   if (PORT > 0) server.listen(PORT, "127.0.0.1", () => log(`TOI-Worker ${VERSION} · ${bots.size} Bots · API http://127.0.0.1:${PORT} · Daten ${DATA}${TOKEN ? "" : " · WARNUNG: kein TOI_TOKEN – Steuerung gesperrt"}`));
   else log(`TOI-Worker ${VERSION} · ${bots.size} Bots · ohne API (Export nach ${DATA}/overview.json)${RUN_SECONDS ? ` · Laufzeit ${RUN_SECONDS} s` : ""}`);
   cycle(); setInterval(cycle, TICK_MS);
+  setTimeout(() => { scanCycle(); setInterval(scanCycle, 15 * 60000); }, 60000); // Ausbruch-Scanner Aktien alle 15 min
   const lastR = research && research.at ? Date.parse(research.at) : 0, EVERY = 6 * 3600000;
   if (!research || !research.bots) research = null; // altes Format verwerfen
   else applyResearch(nowS()); // vorhandenes Ergebnis sofort übernehmen (Strategie/Feineinstellung)

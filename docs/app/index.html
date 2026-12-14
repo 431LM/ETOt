@@ -4430,9 +4430,21 @@ const EXAMPLES = {
     if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
     return j;
   }
+  let scan = null; // Ausbruch-Scanner Aktien (Server, alle 15 min)
+  function scannerCard() {
+    const S = scan, E = S && S.evidence;
+    let h = `<div class="botCard" style="cursor:default" id="scanCard"><div class="hd"><b>Ausbruch-Scanner Aktien (5× Hebel)</b><span class="bt">SCAN</span></div><div class="mu" style="font-size:11.5px">${S && S.rows ? S.rows.length : 34} US-Aktien bei eToro · 1h-Kerzen · Regel wie die Bots: Schluss über dem 20-Kerzen-Hoch, nur Long, 3R-Ziel netto, Einstieg nur 10–15 Uhr New York · <b>handelt nicht</b> · eToro erlaubt bei Aktien höchstens 5× Hebel</div>`;
+    if (!S || !S.rows || !S.rows.length) return h + `<div class="hint">${S && S.note ? A.esc(S.note) : "erster Scan ca. 1 Minute nach Serverstart, danach alle 15 Minuten"}</div></div>`;
+    if (E) h += `<div class="${E.qualified ? "ok" : "no"}" style="font-size:12px;margin:6px 0">Beleg der Regel (alle Aktien zusammen, Backtest nach Kosten): ${E.n} Trades · Ø ${sg(E.meanR, 2)} R · t ${f2(E.t, 1)} · Trefferquote ${f2(E.winRate * 100, 0)} % · ×2 Kosten ${E.x2 == null ? "—" : sg(E.x2, 2)} R → ${E.qualified ? "qualifiziert" : "<b>NICHT qualifiziert</b> – Ausbrüche sind hier kein Kaufsignal"}</div><div class="mu" style="font-size:11px">${E.checks.map((c) => `${c.ok ? "✓" : "✗"} ${A.esc(c.k)}`).join(" · ")}</div>`;
+    const hits = S.rows.filter((r) => r.hit);
+    h += `<div style="font-size:12.5px;margin:6px 0"><b>${hits.length ? `Ausbruch jetzt: ${hits.map((r) => A.esc(r.sym)).join(", ")}` : "kein Ausbruch in der letzten abgeschlossenen Stunde"}</b></div>`;
+    h += `<div style="overflow-x:auto"><table class="mmT" style="white-space:nowrap"><tr><th>Aktie</th><th>Kurs</th><th>zum 20er-Hoch</th><th>Tag</th><th>ATR 1h</th><th>Signal</th><th>Stop / Ziel bei 100 € × 5</th></tr>${S.rows.map((r) => `<tr${r.hit ? ' class="ok"' : ""}><td>${A.esc(r.sym)}</td><td>${f2(r.close, 2)}</td><td class="${r.abovePct > 0 ? "ok" : ""}">${r.abovePct == null ? "—" : sg(r.abovePct, 2) + " %"}</td><td class="${r.dayPct > 0 ? "ok" : r.dayPct < 0 ? "no" : ""}">${r.dayPct == null ? "—" : sg(r.dayPct, 2) + " %"}</td><td>${r.atrPct == null ? "—" : f2(r.atrPct, 2) + " %"}</td><td>${r.signal ? A.esc(r.signal) : "—"}</td><td>${r.eurAtStop != null ? `${f$(r.eurAtStop, true)} € / ${r.eurAtTarget == null ? "—" : f$(r.eurAtTarget, true) + " €"}` : "—"}</td></tr>`).join("")}</table></div>`;
+    return h + `<div class="mu" style="font-size:11px">Scan ${A.esc(new Date(S.at * 1000).toISOString().slice(0, 16).replace("T", " "))} UTC · Stop/Ziel ohne Kosten und ohne Kurslücken · ein Treffer ist ein Signal, keine Gewinnwahrscheinlichkeit</div></div>`;
+  }
   async function refresh() {
     if (!cfg.url) { ov = null; render(); return; }
     try { ov = await api("/api/overview"); err = null; } catch (e) { err = String(e.message || e); }
+    if (ov && ov.scanner && (!scan || scan.at !== ov.scanner.at)) { try { scan = await api("/api/scanner"); } catch (e) { /* nächster Versuch */ } }
     render(); if (sel && !$("botDetail").hidden) openDetail(sel, true);
     A.serverChanged && A.serverChanged();
   }
@@ -4499,7 +4511,7 @@ const EXAMPLES = {
     $("botsKill").textContent = ov.killSwitch ? "Kill-Switch lösen" : "Kill-Switch";
     const R = ov.research;
     host.innerHTML = GROUPS.map(([key, title]) => { const gb = mine.filter((b) => groupOf(b) === key); return gb.length ? groupTable(title, gb) + gb.map(card).join("") : ""; }).join("") + `<div class="botCard" style="cursor:default"><div class="hd"><b>Strategy Research Bot</b><span class="bt">LAB</span></div><div class="mu" style="font-size:11.5px">testet alle 6 h alle Kandidaten-Strategien je Bot auf frischen Daten (Walk-Forward, nach Kosten) · Bots wechseln zur besten qualifizierten · handelt nicht</div>` +
-      (R && R.best ? `<table class="mmT"><tr><th>Bot</th><th>beste qualifizierte Strategie</th><th>WF n</th><th>WF E[R]</th><th>×2 Kosten</th></tr>${mine.map((b) => { const x = R.best[b.id]; return `<tr><td>${A.esc(b.name)}</td><td>${x ? A.esc(x.strategy) : '<span class="no">keine qualifiziert</span>'}</td><td>${x ? x.wfTrades : "—"}</td><td class="${x && x.wfExpR > 0 ? "ok" : ""}">${x ? sg(x.wfExpR, 3) : "—"}</td><td>${x ? sg(x.x2, 3) : "—"}</td></tr>`; }).join("")}</table><div class="mu" style="font-size:11px">Lauf ${A.esc(R.at.slice(0, 16).replace("T", " "))} UTC</div>` : '<div class="hint">erster Lauf ca. 3 Minuten nach Serverstart, danach alle 6 Stunden</div>') + `</div>`;
+      (R && R.best ? `<table class="mmT"><tr><th>Bot</th><th>beste qualifizierte Strategie</th><th>WF n</th><th>WF E[R]</th><th>×2 Kosten</th></tr>${mine.map((b) => { const x = R.best[b.id]; return `<tr><td>${A.esc(b.name)}</td><td>${x ? A.esc(x.strategy) : '<span class="no">keine qualifiziert</span>'}</td><td>${x ? x.wfTrades : "—"}</td><td class="${x && x.wfExpR > 0 ? "ok" : ""}">${x ? sg(x.wfExpR, 3) : "—"}</td><td>${x ? sg(x.x2, 3) : "—"}</td></tr>`; }).join("")}</table><div class="mu" style="font-size:11px">Lauf ${A.esc(R.at.slice(0, 16).replace("T", " "))} UTC</div>` : '<div class="hint">erster Lauf ca. 3 Minuten nach Serverstart, danach alle 6 Stunden</div>') + `</div>` + scannerCard();
     badge();
   }
   function badge() { const b = $("botsBadge"); if (!b) return; if (!ov || err) { b.textContent = cfg.url ? "!" : ""; return; } b.textContent = `${ov.bots.filter((x) => x.mode === "RUNNING" && x.evidenceState !== "EXCLUDED").length}/${ov.bots.length + 1}`; }

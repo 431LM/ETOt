@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.21.0 – 2026-12-14 (Ausbruch-Scanner Aktien)
+* Neu: `server/scanner.js`. Der Server prüft alle 15 Minuten 34 US-Aktien bei eToro auf 1h-Kerzen, zum Beispiel NVIDIA, Tesla, AMD, Palantir, Coinbase, MicroStrategy, Super Micro, Robinhood, SoFi, Marathon und Riot. Die Kerzen speichert er in `TOI_DATA/bars-SCAN-<Aktie>-3600.json`.
+* Regel wie bei den Bots: Schluss über dem 20-Kerzen-Hoch (`turtle-donchian-3r`), nur Long, 3R-Ziel netto, Einstieg nur 10–15 Uhr New York, flat vor Börsenschluss, Kosten wie die Aktien-Bots. Ein Treffer ist ein Ausbruch in der letzten abgeschlossenen Stunde.
+* Beleg: alle Backtest-Trades der Regel über alle Aktien zusammen. Qualifiziert ist sie nur, wenn alle Punkte erfüllt sind: mindestens 60 Trades, Mittel > 0 R nach Kosten, beide Zeithälften > 0, t-Wert ≥ 2, bei doppelten Kosten > 0.
+* Anzeige: Karte „Ausbruch-Scanner Aktien (5× Hebel)“ auf der Bots-Seite mit Treffern, allen Aktien (Abstand zum 20er-Hoch, Tagesveränderung, ATR) sowie Stop und Ziel in € bei 100 € × 5. Daten unter `/api/scanner`.
+* Der Scanner handelt nicht. eToro erlaubt bei Aktien höchstens 5× Hebel.
+* Erste Messung am 14.12. (1000 1h-Kerzen je Aktie, 13.10.–14.12.): 444 Trades, Ø −0,19 R nach Kosten, t −5,1, beide Hälften negativ. Auch ohne Kosten (−0,07 R) und mit 55er-Hoch (−0,22 R) ist das Ergebnis negativ. In diesen Daten waren 1h-Ausbrüche bei Aktien also im Schnitt Verlierer. Die Karte zeigt deshalb „NICHT qualifiziert“.
 ## 4.20.3 – 2026-12-14 (Alle Bots auf einer Seite; EUR/USD-Bot handelt sofort)
 * Bots-Seite: Alle 10 Bots stehen auf einer Seite, gruppiert nach Gold, Forex, Rohstoffe, Indizes und Aktien. Jede Gruppe hat eine Übersichtstabelle (Bot, Markt, Einsatz × Hebel, Strategie, Status, Trades, G/V) und darunter die Bot-Karten. Vorher zeigte die Seite nur Gold oder „Bitcoin“, obwohl es keinen Bitcoin-Bot mehr gibt.
 * EUR/USD-Bot (Vorgabe): handelt sofort, ohne Research-Beleg. 100 € × 30, nur Long, Strategie Breakout 1h (`turtle-donchian-3r`). Auf EUR/USD ist das bisher die beste Strategie (18 Walk-Forward-Trades, +0,13 R nach Kosten), aber sie ist nicht belegt. Das Research darf später zu einer belegten Strategie wechseln. Positionen gehen über den Demo-Spiegel auf das eToro-Demokonto.
