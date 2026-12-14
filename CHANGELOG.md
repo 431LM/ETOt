@@ -1,5 +1,8 @@
 # Changelog
 
+## 4.20.3 – 2026-12-14 (Alle Bots auf einer Seite; EUR/USD-Bot handelt sofort)
+* Bots-Seite: Alle 10 Bots stehen auf einer Seite, gruppiert nach Gold, Forex, Rohstoffe, Indizes und Aktien. Jede Gruppe hat eine Übersichtstabelle (Bot, Markt, Einsatz × Hebel, Strategie, Status, Trades, G/V) und darunter die Bot-Karten. Vorher zeigte die Seite nur Gold oder „Bitcoin“, obwohl es keinen Bitcoin-Bot mehr gibt.
+* EUR/USD-Bot (Vorgabe): handelt sofort, ohne Research-Beleg. 100 € × 30, nur Long, Strategie Breakout 1h (`turtle-donchian-3r`). Auf EUR/USD ist das bisher die beste Strategie (18 Walk-Forward-Trades, +0,13 R nach Kosten), aber sie ist nicht belegt. Das Research darf später zu einer belegten Strategie wechseln. Positionen gehen über den Demo-Spiegel auf das eToro-Demokonto.
 ## 4.20.2 – 2026-12-13 (Fehlerbehebung: altes Research nach Marktwechsel)
 * Fehler: Nach dem Marktwechsel hat der EUR/USD-Bot das alte Research-Ergebnis vom Gold-Markt übernommen (RSI(2) war dort belegt) und hielt sich für freigegeben. Es gab keinen Trade, weil der Markt am Wochenende geschlossen war.
 * Behoben: Research-Ergebnisse zählen nur noch für genau den Markt und Zeitrahmen, auf dem der Bot handelt. Passt das gespeicherte Ergebnis nicht zur Konfiguration, startet der Server 3 Minuten nach dem Start einen neuen Research-Lauf.

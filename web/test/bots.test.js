@@ -178,7 +178,7 @@ test("Konfiguration (13.12.): 4 Gold-Bots (Martin, Kian, RSI(2), Fibonacci), 6 M
   const multi = bots.filter((b) => b.market !== "GOLD"); assert.deepEqual(multi.map((b) => b.market).sort(), ["AAPL", "EURUSD", "NSDQ100", "NVDA", "OIL", "TSLA"]);
   for (const b of multi) {
     assert.ok(D.MARKETS[b.market] && D.MARKETS[b.market].etoro, b.market + " ist ein eToro-Markt");
-    assert.ok(b.longOnly && b.requireQualified && b.tf === 3600 && b.resetRev === "2026-12-13-maerkte" && b.resetClearTotals, b.id);
+    assert.ok(b.longOnly && (b.requireQualified || b.id === "gold-trend") && b.tf === 3600 && b.resetRev === "2026-12-13-maerkte" && b.resetClearTotals, b.id);
     assert.equal(b.levMax, cfg.markets[b.market].maxLeverage, b.id + ": Höchst-Hebel des Markts");
     assert.ok(!(b.candidates || []).includes("vwap-reversion-3r") && !(b.candidates || []).includes("kian-golden-ratio-3r"), "keine Strategien, die eToro-Volumen brauchen");
   }
@@ -186,7 +186,7 @@ test("Konfiguration (13.12.): 4 Gold-Bots (Martin, Kian, RSI(2), Fibonacci), 6 M
   assert.equal(cfg.dayTrade, true); assert.equal(cfg.stepR, true); assert.ok(bots.every((b) => b.stepR !== false));
   const keys = bots.map((b) => b.market + "|" + b.strategy + "|" + b.tf); assert.equal(new Set(keys).size, keys.length);
   const m = bots.find((b) => b.id === "gold-martin"); assert.equal(m.strategy, "martin-triangle-3r"); assert.equal(m.tf, 60); assert.ok(m.lockStrategy);
-  const trade = bots.filter((b) => !b.requireQualified).map((b) => b.id).sort(); assert.deepEqual(trade, ["gold-martin", "gold-rsi", "gold-sweep", "gold-vwap"]);
+  const trade = bots.filter((b) => !b.requireQualified).map((b) => b.id).sort(); assert.deepEqual(trade, ["gold-martin", "gold-rsi", "gold-sweep", "gold-trend", "gold-vwap"], "Gold-Bots + EUR/USD (14.12.: handelt ohne Beleg)");
 });
 
 test("Golden Martin Ratio: 1m-Bot mit fester Martin-Strategie – Research tauscht nicht, 2. Scheitern → Kill-Switch ohne Strategiewechsel", () => {
@@ -224,12 +224,12 @@ test("Reset setzt die konfigurierte Strategie, auch wenn das Research vorher ein
 });
 
 test("requireQualified: wartet ohne Beleg (keine Einstiege), handelt sobald das Research die Strategie qualifiziert", () => {
-  const W = require("../../server/worker.js"), b = W.bots.get("gold-trend");
+  const W = require("../../server/worker.js"), b = W.bots.get("gold-momentum");
   W.setResearch({ at: new Date().toISOString(), bots: {} });
   assert.match(W.waitReason(b), /Wartet auf Beleg: .*noch nicht vom Research geprüft/);
-  W.setResearch({ at: new Date().toISOString(), bots: { "gold-trend": { ranking: [{ strategy: b.s.only[0], qualified: false, failed: ["WF-Erwartungswert > 0 R"] }] } } });
+  W.setResearch({ at: new Date().toISOString(), bots: { "gold-momentum": { ranking: [{ strategy: b.s.only[0], qualified: false, failed: ["WF-Erwartungswert > 0 R"] }] } } });
   assert.match(W.waitReason(b), /besteht den Research-Test nicht \(WF-Erwartungswert > 0 R\)/);
-  W.setResearch({ at: new Date().toISOString(), bots: { "gold-trend": { ranking: [{ strategy: b.s.only[0], qualified: true, failed: [] }] } } });
+  W.setResearch({ at: new Date().toISOString(), bots: { "gold-momentum": { ranking: [{ strategy: b.s.only[0], qualified: true, failed: [] }] } } });
   assert.equal(W.waitReason(b), null); assert.equal(W.waitReason(W.bots.get("gold-sweep")), null, "Bots ohne requireQualified handeln");
 });
 
@@ -352,12 +352,12 @@ test("Multi-Markt-Bots: Research testet 1h und 15m – qualifiziert nur 15m, wec
 });
 
 test("Research-Ergebnis eines anderen Markts gilt nicht (Marktwechsel 13.12.: EUR/USD-Bot darf nicht mit altem Gold-Beleg handeln)", () => {
-  const W = require("../../server/worker.js"), b = W.bots.get("gold-trend");
-  assert.equal(b.cfg.market, "EURUSD");
+  const W = require("../../server/worker.js"), b = W.bots.get("gold-momentum");
+  assert.equal(b.cfg.market, "OIL");
   const row = { strategy: b.s.only[0], qualified: true, params: { a: 1 } };
-  W.setResearch({ at: new Date().toISOString(), bots: { "gold-trend": { market: "GOLD", tf: b.cfg.tf, best: row, ranking: [row] } } });
+  W.setResearch({ at: new Date().toISOString(), bots: { "gold-momentum": { market: "GOLD", tf: b.cfg.tf, best: row, ranking: [row] } } });
   assert.match(W.waitReason(b), /noch nicht vom Research geprüft/);
-  W.setResearch({ at: new Date().toISOString(), bots: { "gold-trend": { market: "EURUSD", tf: b.cfg.tf, best: row, ranking: [row] } } });
+  W.setResearch({ at: new Date().toISOString(), bots: { "gold-momentum": { market: "OIL", tf: b.cfg.tf, best: row, ranking: [row] } } });
   assert.equal(W.waitReason(b), null, "Beleg für denselben Markt/TF zählt");
   W.setResearch(null);
 });

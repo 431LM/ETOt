@@ -4392,7 +4392,7 @@ const EXAMPLES = {
 <script>/* js/bots-ui.js */
 /*
  * bots-ui.js – Bot-Verwaltung in der bestehenden TOI-Seite: liest die API des TOI-Servers (server/worker.js),
- * zeigt bis zu 10 Bots (je eigenes 1.000-€-Paper-Konto) getrennt nach GOLD / BITCOIN und steuert sie mit dem Token.
+ * zeigt bis zu 10 Bots (je eigenes 1.000-€-Paper-Konto) nach Marktart gruppiert (Gold, Forex, Rohstoffe, Indizes, Aktien) und steuert sie mit dem Token.
  * Server-Adresse und Token liegen NUR im Browser (localStorage) – nie im Repository.
  */
 (function (root) {
@@ -4456,6 +4456,17 @@ const EXAMPLES = {
     const pts = c.map((x, k) => `${(k / (c.length - 1) * W).toFixed(1)},${(H - 3 - (x.v - lo) / Math.max(1e-9, hi - lo) * (H - 6)).toFixed(1)}`).join(" ");
     return `<svg class="bspark" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none"><polyline points="${pts}" fill="none" stroke="${up ? "var(--buy)" : "var(--sell)"}" stroke-width="2"/></svg>`;
   }
+  // Gruppen nach Marktart (Markt-ID → Gruppe); unbekannte Märkte landen unter „Weitere“
+  const GROUPS = [["gold", "Gold"], ["forex", "Forex"], ["rohstoff", "Rohstoffe"], ["index", "Indizes"], ["aktie", "Aktien"], ["krypto", "Krypto"], ["andere", "Weitere"]];
+  const KIND = { GOLD: "gold", XAUT: "gold", EURUSD: "forex", GBPUSD: "forex", USDJPY: "forex", OIL: "rohstoff", SILVER: "rohstoff", NATGAS: "rohstoff", NSDQ100: "index", SPX500: "index", GER40: "index", NVDA: "aktie", TSLA: "aktie", AAPL: "aktie", BTC: "krypto", ETH: "krypto" };
+  const groupOf = (b) => KIND[b.market] || "andere";
+  /** Übersichtstabelle je Gruppe: Bot, Markt, Einsatz × Hebel, Strategie, Status, Trades, G/V. */
+  function groupTable(title, gb) {
+    const pnl = gb.reduce((a, b) => a + (b.balance - b.start), 0), open = gb.reduce((a, b) => a + (b.positions ? b.positions.length : b.pos ? 1 : 0), 0);
+    const st = (b) => { const r = ((b.decision || {}).reasons || [])[0] || ""; return b.mode !== "RUNNING" ? b.mode : /Wartet auf Beleg/.test(r) ? "wartet auf Beleg" : /Tagesende|keine Daten|NO DATA/i.test(r) ? "Markt zu / Tagesende" : (b.positions && b.positions.length) || b.pos ? "in Position" : "sucht Einstieg"; };
+    return `<div class="card" style="grid-column:1/-1;padding:10px 12px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap"><h3 style="margin:0">${A.esc(title)} <span class="mu" style="font-size:12px;font-weight:500">${gb.length} Bot${gb.length === 1 ? "" : "s"}</span></h3><span class="mu" style="font-size:12px">offen ${open} · G/V <b class="${pnl >= 0 ? "ok" : "no"}">${A.eur(pnl, true)}</b></span></div>
+      <div style="overflow-x:auto"><table class="mmT" style="width:100%"><tr><th>Bot</th><th>Markt</th><th>Einsatz × Hebel</th><th>Strategie</th><th>Status</th><th>Trades</th><th>G/V</th></tr>${gb.map((b) => `<tr><td>${A.esc(b.name)}</td><td>${A.esc(b.instrument || b.market)}</td><td>${b.stake ? `${A.esc(String(b.stake.eur))} € × ${b.stake.levMin === b.stake.levMax ? b.stake.levMax : b.stake.levMin + "–" + b.stake.levMax}` : "—"}</td><td>${A.esc(b.strategyName || b.strategy || "")}</td><td>${A.esc(st(b))}</td><td>${b.trades}</td><td class="${b.balance >= b.start ? "ok" : "no"}">${A.eur(b.balance - b.start, true)}</td></tr>`).join("")}</table></div></div>`;
+  }
   function card(b) {
     const w = b.w || {}, ratio = b.losses ? b.wins / b.losses : b.wins ? Infinity : NaN, robot = b.mode === "PAUSED" ? "PAUSED" : b.mode === "STOPPED" ? "IDLE" : b.robot;
     const plist = b.positions || (b.pos ? [b.pos] : []);
@@ -4474,7 +4485,7 @@ const EXAMPLES = {
   function render() {
     const host = $("botGrid"); if (!host) return;
     const area = A.area();
-    $("botsTitle").textContent = area === "BTC" ? "Weitere Märkte – Forex, Rohstoffe, Indizes, Aktien" : "Gold-Bots";
+    $("botsTitle").textContent = "Alle Bots"; void area; // alle 10 Bots, nach Marktart gruppiert (Vorgabe 14.12.)
     if (!cfg.url) { $("botsSub").textContent = "Server nicht verbunden"; $("botsSetup").hidden = false; setupCard(); host.innerHTML = ""; $("botsTotals").innerHTML = ""; badge(); return; }
     $("botsSetup").hidden = !!ov && !err;
     if (err) { $("botsSub").innerHTML = `<span class="no">Server nicht erreichbar: ${A.esc(err)}</span> · ${A.esc(base())}`; setupCard(); }
@@ -4482,12 +4493,12 @@ const EXAMPLES = {
     const age = ov.lastCycle ? Math.floor(Date.now() / 1000) - ov.lastCycle : null;
     const dm = ov.etoroDemo;
     if (!err) $("botsSub").innerHTML = `Server ${A.esc(ov.version)} · letzter Zyklus vor ${A.ago(age)} · EUR/USD ${f2(ov.eurusd, 4)}${ov.killSwitch ? ' · <b class="no">KILL-SWITCH AKTIV</b>' : ""} · ${dm && dm.on ? "Paper + eToro-Demo" : "nur Paper"}` + (dm ? demoLine(dm) : "");
-    const mine = ov.bots.filter((b) => (area === "GOLD" ? b.market === "GOLD" : b.market !== "GOLD")); // Bereich BITCOIN zeigt die Multi-Markt-Bots (seit 13.12. kein BTC-Bot mehr)
+    const mine = ov.bots.slice().sort((a, b) => GROUPS.findIndex((g) => g[0] === groupOf(a)) - GROUPS.findIndex((g) => g[0] === groupOf(b)));
     const tot = mine.reduce((a, b) => ({ bal: a.bal + b.balance, start: a.start + b.start, open: a.open + (b.pos ? 1 : 0), tr: a.tr + b.trades }), { bal: 0, start: 0, open: 0, tr: 0 });
     $("botsTotals").innerHTML = `<div class="tile"><div class="k">Konten (${mine.length})</div><div class="v">${A.eur(tot.bal)}</div></div><div class="tile"><div class="k">G/V</div><div class="v ${tot.bal >= tot.start ? "ok" : "no"}">${A.eur(tot.bal - tot.start, true)}</div></div><div class="tile"><div class="k">Trades</div><div class="v">${tot.tr}</div></div><div class="tile"><div class="k">offen</div><div class="v">${tot.open}</div></div>`;
     $("botsKill").textContent = ov.killSwitch ? "Kill-Switch lösen" : "Kill-Switch";
     const R = ov.research;
-    host.innerHTML = mine.map(card).join("") + `<div class="botCard" style="cursor:default"><div class="hd"><b>Strategy Research Bot</b><span class="bt">LAB</span></div><div class="mu" style="font-size:11.5px">testet alle 6 h alle Kandidaten-Strategien je Bot auf frischen Daten (Walk-Forward, nach Kosten) · Bots wechseln zur besten qualifizierten · handelt nicht</div>` +
+    host.innerHTML = GROUPS.map(([key, title]) => { const gb = mine.filter((b) => groupOf(b) === key); return gb.length ? groupTable(title, gb) + gb.map(card).join("") : ""; }).join("") + `<div class="botCard" style="cursor:default"><div class="hd"><b>Strategy Research Bot</b><span class="bt">LAB</span></div><div class="mu" style="font-size:11.5px">testet alle 6 h alle Kandidaten-Strategien je Bot auf frischen Daten (Walk-Forward, nach Kosten) · Bots wechseln zur besten qualifizierten · handelt nicht</div>` +
       (R && R.best ? `<table class="mmT"><tr><th>Bot</th><th>beste qualifizierte Strategie</th><th>WF n</th><th>WF E[R]</th><th>×2 Kosten</th></tr>${mine.map((b) => { const x = R.best[b.id]; return `<tr><td>${A.esc(b.name)}</td><td>${x ? A.esc(x.strategy) : '<span class="no">keine qualifiziert</span>'}</td><td>${x ? x.wfTrades : "—"}</td><td class="${x && x.wfExpR > 0 ? "ok" : ""}">${x ? sg(x.wfExpR, 3) : "—"}</td><td>${x ? sg(x.x2, 3) : "—"}</td></tr>`; }).join("")}</table><div class="mu" style="font-size:11px">Lauf ${A.esc(R.at.slice(0, 16).replace("T", " "))} UTC</div>` : '<div class="hint">erster Lauf ca. 3 Minuten nach Serverstart, danach alle 6 Stunden</div>') + `</div>`;
     badge();
   }
@@ -4631,7 +4642,7 @@ const EXAMPLES = {
     const B = A.bots(), ov = B && B.connected ? B.overview : null, ar = A.area();
     if (ov) {
       const trades = tradesData || { trades: [], bots: ov.bots.map((b) => ({ id: b.id, run: b.run, since: null })) };
-      const inAr = (b) => (ar === "GOLD" ? b.market === "GOLD" : b.market !== "GOLD"); // BITCOIN-Bereich = Multi-Markt-Bots
+      const inAr = (b) => (ar === "GOLD" ? b.market === "GOLD" : b.market !== "GOLD"); // GOLD-Bereich: Gold-Bots; BITCOIN-Bereich: alle übrigen Märkte (kein BTC-Bot mehr)
       const bots = ov.bots.filter((b) => inAr(b) && (sel === "all" || b.id === sel));
       const ids = new Set(bots.map((b) => b.id));
       const tr = trades.trades.filter((t) => ids.has(t.bot)), cur = new Map(trades.bots.map((b) => [b.id, b.run]));
