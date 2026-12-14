@@ -177,10 +177,10 @@ test("Konfiguration (13.12.): 4 Gold-Bots (Martin, Kian, RSI(2), Fibonacci), 6 M
   assert.ok(bots.filter((b) => b.market === "GOLD").every((b) => b.levMax === 20 && !b.longOnly));
   const multi = bots.filter((b) => b.market !== "GOLD"); assert.deepEqual(multi.map((b) => b.market).sort(), ["AAPL", "EURUSD", "NSDQ100", "NVDA", "OIL", "TSLA"]);
   const eur = multi.find((b) => b.id === "gold-trend"); // 14.12. „aggressiver“: RSI(2) Long & Short, 100 € × 30
-  assert.ok(eur.market === "EURUSD" && eur.strategy === "rsi2-connors-3r" && !eur.longOnly && eur.stakeEur === 100 && eur.levMax === 30);
+  assert.ok(eur.market === "EURUSD" && eur.strategy === "rsi2-connors-3r" && !eur.longOnly && eur.stakeEur === 100 && eur.levMax === 30 && eur.tf === 900 && eur.params.rsiLo === 20 && eur.lockStrategy); // 14.12. „aktiv handeln“: 15m
   for (const b of multi) {
     assert.ok(D.MARKETS[b.market] && D.MARKETS[b.market].etoro, b.market + " ist ein eToro-Markt");
-    assert.ok((b.longOnly || b.id === "gold-trend") && (b.requireQualified || b.id === "gold-trend") && b.tf === 3600 && b.resetRev === "2026-12-13-maerkte" && b.resetClearTotals, b.id);
+    assert.ok((b.longOnly || b.id === "gold-trend") && (b.requireQualified || b.id === "gold-trend") && (b.tf === 3600 || b.id === "gold-trend") && b.resetRev === "2026-12-13-maerkte" && b.resetClearTotals, b.id);
     assert.equal(b.levMax, cfg.markets[b.market].maxLeverage, b.id + ": Höchst-Hebel des Markts");
     assert.ok(!(b.candidates || []).includes("vwap-reversion-3r") && !(b.candidates || []).includes("kian-golden-ratio-3r"), "keine Strategien, die eToro-Volumen brauchen");
   }

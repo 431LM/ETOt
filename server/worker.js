@@ -93,6 +93,7 @@ for (const b of CFG.bots.filter((x) => x.role !== "research")) {
   if (s.only && s.only[0] !== cur) MM.note(s, nowS(), "CONTROL", `Strategie gewechselt: ${s.only[0]} → ${cur} (Historie bleibt erhalten)`, "warn");
   if (!s.esc.tried.includes(cur)) s.esc.tried.push(cur);
   Object.assign(s, { botId: b.id, botName: b.name, only: [cur], book: b.mode === "always" ? "ALWAYS" : "EVIDENCE", ...(s.market && s.market !== b.market && s.acct.positions.length ? {} : { market: b.market, tf: b.tf }), riskPct: Math.min(3, Math.max(0.1, s.riskPct || b.riskPct || 1)) });
+  if (b.params && Lab.STRATEGIES[cur]) { s.params = s.params || {}; if (JSON.stringify(s.params[cur] || {}) !== JSON.stringify(b.params)) MM.note(s, nowS(), "CONTROL", `Feste Parameter ${cur}: ${JSON.stringify(b.params)} (Konfiguration)`, "info"); s.params[cur] = Object.assign({}, b.params); } // feste Parameter (bots.json) – Research/Neustart stellen sie nicht nach
   bots.set(b.id, { cfg: b, s, file, dirty: true });
 }
 
@@ -148,7 +149,7 @@ function candidateOrder(b) {
 function escalate(b, now) {
   const s = b.s, why = failureOf(b); if (!why) return null;
   const start = CFG.startBalance || 1000, strat = s.only[0];
-  const tune = (id) => { const rr = research && research.bots && research.bots[b.cfg.id]; const row = rankFor(b, rr).find((r) => r.strategy === id); if (row && row.params) { s.params[id] = row.params; return row.params; } return null; };
+  const tune = (id) => { if (b.cfg.params) return null; const rr = research && research.bots && research.bots[b.cfg.id]; const row = rankFor(b, rr).find((r) => r.strategy === id); if (row && row.params) { s.params[id] = row.params; return row.params; } return null; };
   if (s.esc.level === 0) {
     archiveRun(s, "Stufe 1: " + why, now); freshAccount(s, start); s.esc.level = 1;
     const st = s.learn.states[strat]; if (st) Object.assign(st, { state: "ACTIVE", since: now, reason: "Neustart nach Scheitern – Lernfilter bleiben aktiv" });
@@ -399,7 +400,7 @@ function applyResearch(now) {
     // keine Doppelbelegung: dieselbe Strategie auf demselben Markt/TF nur in EINEM Bot (sonst doppeltes Risiko auf dasselbe Signal)
     const taken = new Set([...bots.values()].filter((x) => x !== b && x.cfg.market === b.cfg.market && x.cfg.tf === b.cfg.tf).map((x) => x.s.only[0]));
     const best = rankFor(b, rr).find((r) => r.qualified && (r.strategy === cur || !taken.has(r.strategy))) || null;
-    if (b.cfg.lockStrategy) { if (curRow && curRow.params && JSON.stringify(curRow.params) !== JSON.stringify(s.params[cur] || {})) { s.params[cur] = curRow.params; MM.note(s, now, "ADAPTIVE LEARNING", `Research: Feinjustierung ${cur} (Strategie fest) → Parameter ${JSON.stringify(curRow.params)} · WF ${curRow.wfTrades ?? "—"} Trades, ${fx3(curRow.wfExpR)} R nach Kosten`, "info"); } continue; }
+    if (b.cfg.lockStrategy) { if (b.cfg.params) continue; if (curRow && curRow.params && JSON.stringify(curRow.params) !== JSON.stringify(s.params[cur] || {})) { s.params[cur] = curRow.params; MM.note(s, now, "ADAPTIVE LEARNING", `Research: Feinjustierung ${cur} (Strategie fest) → Parameter ${JSON.stringify(curRow.params)} · WF ${curRow.wfTrades ?? "—"} Trades, ${fx3(curRow.wfExpR)} R nach Kosten`, "info"); } continue; }
     if (best && best.strategy !== cur && b.cfg.mode === "always" && !s.acct.positions.length && !s.esc.killed) {
       if (s.acct.closed.length) archiveRun(s, `Research: Wechsel zu qualifizierter Strategie ${best.strategy}`, now);
       freshAccount(s, CFG.startBalance || 1000); s.only = [best.strategy]; s.esc.strategy = best.strategy; s.esc.level = 0; if (!s.esc.tried.includes(best.strategy)) s.esc.tried.push(best.strategy);

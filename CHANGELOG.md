@@ -1,5 +1,10 @@
 # Changelog
 
+## 4.21.3 – 2026-12-14 (EUR/USD-Bot handelt aktiv: 15m)
+* Vorgabe: „Der muss aktiv handeln, selbst wenn er nur 50 ct mitnimmt, Hauptsache Trades.“ Der EUR/USD-Bot handelt deshalb auf 15m-Kerzen mit RSI(2), Long und Short. Er steigt bei RSI(2) unter 20 bzw. über 80 ein (vorher 10/90). Einsatz bleibt 100 € × 30. Die Strategie ist fest, das Research wechselt sie nicht.
+* Neu in `bots.json`: `params` legt feste Strategie-Parameter je Bot fest. Weder Research noch Neustart stellen sie nach.
+* Messung (11 Handelstage 15m, nach Kosten): 39 Trades (etwa 5 je Handelstag), 54 % Gewinner, Ø −0,13 R, das sind etwa −0,26 € je Trade. Der Spread kostet etwa 0,28 € je Trade, damit ist die Strategie vor Kosten etwa bei null. Das ist kein Beleg und eher leicht negativ. Auf 5m wären es 13–30 Trades am Tag, aber nur 21–28 % Gewinner, deshalb 15m.
+* Risikoregeln bleiben: Stop je Trade, Tagesende flat, Kill-Switch bei 8 Verlusten in Folge (erst Neustart, beim zweiten Mal Stopp), 50.000-$-Grenze des Demokontos.
 ## 4.21.2 – 2026-12-14 (EUR/USD-Bot aggressiver: RSI(2) Long & Short)
 * Vorgabe „aggressiver“: Der EUR/USD-Bot handelt jetzt RSI(2) auf 1h, Long und Short. Short nur, wenn der Markt bearish ist (Regel aller 3R-Strategien). Einsatz bleibt 100 € × 30, das ist der höchste Hebel bei eToro für EUR/USD.
 * Grund für RSI(2) (Messung der letzten 42 Tage, 1h, nach Kosten): Das ist die einzige Variante mit mehr Trades und Ø über 0: 24 Trades (~4 pro Woche), Ø +0,08 R. Das ist kein Beleg. Zum Vergleich: der bisherige Breakout nur Long hatte 18 Trades und Ø −0,27 R. Breakout Long & Short, 10er-Breakout und 15m brachten 5–25 Trades pro Woche, aber Ø −0,31 bis −0,53 R.

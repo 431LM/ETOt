@@ -6,10 +6,10 @@
   "bots": [
     {
       "id": "gold-trend",
-      "name": "EUR/USD Long & Short Daytrader 1h",
+      "name": "EUR/USD Aktiv-Trader 15m (Long & Short)",
       "market": "EURUSD",
       "strategy": "rsi2-connors-3r",
-      "tf": 3600,
+      "tf": 900,
       "mode": "always",
       "candidates": [
         "toi-core-3r",
@@ -32,7 +32,11 @@
       "requireQualified": false,
       "longOnly": false,
       "_replaced": "bis 13.12.2026: Gold Breakout Daytrader 1h (GOLD, turtle-donchian-3r, 60m)",
-      "_activeNote": "14.12. (Vorgabe „aggressiver“): RSI(2) 1h, Long UND Short (Short nur im bearishen Markt, with3R), 100 € × 30 (eToro-Höchsthebel EUR/USD), ohne Research-Beleg. Messung 42 Tage 1h: 24 Trades (~4/Woche), Ø +0,08 R nach Kosten – NICHT belegt; vorher Breakout nur Long: 18 Trades, Ø −0,27 R. Research darf zu einer belegten Strategie wechseln."
+      "_activeNote": "14.12. (Vorgabe: „muss aktiv handeln, selbst wenn er nur 50 ct mitnimmt – Hauptsache Trades, im besten Fall positiv“): RSI(2) 15m, Einstieg bei RSI(2) < 20 bzw. > 80 (feste Parameter), Long UND Short (Short nur im bearishen Markt), 100 € × 30, Strategie fest (kein Research-Wechsel), ohne Beleg. Messung 11 Handelstage 15m nach Kosten: 39 Trades (~5 je Handelstag), 54 % Gewinner, Ø −0,13 R ≈ −0,26 € je Trade (Spread ~0,28 € je Trade) – NICHT belegt, eher leicht negativ.",
+      "params": {
+        "rsiLo": 20
+      },
+      "lockStrategy": true
     },
     {
       "id": "gold-sweep",
