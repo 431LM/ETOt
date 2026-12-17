@@ -120,7 +120,7 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
   for (const tab of ["setup", "trade", "perf", "strat", "risk", "analysis", "learn"]) { await page.click(`#mmPanel [data-tab="${tab}"]`); await page.waitForTimeout(80); }
   await page.click('#mmPanel [data-tab="micro"]'); await page.waitForTimeout(400);
   const mt = await page.textContent("#mmBody");
-  check("MEGAMIND Micro-Scalper: Konto, Markt, Signal, Performance, Learning; LIVE gesperrt", ["Konto", "Markt", "Signal", "Performance", "Learning", "Offene Position", "gesperrt", "Protokoll"].every((w) => mt.includes(w)), mt.slice(0, 80));
+  check("MEGAMIND Micro-Scalper: Konto, Markt, Signal, Performance, Learning; LIVE gesperrt", ["Konto", "Markt", "Signal", "Performance", "Learning", "Offene Position", "gesperrt", "Protokoll", "Warum (kein) Trade", "Handelsfrequenz", "FORMING", "Vergleich Stand 4.23", "5 / 10 / 15 Trades"].every((w) => mt.includes(w)), mt.slice(0, 80));
   await page.click('#mmPanel [data-micro="1"]'); await page.waitForTimeout(200);
   check("MEGAMIND Micro-Scalper: Wechsel auf EUR/USD", /EUR\/USD/.test(await page.textContent("#mmBody")));
   await page.click('#mmPanel [data-tab="learn"]'); await page.waitForTimeout(80);

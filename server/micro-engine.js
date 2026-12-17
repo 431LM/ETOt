@@ -29,7 +29,8 @@ function create(opts) {
   const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, "utf8")); } catch (e) { return d; } };
   const write = (f, o) => { try { const t = f + ".tmp"; fs.writeFileSync(t, JSON.stringify(o)); fs.renameSync(t, f); } catch (e) { log("Micro: Speichern " + e.message); } };
   const fileOf = (id) => path.join(DATA, `micro-${id}.json`), barsFile = (m) => path.join(DATA, `bars-MICRO-${m}-60.json`);
-  let research = readJson(path.join(DATA, "micro-research.json"), null) || readJson(path.join(__dirname, "../research/micro-results.json"), null);
+  const RV = require(path.join(__dirname, "micro-research.js")).VERSION, own = readJson(path.join(DATA, "micro-research.json"), null);
+  let research = own && own.version === RV ? own : readJson(path.join(__dirname, "../research/micro-results.json"), null) || own; // ältere Server-Läufe gelten erst nach dem nächsten Research-Lauf nicht mehr
   const flows = {}; // market → { bars: Map time → {vol, delta}, at, error }
   const spreads = {}; // market → { spread, at, error }
   const saved = {}; // market → letzte Speicherung eToro-1m
@@ -45,7 +46,8 @@ function create(opts) {
 
   function warmModel(s) {
     const r = research && research.markets && research.markets[s.market];
-    if (r && r.model && r.model.state && (!s.model || (s.model.L.n + s.model.S.n < 50 && s.modelFrom !== research.at))) {
+    if (s.model && !MC.modelOk(s.model)) { s.modelLog.push({ t: nowS(), what: `Modell-Format geändert (${MC.KEYS.length} Faktoren inkl. neuer Setups F–M und Stufen) – Neustart des Modells` }); s.model = null; }
+    if (r && r.model && r.model.state && MC.modelOk(r.model.state) && (!s.model || (s.model.L.n + s.model.S.n < 50 && s.modelFrom !== research.at))) {
       s.model = JSON.parse(JSON.stringify(r.model.state)); s.modelFrom = research.at;
       s.modelLog.push({ t: nowS(), what: `Modell aus Research ${research.at} übernommen (${r.model.state.L.n + r.model.state.S.n} Lernschritte, stummgeschaltet: ${(r.model.dropped || []).map((d) => d.k).join(", ") || "–"})` });
     }
@@ -96,7 +98,7 @@ function create(opts) {
   // ───────────── Strategie-Status aus dem Research ─────────────
   function stratInfo(market) {
     const r = research && research.markets && research.markets[market]; const out = {};
-    for (const k of Object.keys(MC.STRATS)) { const x = r && r.strategies && r.strategies[k]; out[k] = { status: x ? x.status : "PAPER-TEST", params: (r && r.params && r.params[k]) || { targetUsd: MC.DEFAULTS.targetUsd, stopModel: MC.DEFAULTS.stopModel }, failed: x ? x.failed : ["noch nicht getestet"] }; }
+    for (const k of Object.keys(MC.STRATS)) { const x = r && r.strategies && r.strategies[k]; out[k] = { status: x ? x.status : "PAPER-TEST", params: (r && r.params && r.params[k]) || { targetUsd: MC.TIERS[MC.STRATS[k].tier].targetUsd, stopModel: MC.DEFAULTS.stopModel }, failed: x ? x.failed : ["noch nicht getestet"] }; }
     return out;
   }
 
@@ -112,6 +114,8 @@ function create(opts) {
         const price = forming && forming.time + 60 > now ? forming.close : lastC && now - (lastC.time + 60) <= 60 ? lastC.close : NaN;
         if (fin(price)) { s.lastPrice = price; s.lastPriceT = now; }
         persistBars(cfg.market, closed);
+        // FORMING: Setups auf der sich bildenden Kerze (nur Anzeige – gehandelt wird ausschließlich nach Kerzenschluss = CONFIRMED)
+        if (forming && forming.time + 60 > now && closed.length >= 400) { try { const PF = MC.prepare(closed.slice(-999).concat([forming]), null), k = PF.n - 1; s.forming = { t: now, bar: forming.time, setups: MC.detect(PF, k, null, { forming: true }).map((x) => ({ strategy: x.strategy, name: MC.STRATS[x.strategy].name, dir: x.dir, tier: x.tier, why: x.why, status: "FORMING" })) }; } catch (e) { s.forming = null; } }
         const stale = !s.lastPriceT || now - s.lastPriceT > MC.DEFAULTS.staleS, flat = !!ctx.flat(cfg.market, now), soon = flat || !!ctx.flat(cfg.market, now + 1800), kill = !!ctx.killSwitch; // keine Einstiege 30 min vor der Pause
         // 1) offene Position je Kurs verwalten (Notfall zuerst)
         const ps = s.acct.position;
@@ -161,7 +165,7 @@ function create(opts) {
     const cost = MC.costOf(mk, o.spread), entry = fin(o.price) ? o.price : bar.close;
     const reasons = [], dq = { etoro: !o.stale, flow: !!o.flowOk, flowErr: o.flowErr || null, book: !!(o.book && o.book.age < 120), spreadLive: fin(o.spread), spread: fin(o.spread) ? o.spread : mk.spread };
     dq.level = !dq.etoro ? "unzureichend" : dq.flow && dq.spreadLive ? (dq.book ? "hoch" : "mittel") : "eingeschränkt";
-    const sigs = MC.detect(P, i), cands = [];
+    const all = MC.detect(P, i, null, { withBlocked: true }), sigs = all.filter((x) => !x.blocked), cands = [];
     for (const sg of sigs) {
       const pr = info[sg.strategy].params, pl = MC.plan(sg, P, i, { mk, capital: s.acct.balance, cost, entry, stopModel: pr.stopModel, targetUsd: pr.targetUsd, riskScale: corrScale(cfg, sg.dir, o.others) });
       const x = MC.features(P, i, sg.dir, sg, pl.ok ? pl : null), pd = MC.predict(s.model, sg.dir, x, sg.strategy), ev = pl.ok ? MC.expectancy(s.model, sg.dir, sg.strategy, pd.p, pl) : null;
@@ -169,29 +173,45 @@ function create(opts) {
       if (pl.ok) s.shadow.pending.push({ time: bar.time, entryBar: bar.time, strategy: sg.strategy, dir: sg.dir, x, p: +pd.p.toFixed(3), pos: MC.openPos(pl, sg, { entryTime: o.now, stopSlipPx: cost.stopSlip }) });
       cands.push({ sg, pl, x, pd, ev, st: info[sg.strategy] });
     }
-    // Auswahl: höchster erwarteter Netto-Ertrag unter den erlaubten Strategien
+    // Auswahl: höchster erwarteter Netto-Ertrag unter den freigegebenen Strategien mit gültigem Plan
     let best = null;
     for (const c of cands) { if (!c.pl.ok || c.st.status === "REJECTED" || !c.ev) continue; if (!best || c.ev.ev > best.ev.ev) best = c; }
-    const view = (dir) => { const c = cands.filter((q) => q.sg.dir === dir && q.pl.ok && q.ev).sort((a, z) => z.ev.ev - a.ev.ev)[0]; if (!c) return null; return { strategy: c.sg.strategy, name: MC.STRATS[c.sg.strategy].name, status: c.st.status, p: c.pd.p, ev: c.ev.ev, avgWin: c.ev.avgWin, avgLoss: c.ev.avgLoss, netWin: c.pl.targetUsd, maxLoss: c.pl.lossUsd, conf: MC.confidence((dir === 1 ? s.model.L : s.model.S).n, c.pd.p), why: c.sg.why, contrib: c.pd.contrib }; };
-    const dec = { t: o.now, bar: bar.time, price: entry, regime: rg.id, regimeName: rg.name, slope5: rg.ctx.slope5, er15: rg.ctx.er15, atr: P.atr[i], atrPct: P.atrPct[i], dq, long: view(1), short: view(-1), signals: cands.map((c) => ({ strategy: c.sg.strategy, dir: c.sg.dir, status: c.st.status, ok: c.pl.ok, why: c.pl.ok ? c.sg.why : c.pl.reason, p: c.pd.p, ev: c.ev ? c.ev.ev : null })), action: "NO TRADE", reasons };
-    if (!sigs.length) reasons.push(`Kein Setup (Regime: ${rg.name})`);
-    else if (!best) reasons.push(cands.some((c) => c.pl.ok) ? "Signale nur von abgelehnten Strategien oder ohne gültigen Plan" : "Kein Signal mit gültigem Plan: " + (cands[0].pl.reason || ""));
-    if (best) {
-      const rc = MC.riskCheck(s.acct, best.pl, { now: o.now, mk, ev: best.ev.ev, spreadNow: o.spread, dataOk: dq.etoro && !o.flat, dataReason: o.flat ? "Tagesende / Markt schließt" : "kein frischer eToro-Kurs", killSwitch: o.kill, strategyStatus: best.st.status });
-      if (s.mode !== "RUNNING") rc.reasons.unshift(`Bot ${s.mode === "PAUSED" ? "pausiert" : "gestoppt"}`);
-      Object.assign(dec, { strategy: best.sg.strategy, strategyName: MC.STRATS[best.sg.strategy].name, dir: best.sg.dir, p: best.pd.p, ev: best.ev.ev, entry: best.pl.entry, stop: best.pl.stop, target: best.pl.target, costUsd: best.pl.costUsd, maxLoss: best.pl.lossUsd, netWin: best.pl.targetUsd, units: best.pl.units, margin: best.pl.margin, lev: best.pl.lev, why: best.sg.why, status: best.st.status });
-      if (rc.ok && s.mode === "RUNNING") { open(b, best, o, dq, rg); dec.action = best.sg.dir === 1 ? "LONG" : "SHORT"; }
-      else reasons.push(...rc.reasons);
+    const view = (dir) => { const c = cands.filter((q) => q.sg.dir === dir && q.pl.ok && q.ev).sort((a, z) => z.ev.ev - a.ev.ev)[0]; if (!c) return null; return { strategy: c.sg.strategy, name: MC.STRATS[c.sg.strategy].name, tier: c.sg.tier, status: c.st.status, p: c.pd.p, pBE: c.ev.pBE, ev: c.ev.ev, avgWin: c.ev.avgWin, avgLoss: c.ev.avgLoss, netWin: c.pl.targetUsd, maxLoss: c.pl.lossUsd, conf: MC.confidence((dir === 1 ? s.model.L : s.model.S).n, c.pd.p), why: c.sg.why, contrib: c.pd.contrib }; };
+    const dec = { t: o.now, bar: bar.time, price: entry, regime: rg.id, regimeName: rg.name, slope5: rg.ctx.slope5, er15: rg.ctx.er15, atr: P.atr[i], atrPct: P.atrPct[i], dq, long: view(1), short: view(-1),
+      signals: all.map((sg) => { const c = cands.find((q) => q.sg === sg); return { strategy: sg.strategy, dir: sg.dir, tier: sg.tier, status: c ? c.st.status : "—", blocked: !!sg.blocked, ok: !!(c && c.pl.ok), why: sg.blocked ? `${sg.why} – nicht im Regime ${rg.name}` : c && !c.pl.ok ? c.pl.reason : sg.why, p: c ? c.pd.p : null, ev: c && c.ev ? c.ev.ev : null }; }),
+      action: "NO TRADE", reasons, cat: null };
+    // NO-TRADE-Kategorie: wie weit kam das beste Setup?
+    let cat = null;
+    if (s.mode !== "RUNNING") { cat = "PAUSED"; reasons.push(`Bot ${s.mode === "PAUSED" ? "pausiert" : "gestoppt"}`); }
+    else if (o.stale) { cat = "DATA"; reasons.push("kein frischer eToro-Kurs"); }
+    else if (!all.length) { cat = "NO_SETUP"; reasons.push(`Kein Setup (Regime: ${rg.name})`); }
+    else if (!sigs.length) { cat = "REGIME"; reasons.push(`${all.length} Setup(s) erkannt, aber nicht im Regime „${rg.name}“ erlaubt: ${[...new Set(all.map((x) => MC.STRATS[x.strategy].short))].join(", ")}`); }
+    else if (!cands.some((c) => c.pl.ok)) { const f = cands.map((c) => c.pl.cat || "TARGET"); cat = MC.mainCat(f); reasons.push("Kein gültiger Plan: " + (cands.find((c) => (c.pl.cat || "TARGET") === cat) || cands[0]).pl.reason); }
+    else if (!best) { cat = "NOT_APPROVED"; reasons.push("Setups nur von abgelehnten Strategien: " + [...new Set(cands.filter((c) => c.pl.ok).map((c) => MC.STRATS[c.sg.strategy].name))].join(", ")); }
+    if (best && !cat) {
+      const rc = MC.riskCheck(s.acct, best.pl, { now: o.now, mk, ev: best.ev.ev, p: best.pd.p, pBE: best.ev.pBE, sig: best.sg, sigTime: bar.time, spreadNow: o.spread, dataOk: dq.etoro && !o.flat, dataReason: o.flat ? "Tagesende / Markt schließt" : "kein frischer eToro-Kurs", killSwitch: o.kill, strategyStatus: best.st.status, limits: limitsFor(cfg.market) });
+      Object.assign(dec, { strategy: best.sg.strategy, strategyName: MC.STRATS[best.sg.strategy].name, tier: best.sg.tier, dir: best.sg.dir, p: best.pd.p, pBE: best.ev.pBE, ev: best.ev.ev, entry: best.pl.entry, stop: best.pl.stop, target: best.pl.target, costUsd: best.pl.costUsd, maxLoss: best.pl.lossUsd, netWin: best.pl.targetUsd, units: best.pl.units, margin: best.pl.margin, lev: best.pl.lev, why: best.sg.why, status: best.st.status });
+      if (rc.ok) { open(b, best, o, dq, rg); dec.action = best.sg.dir === 1 ? "LONG" : "SHORT"; cat = "TRADE"; }
+      else { reasons.push(...rc.reasons); cat = MC.mainCat(rc.cats); }
     }
+    dec.cat = cat; dec.catName = MC.NT[cat];
+    countCat(s, bar.time, cat);
     s.decision = dec;
-    if (dec.action === "NO TRADE" && sigs.length) J(s, "info", `NO TRADE: ${reasons.slice(0, 2).join(" · ")}`, { kind: "decision" });
+    if (cat !== "TRADE" && cat !== "NO_SETUP" && cat !== "BUSY" && cat !== "PAUSED") { const lj = (s.lastNtJournal || (s.lastNtJournal = {})); if (!lj[cat] || o.now - lj[cat] >= 600) { lj[cat] = o.now; J(s, "info", `NO TRADE (${MC.NT[cat]}): ${reasons.slice(0, 2).join(" · ")}`, { kind: "decision", cat }); } }
   }
+  /** NO-TRADE-Statistik: seit Start und gleitend über die letzten 24 h (1440 Kerzen) */
+  function countCat(s, bar, cat) {
+    const st = s.stats || (s.stats = { since: nowS(), bars: 0, cats: {}, recent: [] });
+    st.bars++; st.cats[cat] = (st.cats[cat] || 0) + 1; st.recent.push([bar, cat]); if (st.recent.length > 1440) st.recent.splice(0, st.recent.length - 1440);
+  }
+  /** Grenzen je Markt: Pause nach Verlustserie aus dem Research-Test (nie unter 15 min), alles andere fest (DEFAULTS) */
+  function limitsFor(market) { const r = research && research.markets && research.markets[market]; const p = r && Number.isFinite(r.pauseRec) ? Math.max(15, Math.min(60, r.pauseRec)) : MC.DEFAULTS.consecPauseMin; return { consecPauseMin: p }; }
   function corrScale(cfg, dir, others) { // gleiche USD-Richtung beim anderen Bot offen → halbes Risiko (Risiko sinkt, steigt nie)
     for (const o of others || []) if (o.position && USD_SIGN[o.market] * o.position.dir === USD_SIGN[cfg.market] * dir) return 0.5;
     return 1;
   }
   function open(b, c, o, dq, rg) {
-    const s = b.s, pl = c.pl; s.seq++;
+    const s = b.s, pl = c.pl; s.seq++; s.acct.lastEntryBar = c.sg.time;
     const scale = corrScale(b.cfg, c.sg.dir, o.others);
     s.acct.position = MC.openPos(pl, c.sg, { id: `MICRO-${b.cfg.id}-${s.seq}`, seq: s.seq, entryTime: o.now, stopSlipPx: b.mk.stopSlip, p: c.pd.p, ev: c.ev.ev, x: c.x, spread: dq.spread, spreadLive: dq.spreadLive, regimeName: rg.name, contrib: c.pd.contrib, corrScale: scale, status: c.st.status });
     J(s, "ok", `${c.sg.dir === 1 ? "LONG" : "SHORT"} #${s.seq} ${MC.STRATS[c.sg.strategy].name} @ ${pl.entry.toFixed(b.mk.dp)} · Stop ${pl.stop.toFixed(b.mk.dp)} · Ziel ${pl.target.toFixed(b.mk.dp)} · ${pl.units.toPrecision(4)} Einheiten (${pl.lev.toFixed(1)}×, Margin ${pl.margin.toFixed(2)} USD) · p ${(c.pd.p * 100).toFixed(0)} % · EV ${c.ev.ev.toFixed(3)} USD · Verlust am Stop ≤ ${pl.lossUsd.toFixed(2)} USD · Kosten ${pl.costUsd.toFixed(3)} USD${scale < 1 ? " · halbes Risiko (gleiche USD-Richtung beim anderen Bot)" : ""} · ${c.sg.why}`, { kind: "open", seq: s.seq });
@@ -230,17 +250,25 @@ function create(opts) {
     const today = a.closed.filter((t) => dayOf(t.exitTime) === dayOf(now)), upnl = ps && fin(px) ? ps.units * (ps.dir * (px - ps.entry) - ps.costPerUnit) : 0;
     const sh = Object.entries(s.shadow.byStrat).map(([k, v]) => ({ k, name: MC.STRATS[k].name, n: v.n, winRate: v.n ? v.wins / v.n : null, expectancy: v.n ? v.sum / v.n : null }));
     const ranked = sh.filter((x) => x.n >= 10).sort((x, y) => y.expectancy - x.expectancy);
+    const st = s.stats || { since: s.created, bars: 0, cats: {}, recent: [] }, since = a.closed.filter((t) => t.entryTime >= st.since);
+    const cats24 = st.recent.filter(([t]) => t >= now - 86400).reduce((m, [, c]) => { m[c] = (m[c] || 0) + 1; return m; }, {}), bars24 = st.recent.filter(([t]) => t >= now - 86400).length;
+    const grp = (f) => Object.fromEntries(Object.entries(MC.byKey(a.closed, f)).map(([k, x]) => [k, { n: x.n, winRate: x.winRate, expectancy: x.expectancy, sum: x.sum }]));
     const errs = Object.entries(a.closed.filter((t) => t.pnl <= 0).reduce((m, t) => { m[t.error] = (m[t.error] || 0) + 1; return m; }, {})).sort((x, y) => y[1] - x[1]).slice(0, 5);
     return {
       id: b.cfg.id, name: b.cfg.name, market: b.cfg.market, label: b.mk.label, mode: s.mode, exec: "PAPER + eToro-Demo-Spiegel (virtuelles Geld)", live: "gesperrt – keine Echtgeld-Orders", ccy: "USD", tf: 60,
       konto: { start: a.start, balance: a.balance, equity: a.balance + upnl, day: today.reduce((x, t) => x + t.pnl, 0), total: a.balance - a.start, marginUsed: ps ? ps.margin : 0, available: a.balance - (ps ? ps.margin : 0), exposure: ps && fin(px) ? ps.units * px : 0, killed: a.killed, killReason: a.killReason, levMax: b.mk.lev, riskPct: MC.DEFAULTS.riskPct, riskUsd: a.balance * MC.DEFAULTS.riskPct / 100 },
       markt: s.decision ? { price: px, regime: s.decision.regime, regimeName: s.decision.regimeName, dir: s.decision.slope5 > 0.2 ? "aufwärts" : s.decision.slope5 < -0.2 ? "abwärts" : "seitwärts", atr: s.decision.atr, atrPct: s.decision.atrPct, spread: s.decision.dq.spread, spreadLive: s.decision.dq.spreadLive, spreadNormal: b.mk.spread, dq: s.decision.dq, bar: s.decision.bar } : { price: px },
-      signal: s.decision, position: ps ? { seq: ps.seq, id: ps.id, dir: ps.dir, strategy: ps.strategy, strategyName: MC.STRATS[ps.strategy].name, entry: ps.entry, sl: ps.sl, stop: ps.stop, target: ps.target, units: ps.units, margin: ps.margin, lev: ps.lev, entryTime: ps.entryTime, hold: ps.hold, bars: ps.bars, be: ps.be, trail: ps.trail, p: ps.p, ev: ps.ev, upnl, lossUsd: ps.lossUsd, why: ps.why } : null,
-      performance: { today: perf(today), all: perf(a.closed) },
+      signal: s.decision, position: ps ? { seq: ps.seq, id: ps.id, dir: ps.dir, strategy: ps.strategy, strategyName: MC.STRATS[ps.strategy].name, entry: ps.entry, sl: ps.sl, stop: ps.stop, target: ps.target, units: ps.units, margin: ps.margin, lev: ps.lev, entryTime: ps.entryTime, hold: ps.hold, bars: ps.bars, be: ps.be, trail: ps.trail, p: ps.p, ev: ps.ev, upnl, lossUsd: ps.lossUsd, why: ps.why, tier: ps.tier } : null,
+      forming: s.forming && now - s.forming.t < 60 ? s.forming : null,
+      performance: { today: perf(today), all: perf(a.closed), freq: MC.freqStats(since, st.bars / 60), freq24: MC.freqStats(a.closed.filter((t) => t.entryTime >= now - 86400), bars24 / 60),
+        byStrategy: grp((t) => t.strategy), byRegime: grp((t) => t.regimeName || t.regime), byTier: grp((t) => t.tier || "STANDARD") },
+      noTrade: { bars: st.bars, since: st.since, all: MC.funnelShares(st.cats), bars24, last24: MC.funnelShares(cats24) },
+      limits: Object.assign({ riskPct: MC.DEFAULTS.riskPct, dailyLossPct: MC.DEFAULTS.dailyLossPct, killDdPct: MC.DEFAULTS.killDdPct, maxConsecLosses: MC.DEFAULTS.maxConsecLosses, cooldownBars: MC.DEFAULTS.cooldownBars, revengeMin: MC.DEFAULTS.revengeMin, maxTradesPerDay: MC.DEFAULTS.maxTradesPerDay }, limitsFor(b.cfg.market)),
       learning: { best: ranked[0] || null, worst: ranked.length > 1 ? ranked[ranked.length - 1] : null, shadow: sh, regime: s.decision ? s.decision.regimeName : null, errors: errs, modelLog: s.modelLog.slice(-8), model: { L: { n: s.model.L.n, platt: s.model.L.platt }, S: { n: s.model.S.n, platt: s.model.S.platt } },
-        lastValidation: research ? research.at : null, strategies: Object.fromEntries(Object.entries(info).map(([k, v]) => [k, { name: MC.STRATS[k].name, status: v.status, params: v.params, failed: v.failed, oos: rr && rr.strategies && rr.strategies[k] ? rr.strategies[k].oos : null }])),
-        research: rr ? { at: research.at, account: rr.account ? { withModel: rr.account.withModel, ruleOnly: rr.account.ruleOnly } : null, proxyNote: rr.proxyNote, pathQuality: rr.pathQuality || null, etoroCheck: rr.etoroCheck ? rr.etoroCheck.signals : null, primary: rr.primary || "proxy" } : null },
-      trades: a.closed.slice(-40).reverse().map((t) => ({ seq: t.seq, strategy: t.strategy, dir: t.dir, entryTime: t.entryTime, exitTime: t.exitTime, entry: t.entry, exit: t.exit, pnl: t.pnl, gross: t.gross, cost: t.cost, reason: t.reason, error: t.error, p: t.p, ev: t.ev, mfeUsd: t.mfeUsd, maeUsd: t.maeUsd, regime: t.regimeName || t.regime, spread: t.spread })),
+        lastValidation: research ? research.at : null, strategies: Object.fromEntries(Object.entries(info).map(([k, v]) => [k, { name: MC.STRATS[k].name, tier: MC.STRATS[k].tier, status: v.status, params: v.params, failed: v.failed, oos: rr && rr.strategies && rr.strategies[k] ? rr.strategies[k].oos : null }])),
+        research: rr ? { at: research.at, account: rr.account ? { withModel: rr.account.withModel, ruleOnly: rr.account.ruleOnly } : null, proxyNote: rr.proxyNote, pathQuality: rr.pathQuality || null, etoroCheck: rr.etoroCheck ? rr.etoroCheck.signals : null, primary: rr.primary || "proxy",
+          compare: rr.compare || null, targetProfile: rr.targetProfile || null, bestTarget: rr.bestTarget || null, freqAt: rr.freqAt || null, freqAtNoLimits: rr.freqAtNoLimits || null, pauseTest: rr.pauseTest || null, pauseRec: rr.pauseRec ?? null, signalLevel: rr.signalLevel || null, funnel: rr.account ? rr.account.funnel || null : null, freq: rr.account ? rr.account.freq || null : null } : null },
+      trades: a.closed.slice(-40).reverse().map((t) => ({ seq: t.seq, strategy: t.strategy, dir: t.dir, entryTime: t.entryTime, exitTime: t.exitTime, entry: t.entry, exit: t.exit, pnl: t.pnl, gross: t.gross, cost: t.cost, reason: t.reason, error: t.error, p: t.p, ev: t.ev, tier: t.tier, mfeUsd: t.mfeUsd, maeUsd: t.maeUsd, regime: t.regimeName || t.regime, spread: t.spread })),
       journal: s.journal.slice(-25).reverse(), curve: a.closed.slice(-200).map((t) => ({ t: t.exitTime, v: t.pnl })),
     };
   }

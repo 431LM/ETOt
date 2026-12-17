@@ -93,10 +93,23 @@ test("Risk Engine: Tagesverlust, Drawdown-Kill, Verlustserie, Cooldown, eine Pos
   assert.match(MC.riskCheck(acct({ balance: 44.9, peak: 50 }), pl, base).reasons.join(), /Kill-Switch/);
   const four = [1, 2, 3, 4].map((k) => L(-0.05, base.now - 900 + k * 60));
   assert.match(MC.riskCheck(acct({ closed: four }), pl, base).reasons.join(), /in Folge/);
-  assert.match(MC.riskCheck(acct({ closed: [L(-0.1, base.now - 60)] }), pl, base).reasons.join(), /Cooldown/);
-  assert.equal(MC.riskCheck(acct({ closed: [L(-0.1, base.now - 600)] }), pl, base).ok, true);
+  // Cooldown je Kerze: Signal-Kerze überschneidet den Verlust → gesperrt; die nächste abgeschlossene Kerze ist erlaubt (keine pauschale Wartezeit)
+  const lossAt = base.now - 30, lossT = Object.assign(L(-0.1, lossAt), { dir: 1, strategy: "A" });
+  assert.match(MC.riskCheck(acct({ closed: [lossT] }), pl, Object.assign({}, base, { sigTime: lossAt - 40 })).reasons.join(), /Cooldown/);
+  assert.equal(MC.riskCheck(acct({ closed: [lossT] }), pl, Object.assign({}, base, { sigTime: lossAt + 30, sig: { dir: -1, strategy: "A" } })).ok, true);
+  // Fortsetzung des Verlust-Trades (gleiche Richtung + gleiches Setup binnen 10 min) → gesperrt; anderes Setup erlaubt
+  assert.match(MC.riskCheck(acct({ closed: [lossT] }), pl, Object.assign({}, base, { sigTime: lossAt + 30, sig: { dir: 1, strategy: "A" } })).reasons.join(), /Fortsetzung des Verlust-Trades/);
+  assert.equal(MC.riskCheck(acct({ closed: [lossT] }), pl, Object.assign({}, base, { sigTime: lossAt + 30, sig: { dir: 1, strategy: "F" } })).ok, true);
+  // dieselbe Kerze nie zweimal
+  assert.match(MC.riskCheck(acct({ lastEntryBar: base.now - 60 }), pl, Object.assign({}, base, { sigTime: base.now - 60 })).reasons.join(), /bereits gehandelt/);
+  // Stand 4.23 (Vergleich): 2-min-Cooldown
+  assert.match(MC.riskCheck(acct({ closed: [lossT] }), pl, Object.assign({}, base, { limits: MC.LEGACY_LIMITS, ev: 0.1 })).reasons.join(), /Cooldown nach Verlust \(2 min\)/);
+  // Kategorien für die NO-TRADE-Auswertung
+  const rc = MC.riskCheck(acct({ position: {} }), pl, Object.assign({}, base, { ev: -0.1, p: 0.2, pBE: 0.45 }));
+  assert.ok(rc.cats.includes("BUSY") && rc.cats.includes("PROB")); assert.equal(MC.mainCat(rc.cats), "PROB");
+  assert.equal(MC.mainCat(MC.riskCheck(acct(), pl, Object.assign({}, base, { ev: 0.001, p: 0.6, pBE: 0.45 })).cats), "EV");
   assert.match(MC.riskCheck(acct({ position: {} }), pl, base).reasons.join(), /Position offen/);
-  assert.match(MC.riskCheck(acct(), pl, Object.assign({}, base, { ev: 0.01 })).reasons.join(), /NO TRADE/);
+  assert.match(MC.riskCheck(acct(), pl, Object.assign({}, base, { ev: 0.005 })).reasons.join(), /NO TRADE/);
   assert.match(MC.riskCheck(acct(), { ok: true, lossUsd: 0.6, lev: 10 }, base).reasons.join(), /1 % des Kontos/);
   assert.match(MC.riskCheck(acct(), { ok: true, lossUsd: 0.4, lev: 25 }, base).reasons.join(), /Hebel/);
   assert.match(MC.riskCheck(acct(), pl, Object.assign({}, base, { spreadNow: 1 })).reasons.join(), /Spread/);
@@ -182,4 +195,88 @@ test("Server-Engine: Entscheidung je Kerzenschluss, Notfall-Exit bei Datenausfal
   assert.throws(() => ENG.liveExecute(), /gesperrt/);
   assert.ok(fs.existsSync(path.join(DATA, "micro-megamind-gold.json")));
   fs.rmSync(DATA, { recursive: true, force: true });
+});
+
+// Hilfen für synthetische Muster: ruhiger Vorlauf (400 Kerzen), dann gezielte Kerzen
+function withTail(tail) {
+  const bars = calmBars(400, T0); let t = bars[bars.length - 1].time;
+  for (const [o, h, l, c] of tail) { t += 60; bars.push({ time: t, open: o, high: h, low: l, close: c }); }
+  return MC.prepare(bars, null);
+}
+const strats = (P) => MC.detect(P, P.n - 1, null, { withBlocked: true });
+
+test("Neue Micro-Setups: Momentum-Welle, lokaler Ausbruch, Fortsetzung nach Konsolidierung, Fehlausbruch – mit Stufe und Status", () => {
+  const base = calmBars(400, T0), px = base[base.length - 1].close;
+  // H: 4 steigende Kerzen, zusammen ≈ 1,5–2 ATR
+  const w = [[px, px + 0.05, px - 0.25, px - 0.2], [px - 0.2, px - 0.15, px - 0.45, px - 0.4]]; let z = px - 0.4;
+  for (let k = 0; k < 4; k++) { w.push([z, z + 0.45, z - 0.02, z + 0.42]); z += 0.42; }
+  const P1 = withTail(w), s1 = strats(P1);
+  assert.ok(s1.some((x) => x.strategy === "H" && x.dir === 1), JSON.stringify(s1.map((x) => x.strategy + x.dir)));
+  const flat = []; for (let k = 0; k < 5; k++) flat.push([px, px + 0.1, px - 0.1, px + (k % 2 ? 0.02 : -0.02)]);
+  const PI = withTail(flat.concat([[px, px + 0.55, px - 0.02, px + 0.5]]));
+  assert.ok(strats(PI).some((x) => x.strategy === "I" && x.dir === 1), "lokales Hoch überschritten: " + JSON.stringify(strats(PI).map((x) => x.strategy + x.dir)));
+  for (const x of s1) { assert.ok(["SCALP", "STANDARD", "PREMIUM"].includes(x.tier)); assert.equal(x.status, "CONFIRMED"); assert.ok(x.conf); }
+  // L: Impuls ≥ 2 ATR, enge Box, Ausbruch
+  const up = []; let q = px; for (let k = 0; k < 7; k++) { up.push([q, q + 0.75, q - 0.05, q + 0.7]); q += 0.7; }
+  const P2 = withTail(up.concat([[q, q + 0.15, q - 0.15, q + 0.05], [q + 0.05, q + 0.15, q - 0.15, q - 0.05], [q, q + 0.15, q - 0.15, q + 0.05], [q + 0.05, q + 0.75, q, q + 0.7]]));
+  assert.ok(strats(P2).some((x) => x.strategy === "L" && x.dir === 1), JSON.stringify(strats(P2).map((x) => x.strategy + x.dir)));
+  // M: Schluss unter dem 10-Kerzen-Tief, danach erster Schluss zurück darüber → Long
+  const ll = Math.min(...base.slice(-10).map((b) => b.low));
+  const P3 = withTail([[px, px + 0.1, ll - 0.8, ll - 0.6], [ll - 0.6, ll + 0.6, ll - 0.7, ll + 0.5]]);
+  assert.ok(strats(P3).some((x) => x.strategy === "M" && x.dir === 1), JSON.stringify(strats(P3).map((x) => x.strategy + x.dir)));
+  // FORMING wird gekennzeichnet
+  assert.ok(MC.detect(P1, P1.n - 1, null, { forming: true }).every((x) => x.status === "FORMING"));
+});
+
+test("Signalstufen: eigene Ziel-, Exit- und Kostenparameter; PREMIUM nur bei Übereinstimmung", () => {
+  assert.ok(MC.TIERS.SCALP.targetUsd < MC.TIERS.STANDARD.targetUsd && MC.TIERS.STANDARD.targetUsd < MC.TIERS.PREMIUM.targetUsd);
+  const P = MC.prepare(calmBars(400, T0), null), i = P.n - 1, px = P.bars[i].close;
+  const sc = MC.plan({ strategy: "F", tier: "SCALP", dir: 1, stop: px - 1 }, P, i, { mk: mkG, capital: 50, maxTargetMove: 100 });
+  const st = MC.plan({ strategy: "A", tier: "STANDARD", dir: 1, stop: px - 1 }, P, i, { mk: mkG, capital: 50, maxTargetMove: 100 });
+  assert.equal(sc.tier, "SCALP"); assert.equal(sc.targetUsd, 0.3); assert.equal(sc.beAt, 0.5); assert.equal(st.targetUsd, 0.6);
+  assert.ok(sc.lossUsd <= 0.5 + 1e-9 && st.lossUsd <= 0.5 + 1e-9, "Risiko je Stufe unverändert ≤ 1 %");
+  // Kostenfilter der Stufe: Kosten > maxCostAtr × ATR → Kategorie SPREAD
+  const pricey = MC.plan({ strategy: "F", tier: "SCALP", dir: 1, stop: px - 1 }, P, i, { mk: mkG, capital: 50, cost: { perUnit: 0.6 * P.atr[i], stopSlip: 0 } });
+  assert.equal(pricey.ok, false); assert.equal(pricey.cat, "SPREAD");
+  // Position übernimmt die Exit-Parameter der Stufe
+  const ps = MC.openPos(sc, { strategy: "F", why: "t" }, {}); assert.equal(ps.beAt, 0.5); assert.equal(ps.trailAt, 0.75);
+  // ohne Order Flow kein PREMIUM
+  const P1 = MC.prepare(calmBars(400, T0), null); const sg = { strategy: "A", dir: 1 }; MC.grade(P1, P1.n - 1, sg, MC.ctxAt(P1, P1.n - 1)); assert.notEqual(sg.tier, "PREMIUM");
+});
+
+test("Backtest: NO-TRADE-Auswertung je Kerze, Frequenz-Kennzahlen, Vergleich Stand 4.23 ↔ neu auf identischen Daten", () => {
+  const bars = calmBars(3000, T0); for (let i = 600; i < 3000; i += 41) { bars[i].low -= 3; bars[i + 1].high += 2; }
+  const P = MC.prepare(bars, null), SIG = MC.signalsOf(P);
+  const v2 = MC.simulate(P, { mk: mkG, capital: 50, sigs: SIG, model: MC.newModel(), useModel: true, minEvUsd: -1 });
+  const lg = MC.simulate(P, { mk: mkG, capital: 50, sigs: SIG, only: MC.LEGACY, tiers: MC.LEGACY_TIERS, limits: MC.LEGACY_LIMITS, model: MC.newModel(), useModel: true, minEvUsd: -1 });
+  for (const r of [v2, lg]) {
+    const tot = Object.values(r.funnel).reduce((a, b) => a + b, 0);
+    assert.ok(Math.abs(tot - r.hours * 60) <= 2, `jede Kerze genau einmal kategorisiert (${tot} vs ${r.hours * 60})`);
+    assert.equal(r.funnel.TRADE || 0, r.trades.length);
+    for (const k of Object.keys(r.funnel)) assert.ok(MC.NT[k], k);
+    // eine Kerze nie zweimal, Trades nacheinander
+    const seen = new Set(); for (const t of r.trades) { assert.ok(!seen.has(t.entryTime)); seen.add(t.entryTime); }
+    for (let k = 1; k < r.trades.length; k++) assert.ok(r.trades[k].entryTime >= r.trades[k - 1].exitTime);
+  }
+  assert.ok(lg.trades.every((t) => MC.LEGACY.includes(t.strategy)));
+  const f = MC.freqStats(v2.trades, v2.hours);
+  for (const k of ["perHour", "avgGapMin", "avgHoldMin", "pnlPerHour", "costPerHour"]) assert.ok(k in f, k);
+  if (f.n) { assert.ok(f.costPerHour > 0); assert.ok(f.avgHoldMin >= 1); }
+  const sh = MC.funnelShares(v2.funnel); assert.ok(Math.abs(sh.reduce((a, x) => a + x.share, 0) - 1) < 1e-9);
+  // nach einem Verlust: nächster Einstieg frühestens aus der Kerze nach dem Verlust-Ausstieg
+  for (let k = 1; k < v2.trades.length; k++) if (v2.trades[k - 1].pnl <= 0) assert.ok(v2.trades[k].entryTime - 60 >= v2.trades[k - 1].exitTime);
+});
+
+test("Research: Ziel-Profil 0,20–1,00 USD, Pausen-Test, Frequenz 5/10/15 je Stunde, Vergleich alt ↔ neu", () => {
+  const R = require("../../server/micro-research.js");
+  assert.deepEqual(R.TARGETS, [0.2, 0.3, 0.4, 0.6, 0.8, 1.0]); assert.deepEqual(R.PAUSES, [60, 30, 15, 5]); assert.deepEqual(R.FREQ_TARGETS, [5, 10, 15]);
+  const bars = calmBars(2400, T0); for (let i = 500; i < 2400; i += 37) { bars[i].low -= 3; bars[i + 1].high += 2; }
+  const r = R.researchMarket("GOLD", bars, null, {});
+  assert.ok(r.compare && r.compare.legacy && r.compare.v2);
+  for (const k of ["perHour", "expectancy", "pnlPerHour", "costPerHour", "funnel"]) assert.ok(k in r.compare.v2, k);
+  assert.ok(Object.keys(r.targetProfile).every((t) => R.TARGETS.includes(+t)));
+  assert.equal(r.pauseTest.length, 4); assert.ok(r.pauseRec >= 15);
+  assert.equal(r.freqAt.length, 3); assert.equal(r.freqAtNoLimits.length, 3);
+  assert.ok(Object.keys(r.strategies).length === Object.keys(MC.STRATS).length);
+  assert.ok(MC.modelOk(r.model.state));
 });

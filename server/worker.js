@@ -482,7 +482,8 @@ const server = http.createServer((req, res) => {
     const closedB = f && f.bars ? f.bars.filter((x) => x.time + tf <= nowS()) : [];
     try { return send(res, 200, flow.analysis(market, tf, closedB), origin); } catch (e) { return send(res, 500, { error: String(e.message || e) }, origin); }
   }
-  if (req.method === "GET" && p === "/api/micro") return send(res, 200, micro.dashboard(), origin); // MEGAMIND Micro-Profit-Capture: Konto, Markt, Signal, Performance, Learning
+  if (req.method === "GET" && p === "/api/micro") return send(res, 200, micro.dashboard(), origin);
+  if (req.method === "GET" && p === "/api/micro-research") { const r = readJson(path.join(DATA, "micro-research.json"), null); if (!r) return send(res, 404, { error: "noch kein Research-Lauf" }, origin); const o = JSON.parse(JSON.stringify(r)); for (const m of Object.values(o.markets || {})) if (m.model) delete m.model.state; return send(res, 200, o, origin); } // vollständiges Research (ohne Modellzustand) – Vergleich alt ↔ neu, Ziel-Profil, Frequenz, Pausen-Test // MEGAMIND Micro-Profit-Capture: Konto, Markt, Signal, Performance, Learning
   const mm = p.match(/^\/api\/micro\/([a-z0-9-]+)$/);
   if (req.method === "GET" && mm) { const st = micro.state(mm[1]); if (!st) return send(res, 404, { error: "unbekannt" }, origin); return send(res, 200, { summary: micro.summary(mm[1]), journal: st.journal.slice(-400), trades: st.acct.closed.slice(-300), shadow: st.shadow.done.slice(-300), runs: st.runs || [] }, origin); }
   if (req.method === "GET" && p === "/api/scanner") return send(res, 200, scanner || { rows: [], hits: [], evidence: null, note: ET.enabled() ? "erster Scan läuft" : "keine eToro-Schlüssel" }, origin);
@@ -561,7 +562,7 @@ if (require.main === module) {
   // Konfiguration geändert (anderer Markt je Bot) → altes Ergebnis passt nicht mehr: neuer Lauf nach 3 min
   const stale = !research || !research.bots || [...bots.values()].some((b) => { const rr = research.bots[b.cfg.id]; return !rr || (rr.market && rr.market !== b.cfg.market); });
   setTimeout(() => { researchSpawn(); setInterval(researchSpawn, EVERY); }, stale || Date.now() - lastR > EVERY ? 180000 : EVERY - (Date.now() - lastR));
-  const mr = readJson(path.join(DATA, "micro-research.json"), null), MR_EVERY = 12 * 3600000, mrAge = mr && mr.at ? Date.now() - Date.parse(mr.at) : Infinity;
+  const mr = readJson(path.join(DATA, "micro-research.json"), null), MR_EVERY = 12 * 3600000, mrAge = mr && mr.at && mr.version === require(path.join(ROOT, "server/micro-research.js")).VERSION ? Date.now() - Date.parse(mr.at) : Infinity; // neue Research-Version → sofort neu rechnen
   setTimeout(() => { microResearchSpawn(); setInterval(microResearchSpawn, MR_EVERY); }, mrAge > MR_EVERY ? 300000 : MR_EVERY - mrAge);
   const stop = () => { try { flow.save(); micro.save(); } catch (e) { /* */ } for (const b of bots.values()) writeAtomic(b.file, MM.serialize(b.s)); writeAtomic(path.join(DATA, "worker.json"), worker); if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview()); log("beendet – Zustand gespeichert"); process.exit(0); };
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
