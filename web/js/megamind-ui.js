@@ -9,7 +9,7 @@
 (function (root) {
   "use strict";
   const KEY = "toi.megamind.v1";
-  let A = null, S = null, timer = null, busy = false, hist = null, histKey = "", lastRestMs = 0, lastError = null, panelTab = "gen2", lastNotified = 0;
+  let A = null, S = null, timer = null, busy = false, hist = null, histKey = "", lastRestMs = 0, lastError = null, panelTab = "micro", lastNotified = 0, microSel = 0, microDet = {}, microBusy = false;
   const $ = (id) => document.getElementById(id);
   const f2 = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d).replace(".", ",") : "—");
   const sg = (x, d = 2) => (Number.isFinite(x) ? (x > 0 ? "+" : "") + x.toFixed(d).replace(".", ",") : "—");
@@ -102,7 +102,7 @@
         <button class="btn" data-mm="CLEAR" type="button">⌫ CLEAR / HIDE DRAWINGS</button>
       </div>
       <div class="mmTabs" role="tablist">
-        <button data-tab="gen2" type="button">Gen 2 · Order Flow</button><button data-tab="over" type="button">Übersicht</button><button data-tab="bots" type="button">Bots</button><button data-tab="live" type="button">Live</button><button data-tab="setup" type="button">Setup</button><button data-tab="trade" type="button">Trade</button>
+        <button data-tab="micro" type="button">Micro-Scalper</button><button data-tab="gen2" type="button">Gen 2 · Order Flow</button><button data-tab="over" type="button">Übersicht</button><button data-tab="bots" type="button">Bots</button><button data-tab="live" type="button">Live</button><button data-tab="setup" type="button">Setup</button><button data-tab="trade" type="button">Trade</button>
         <button data-tab="learn" type="button">Learning</button><button data-tab="perf" type="button">Performance</button><button data-tab="strat" type="button">Strategien</button>
         <button data-tab="risk" type="button">Risiken</button><button data-tab="analysis" type="button">Analyse</button><button data-mm="LIB" type="button">Patterns →</button>
       </div>
@@ -112,6 +112,7 @@
     $("mmClose").addEventListener("click", () => { p.hidden = true; });
     p.addEventListener("click", (e) => {
       const b = e.target.closest("[data-mm]"); if (b) { action(b.dataset.mm); return; }
+      const mi = e.target.closest("[data-micro]"); if (mi) { microSel = +mi.dataset.micro; renderPanel(); return; }
       const t = e.target.closest("[data-tab]"); if (t) { panelTab = t.dataset.tab; renderPanel(); return; }
       const st = e.target.closest("[data-set]"); if (st) return;
       const tr = e.target.closest("[data-trade]"); if (tr) { const x = S.acct.closed.find((q) => q.id === tr.dataset.trade); if (x) showTrade(x); }
@@ -189,6 +190,61 @@
     return h;
   }
 
+  // ───────────── MEGAMIND Micro-Profit-Capture (1m-Scalping, Server-Engine) ─────────────
+  const usd = (v, s) => (Number.isFinite(v) ? (s && v > 0 ? "+" : "") + f2(v, 2) + " $" : "—");
+  const STAT = { QUALIFIED: "ok", REJECTED: "no", "PAPER-TEST": "" };
+  async function loadMicroDetail(id) {
+    if (microBusy || (microDet[id] && Date.now() - microDet[id].at < 20000)) return; microBusy = true;
+    try { const r = await fetch(`${A.serverUrl()}/api/micro/${id}`, { cache: "no-store" }); const j = await r.json(); if (j && j.summary) { microDet[id] = { at: Date.now(), j }; if (isOpen() && panelTab === "micro") renderPanel(); } }
+    catch (e) { microDet[id] = { at: Date.now(), err: String(e.message || e) }; } finally { microBusy = false; }
+  }
+  function pMicro() {
+    const srv = A.server && A.server(), list = srv && srv.micro ? srv.micro : [];
+    if (!list.length) return `<div class="hint">${srv ? "Der Server meldet keine Micro-Bots (älterer Server-Stand?)." : "Server nicht verbunden – der Micro-Scalper läuft nur auf dem Server."}</div>`;
+    const m = list[Math.min(microSel, list.length - 1)], det = microDet[m.id], k = m.konto || {}, mk = m.markt || {}, d = m.signal, ps = m.position, L = m.learning || {}, P = m.performance || {};
+    loadMicroDetail(m.id);
+    const X = (v) => A.px(v), pct = (v, n = 0) => (Number.isFinite(v) ? f2(v * 100, n) + " %" : "—");
+    let h = `<div class="btnrow">${list.map((b, i) => `<button class="btn${i === microSel ? " pri" : ""}" type="button" data-micro="${i}">${A.esc(b.label || b.market)}</button>`).join("")}</div>`;
+    h += `<div class="hint">1-Minuten-Scalping mit Netto-Gewinnziel je Trade. Ausführung: <b>${A.esc(m.exec)}</b>. LIVE (Echtgeld): <b class="no">${A.esc(m.live)}</b>. Wahrscheinlichkeiten stammen aus einem lernenden Modell und sind <b>keine Gewinnzusage</b>.</div>`;
+    // KONTO
+    h += `<h3>Konto</h3><div class="tiles"><div class="tile"><div class="k">Kontostand</div><div class="v">${usd(k.balance)}</div></div><div class="tile"><div class="k">Equity</div><div class="v">${usd(k.equity)}</div></div><div class="tile"><div class="k">Heute</div><div class="v ${(k.day || 0) >= 0 ? "ok" : "no"}">${usd(k.day, true)}</div></div><div class="tile"><div class="k">Gesamt seit ${usd(k.start)}</div><div class="v ${(k.total || 0) >= 0 ? "ok" : "no"}">${usd(k.total, true)}</div></div></div>
+      <div class="mu" style="font-size:11.5px">Margin genutzt ${usd(k.marginUsed)} · verfügbar ${usd(k.available)} · Exposure ${usd(k.exposure)} · Hebel ≤ ${k.levMax}× (Obergrenze, kein Ziel) · Risiko je Trade ${f2(k.riskPct, 0)} % = ${usd(k.riskUsd)} · Modus <b>${A.esc(m.mode)}</b>${k.killed ? ` · <b class="no">Kill-Switch: ${A.esc(k.killReason || "")}</b>` : ""}</div>`;
+    // MARKT
+    const dq = mk.dq || {};
+    h += `<h3>Markt</h3><dl class="kv"><dt>Kurs (eToro)</dt><dd>${X(mk.price)}</dd><dt>Regime</dt><dd>${A.esc(mk.regimeName || "—")} · ${A.esc(mk.dir || "")}</dd><dt>Volatilität</dt><dd>ATR(1m) ${X(mk.atr)} · Perzentil ${pct(mk.atrPct)}</dd>
+      <dt>Spread</dt><dd>${Number.isFinite(mk.spread) ? mk.spread.toPrecision(3) : "—"} ${mk.spreadLive ? "(eToro live)" : "(Standardwert – kein Live-Spread)"} · normal ${mk.spreadNormal}</dd>
+      <dt>Datenqualität</dt><dd><b>${A.esc(dq.level || "—")}</b> · eToro-Kurse ${dq.etoro ? "✓" : "✗"} · Order Flow (Binance-Stellvertreter) ${dq.flow ? "✓" : "✗"}${dq.flowErr ? " " + A.esc(dq.flowErr) : ""} · Orderbuch (Binance) ${dq.book ? "✓" : "✗"}</dd></dl>`;
+    // SIGNAL
+    const side = (v, t) => (v ? `<tr><td><b>${t}</b></td><td>${A.esc(v.name)} <span class="${STAT[v.status] || ""}">${A.esc(v.status)}</span></td><td>${pct(v.p)}</td><td>${usd(v.netWin)}</td><td>${usd(v.maxLoss)}</td><td class="${v.ev > 0 ? "ok" : "no"}">${usd(v.ev, true)}</td><td>${A.esc(v.conf || "")}</td></tr>` : `<tr><td><b>${t}</b></td><td colspan="6" class="mu">kein Setup</td></tr>`);
+    h += `<h3>Signal (Kerze ${d ? tmS(d.bar) : "—"})</h3>`;
+    if (!d) h += '<div class="hint">Noch keine Entscheidung (braucht ≥ 400 geschlossene 1m-Kerzen von eToro).</div>';
+    else {
+      h += `<div style="font-size:18px" class="${d.action === "NO TRADE" ? "notrade" : "ok"}">${A.esc(d.action)}</div>${(d.reasons || []).length ? `<ul>${d.reasons.slice(0, 4).map((r) => `<li class="mu">${A.esc(r)}</li>`).join("")}</ul>` : ""}
+        <table class="mmT"><tr><th></th><th>Strategie</th><th>p (kal.)</th><th>Netto-Ziel</th><th>max. Verlust</th><th>EV netto</th><th>Konfidenz</th></tr>${side(d.long, "LONG")}${side(d.short, "SHORT")}</table>`;
+      if (d.strategy) h += `<div class="mu" style="font-size:11.5px">Gewählt: ${A.esc(d.strategyName)} · Entry ${X(d.entry)} · Stop ${X(d.stop)} · Ziel ${X(d.target)} · Kosten ${usd(d.costUsd)} · ${Number.isFinite(d.lev) ? f2(d.lev, 1) + "×" : ""} · ${A.esc(d.why || "")}</div>`;
+    }
+    if (ps) h += `<h3>Offene Position</h3><div class="bpos"><b class="${ps.dir === 1 ? "ok" : "no"}">${ps.dir === 1 ? "LONG" : "SHORT"}</b> #${ps.seq} ${A.esc(ps.strategyName)} · Entry ${X(ps.entry)} · Stop ${X(ps.sl)}${ps.trail ? " (Gewinnschutz)" : ps.be ? " (Einstand)" : ""} · Ziel ${X(ps.target)} · ${f2(ps.lev, 1)}× · Margin ${usd(ps.margin)} · ${ps.bars}/${ps.hold} min · offen <b class="${ps.upnl >= 0 ? "ok" : "no"}">${usd(ps.upnl, true)}</b></div>`;
+    // PERFORMANCE
+    const pr = (t, x) => (x && x.n ? `<tr><td>${t}</td><td>${x.n}</td><td>${pct(x.winRate)}</td><td>${usd(x.avgWin)}</td><td>${usd(-x.avgLoss)}</td><td class="${x.expectancy > 0 ? "ok" : "no"}">${usd(x.expectancy, true)}</td><td>${x.pf === Infinity || x.pf === null ? "∞" : f2(x.pf)}</td><td>${usd(-x.maxDd)}</td><td>${f2(x.sharpe)}</td><td>${x.maxConsecLosses}</td></tr>` : `<tr><td>${t}</td><td colspan="9" class="mu">keine Trades</td></tr>`);
+    h += `<h3>Performance (Paper, netto nach Kosten)</h3><table class="mmT"><tr><th></th><th>Trades</th><th>Trefferq.</th><th>Ø Gewinn</th><th>Ø Verlust</th><th>Erwartung</th><th>PF</th><th>Max DD</th><th>Sharpe</th><th>Serie −</th></tr>${pr("Heute", P.today)}${pr("Gesamt", P.all)}</table>`;
+    // LEARNING
+    const sts = L.strategies || {};
+    h += `<h3>Learning & Validierung</h3><table class="mmT"><tr><th>Strategie</th><th>Status</th><th>Research OOS n</th><th>OOS Ø netto</th><th>Schatten live n</th><th>Schatten Ø netto</th></tr>${Object.entries(sts).map(([key, v]) => { const sh = (L.shadow || []).find((x) => x.k === key); return `<tr><td>${key} ${A.esc(v.name)}</td><td class="${STAT[v.status] || ""}">${A.esc(v.status)}</td><td>${v.oos ? v.oos.n : "—"}</td><td>${v.oos && v.oos.n ? usd(v.oos.expectancy, true) : "—"}</td><td>${sh ? sh.n : 0}</td><td>${sh && sh.n ? usd(sh.expectancy, true) : "—"}</td></tr>`; }).join("")}</table>`;
+    const rr = L.research;
+    if (rr) h += `<div class="mu" style="font-size:11.5px">Letzte Validierung ${A.esc(rr.at || "—")} auf ${rr.primary === "etoro" ? "eToro-1m-Kerzen" : "Stellvertreter-Daten"}${rr.pathQuality ? ` (Korrelation zu eToro ${f2(rr.pathQuality.corr, 2)}, ${rr.pathQuality.representative ? "repräsentativ" : "nicht repräsentativ → alle Strategien bleiben PAPER-TEST"})` : ""}${rr.account && rr.account.withModel ? ` · Konto-Simulation mit Modell: ${rr.account.withModel.n} Trades, Ø ${usd(rr.account.withModel.expectancy, true)}` : ""}. ${A.esc(rr.proxyNote || "")}</div>`;
+    h += `<div class="mu" style="font-size:11.5px">Modell LONG ${L.model ? L.model.L.n : 0} / SHORT ${L.model ? L.model.S.n : 0} Lernschritte (aus allen Signalen im Schatten, nicht aus Einzeltrades)${L.best ? ` · beste Strategie live: ${A.esc(L.best.name)} ${usd(L.best.expectancy, true)}` : ""}${L.worst ? ` · schwächste: ${A.esc(L.worst.name)} ${usd(L.worst.expectancy, true)}` : ""}</div>`;
+    if ((L.errors || []).length) h += `<div class="mu" style="font-size:11.5px">Häufigste Fehler: ${L.errors.map(([e, n]) => `${A.esc(e)} (${n})`).join(" · ")}</div>`;
+    if ((L.modelLog || []).length) h += `<ul>${L.modelLog.slice().reverse().map((x) => `<li class="mu" style="font-size:11px">${tmS(x.t)} ${A.esc(x.what)}</li>`).join("")}</ul>`;
+    // Journal & Trades (Detail-Abruf)
+    if (det && det.j) {
+      const tr = (det.j.trades || []).slice(-15).reverse();
+      h += `<h3>Trade-Journal</h3>${tr.length ? `<table class="mmT"><tr><th>#</th><th>Zeit</th><th>Strat.</th><th>Richt.</th><th>Entry → Exit</th><th>netto</th><th>Kosten</th><th>Grund</th><th>Analyse</th></tr>${tr.map((t) => `<tr><td>${t.seq}</td><td>${tmS(t.entryTime)}</td><td>${t.strategy}</td><td class="${t.dir === 1 ? "ok" : "no"}">${t.dir === 1 ? "L" : "S"}</td><td>${X(t.entry)} → ${X(t.exit)}</td><td class="${t.pnl > 0 ? "ok" : "no"}">${usd(t.pnl, true)}</td><td>${usd(t.cost)}</td><td>${A.esc(t.reason)}</td><td class="mu">${A.esc(t.error || "")}</td></tr>`).join("")}</table>` : '<div class="hint">noch keine abgeschlossenen Trades</div>'}`;
+      h += `<h3>Protokoll</h3><ul>${(det.j.journal || []).slice(-12).reverse().map((x) => `<li class="${x.level === "bad" ? "no" : x.level === "ok" ? "ok" : "mu"}" style="font-size:11.5px">${tmS(x.t)} ${A.esc(x.msg)}</li>`).join("")}</ul>`;
+    } else if (det && det.err) h += `<div class="hint no">Journal nicht abrufbar: ${A.esc(det.err)}</div>`;
+    h += `<div class="btnrow"><button class="btn" type="button" data-mm="BOTS">Steuerung (Pause / Stop / Reset) unter Bots →</button></div>`;
+    return h;
+  }
+
   // ───────────── Panel-Inhalte ─────────────
   function renderPanel() {
     if (!isOpen()) return;
@@ -197,7 +253,7 @@
     $("mmPause").textContent = S.mode === "PAUSED" ? "▶ FORTSETZEN" : "❚❚ PAUSE";
     document.querySelectorAll("#mmPanel [data-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === panelTab)));
     if (panelTab === "gen2" && A.loadFlow) A.loadFlow(false);
-    const fn = { gen2: pGen2, over: pOver, bots: pBots, live: pLive, setup: pSetup, trade: pTrade, learn: pLearn, perf: pPerf, strat: pStrat, risk: pRisk, analysis: pAnalysis }[panelTab] || pLive;
+    const fn = { micro: pMicro, gen2: pGen2, over: pOver, bots: pBots, live: pLive, setup: pSetup, trade: pTrade, learn: pLearn, perf: pPerf, strat: pStrat, risk: pRisk, analysis: pAnalysis }[panelTab] || pLive;
     $("mmBody").innerHTML = fn();
   }
   function pipeline() {
@@ -423,7 +479,7 @@
     A = api; S = load(); buildDom(); renderFab(); ensureLoop(); setInterval(renderFab, 5000);
     $("patLib") && $("patLib").addEventListener("click", (e) => { const c = e.target.closest("[data-type]"); if (c) showPatternCard(c.dataset.type); });
     $("patDetail") && $("patDetail").addEventListener("click", (e) => { const b = e.target.closest("[data-showchart]"); if (b) A.findPatternInChart(b.dataset.showchart); });
-    return { wantsFlow: () => isOpen() && panelTab === "gen2", flowChanged: () => { if (isOpen() && panelTab === "gen2") renderPanel(); renderFab(); }, renderLibrary, showPatternCard, get state() { return S; }, control, cycle, open() { $("mmPanel").hidden = false; renderPanel(); }, tab(t) { panelTab = t; $("mmPanel").hidden = false; renderPanel(); }, render: renderPanel, renderFab };
+    return { microChanged: () => { if (isOpen() && panelTab === "micro") renderPanel(); }, wantsFlow: () => isOpen() && panelTab === "gen2", flowChanged: () => { if (isOpen() && panelTab === "gen2") renderPanel(); renderFab(); }, renderLibrary, showPatternCard, get state() { return S; }, control, cycle, open() { $("mmPanel").hidden = false; renderPanel(); }, tab(t) { panelTab = t; $("mmPanel").hidden = false; renderPanel(); }, render: renderPanel, renderFab };
   }
   root.TOIMegamindUI = { init };
 })(typeof self !== "undefined" ? self : this);

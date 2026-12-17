@@ -4006,7 +4006,7 @@ const EXAMPLES = {
 (function (root) {
   "use strict";
   const KEY = "toi.megamind.v1";
-  let A = null, S = null, timer = null, busy = false, hist = null, histKey = "", lastRestMs = 0, lastError = null, panelTab = "gen2", lastNotified = 0;
+  let A = null, S = null, timer = null, busy = false, hist = null, histKey = "", lastRestMs = 0, lastError = null, panelTab = "micro", lastNotified = 0, microSel = 0, microDet = {}, microBusy = false;
   const $ = (id) => document.getElementById(id);
   const f2 = (x, d = 2) => (Number.isFinite(x) ? x.toFixed(d).replace(".", ",") : "—");
   const sg = (x, d = 2) => (Number.isFinite(x) ? (x > 0 ? "+" : "") + x.toFixed(d).replace(".", ",") : "—");
@@ -4099,7 +4099,7 @@ const EXAMPLES = {
         <button class="btn" data-mm="CLEAR" type="button">⌫ CLEAR / HIDE DRAWINGS</button>
       </div>
       <div class="mmTabs" role="tablist">
-        <button data-tab="gen2" type="button">Gen 2 · Order Flow</button><button data-tab="over" type="button">Übersicht</button><button data-tab="bots" type="button">Bots</button><button data-tab="live" type="button">Live</button><button data-tab="setup" type="button">Setup</button><button data-tab="trade" type="button">Trade</button>
+        <button data-tab="micro" type="button">Micro-Scalper</button><button data-tab="gen2" type="button">Gen 2 · Order Flow</button><button data-tab="over" type="button">Übersicht</button><button data-tab="bots" type="button">Bots</button><button data-tab="live" type="button">Live</button><button data-tab="setup" type="button">Setup</button><button data-tab="trade" type="button">Trade</button>
         <button data-tab="learn" type="button">Learning</button><button data-tab="perf" type="button">Performance</button><button data-tab="strat" type="button">Strategien</button>
         <button data-tab="risk" type="button">Risiken</button><button data-tab="analysis" type="button">Analyse</button><button data-mm="LIB" type="button">Patterns →</button>
       </div>
@@ -4109,6 +4109,7 @@ const EXAMPLES = {
     $("mmClose").addEventListener("click", () => { p.hidden = true; });
     p.addEventListener("click", (e) => {
       const b = e.target.closest("[data-mm]"); if (b) { action(b.dataset.mm); return; }
+      const mi = e.target.closest("[data-micro]"); if (mi) { microSel = +mi.dataset.micro; renderPanel(); return; }
       const t = e.target.closest("[data-tab]"); if (t) { panelTab = t.dataset.tab; renderPanel(); return; }
       const st = e.target.closest("[data-set]"); if (st) return;
       const tr = e.target.closest("[data-trade]"); if (tr) { const x = S.acct.closed.find((q) => q.id === tr.dataset.trade); if (x) showTrade(x); }
@@ -4186,6 +4187,61 @@ const EXAMPLES = {
     return h;
   }
 
+  // ───────────── MEGAMIND Micro-Profit-Capture (1m-Scalping, Server-Engine) ─────────────
+  const usd = (v, s) => (Number.isFinite(v) ? (s && v > 0 ? "+" : "") + f2(v, 2) + " $" : "—");
+  const STAT = { QUALIFIED: "ok", REJECTED: "no", "PAPER-TEST": "" };
+  async function loadMicroDetail(id) {
+    if (microBusy || (microDet[id] && Date.now() - microDet[id].at < 20000)) return; microBusy = true;
+    try { const r = await fetch(`${A.serverUrl()}/api/micro/${id}`, { cache: "no-store" }); const j = await r.json(); if (j && j.summary) { microDet[id] = { at: Date.now(), j }; if (isOpen() && panelTab === "micro") renderPanel(); } }
+    catch (e) { microDet[id] = { at: Date.now(), err: String(e.message || e) }; } finally { microBusy = false; }
+  }
+  function pMicro() {
+    const srv = A.server && A.server(), list = srv && srv.micro ? srv.micro : [];
+    if (!list.length) return `<div class="hint">${srv ? "Der Server meldet keine Micro-Bots (älterer Server-Stand?)." : "Server nicht verbunden – der Micro-Scalper läuft nur auf dem Server."}</div>`;
+    const m = list[Math.min(microSel, list.length - 1)], det = microDet[m.id], k = m.konto || {}, mk = m.markt || {}, d = m.signal, ps = m.position, L = m.learning || {}, P = m.performance || {};
+    loadMicroDetail(m.id);
+    const X = (v) => A.px(v), pct = (v, n = 0) => (Number.isFinite(v) ? f2(v * 100, n) + " %" : "—");
+    let h = `<div class="btnrow">${list.map((b, i) => `<button class="btn${i === microSel ? " pri" : ""}" type="button" data-micro="${i}">${A.esc(b.label || b.market)}</button>`).join("")}</div>`;
+    h += `<div class="hint">1-Minuten-Scalping mit Netto-Gewinnziel je Trade. Ausführung: <b>${A.esc(m.exec)}</b>. LIVE (Echtgeld): <b class="no">${A.esc(m.live)}</b>. Wahrscheinlichkeiten stammen aus einem lernenden Modell und sind <b>keine Gewinnzusage</b>.</div>`;
+    // KONTO
+    h += `<h3>Konto</h3><div class="tiles"><div class="tile"><div class="k">Kontostand</div><div class="v">${usd(k.balance)}</div></div><div class="tile"><div class="k">Equity</div><div class="v">${usd(k.equity)}</div></div><div class="tile"><div class="k">Heute</div><div class="v ${(k.day || 0) >= 0 ? "ok" : "no"}">${usd(k.day, true)}</div></div><div class="tile"><div class="k">Gesamt seit ${usd(k.start)}</div><div class="v ${(k.total || 0) >= 0 ? "ok" : "no"}">${usd(k.total, true)}</div></div></div>
+      <div class="mu" style="font-size:11.5px">Margin genutzt ${usd(k.marginUsed)} · verfügbar ${usd(k.available)} · Exposure ${usd(k.exposure)} · Hebel ≤ ${k.levMax}× (Obergrenze, kein Ziel) · Risiko je Trade ${f2(k.riskPct, 0)} % = ${usd(k.riskUsd)} · Modus <b>${A.esc(m.mode)}</b>${k.killed ? ` · <b class="no">Kill-Switch: ${A.esc(k.killReason || "")}</b>` : ""}</div>`;
+    // MARKT
+    const dq = mk.dq || {};
+    h += `<h3>Markt</h3><dl class="kv"><dt>Kurs (eToro)</dt><dd>${X(mk.price)}</dd><dt>Regime</dt><dd>${A.esc(mk.regimeName || "—")} · ${A.esc(mk.dir || "")}</dd><dt>Volatilität</dt><dd>ATR(1m) ${X(mk.atr)} · Perzentil ${pct(mk.atrPct)}</dd>
+      <dt>Spread</dt><dd>${Number.isFinite(mk.spread) ? mk.spread.toPrecision(3) : "—"} ${mk.spreadLive ? "(eToro live)" : "(Standardwert – kein Live-Spread)"} · normal ${mk.spreadNormal}</dd>
+      <dt>Datenqualität</dt><dd><b>${A.esc(dq.level || "—")}</b> · eToro-Kurse ${dq.etoro ? "✓" : "✗"} · Order Flow (Binance-Stellvertreter) ${dq.flow ? "✓" : "✗"}${dq.flowErr ? " " + A.esc(dq.flowErr) : ""} · Orderbuch (Binance) ${dq.book ? "✓" : "✗"}</dd></dl>`;
+    // SIGNAL
+    const side = (v, t) => (v ? `<tr><td><b>${t}</b></td><td>${A.esc(v.name)} <span class="${STAT[v.status] || ""}">${A.esc(v.status)}</span></td><td>${pct(v.p)}</td><td>${usd(v.netWin)}</td><td>${usd(v.maxLoss)}</td><td class="${v.ev > 0 ? "ok" : "no"}">${usd(v.ev, true)}</td><td>${A.esc(v.conf || "")}</td></tr>` : `<tr><td><b>${t}</b></td><td colspan="6" class="mu">kein Setup</td></tr>`);
+    h += `<h3>Signal (Kerze ${d ? tmS(d.bar) : "—"})</h3>`;
+    if (!d) h += '<div class="hint">Noch keine Entscheidung (braucht ≥ 400 geschlossene 1m-Kerzen von eToro).</div>';
+    else {
+      h += `<div style="font-size:18px" class="${d.action === "NO TRADE" ? "notrade" : "ok"}">${A.esc(d.action)}</div>${(d.reasons || []).length ? `<ul>${d.reasons.slice(0, 4).map((r) => `<li class="mu">${A.esc(r)}</li>`).join("")}</ul>` : ""}
+        <table class="mmT"><tr><th></th><th>Strategie</th><th>p (kal.)</th><th>Netto-Ziel</th><th>max. Verlust</th><th>EV netto</th><th>Konfidenz</th></tr>${side(d.long, "LONG")}${side(d.short, "SHORT")}</table>`;
+      if (d.strategy) h += `<div class="mu" style="font-size:11.5px">Gewählt: ${A.esc(d.strategyName)} · Entry ${X(d.entry)} · Stop ${X(d.stop)} · Ziel ${X(d.target)} · Kosten ${usd(d.costUsd)} · ${Number.isFinite(d.lev) ? f2(d.lev, 1) + "×" : ""} · ${A.esc(d.why || "")}</div>`;
+    }
+    if (ps) h += `<h3>Offene Position</h3><div class="bpos"><b class="${ps.dir === 1 ? "ok" : "no"}">${ps.dir === 1 ? "LONG" : "SHORT"}</b> #${ps.seq} ${A.esc(ps.strategyName)} · Entry ${X(ps.entry)} · Stop ${X(ps.sl)}${ps.trail ? " (Gewinnschutz)" : ps.be ? " (Einstand)" : ""} · Ziel ${X(ps.target)} · ${f2(ps.lev, 1)}× · Margin ${usd(ps.margin)} · ${ps.bars}/${ps.hold} min · offen <b class="${ps.upnl >= 0 ? "ok" : "no"}">${usd(ps.upnl, true)}</b></div>`;
+    // PERFORMANCE
+    const pr = (t, x) => (x && x.n ? `<tr><td>${t}</td><td>${x.n}</td><td>${pct(x.winRate)}</td><td>${usd(x.avgWin)}</td><td>${usd(-x.avgLoss)}</td><td class="${x.expectancy > 0 ? "ok" : "no"}">${usd(x.expectancy, true)}</td><td>${x.pf === Infinity || x.pf === null ? "∞" : f2(x.pf)}</td><td>${usd(-x.maxDd)}</td><td>${f2(x.sharpe)}</td><td>${x.maxConsecLosses}</td></tr>` : `<tr><td>${t}</td><td colspan="9" class="mu">keine Trades</td></tr>`);
+    h += `<h3>Performance (Paper, netto nach Kosten)</h3><table class="mmT"><tr><th></th><th>Trades</th><th>Trefferq.</th><th>Ø Gewinn</th><th>Ø Verlust</th><th>Erwartung</th><th>PF</th><th>Max DD</th><th>Sharpe</th><th>Serie −</th></tr>${pr("Heute", P.today)}${pr("Gesamt", P.all)}</table>`;
+    // LEARNING
+    const sts = L.strategies || {};
+    h += `<h3>Learning & Validierung</h3><table class="mmT"><tr><th>Strategie</th><th>Status</th><th>Research OOS n</th><th>OOS Ø netto</th><th>Schatten live n</th><th>Schatten Ø netto</th></tr>${Object.entries(sts).map(([key, v]) => { const sh = (L.shadow || []).find((x) => x.k === key); return `<tr><td>${key} ${A.esc(v.name)}</td><td class="${STAT[v.status] || ""}">${A.esc(v.status)}</td><td>${v.oos ? v.oos.n : "—"}</td><td>${v.oos && v.oos.n ? usd(v.oos.expectancy, true) : "—"}</td><td>${sh ? sh.n : 0}</td><td>${sh && sh.n ? usd(sh.expectancy, true) : "—"}</td></tr>`; }).join("")}</table>`;
+    const rr = L.research;
+    if (rr) h += `<div class="mu" style="font-size:11.5px">Letzte Validierung ${A.esc(rr.at || "—")} auf ${rr.primary === "etoro" ? "eToro-1m-Kerzen" : "Stellvertreter-Daten"}${rr.pathQuality ? ` (Korrelation zu eToro ${f2(rr.pathQuality.corr, 2)}, ${rr.pathQuality.representative ? "repräsentativ" : "nicht repräsentativ → alle Strategien bleiben PAPER-TEST"})` : ""}${rr.account && rr.account.withModel ? ` · Konto-Simulation mit Modell: ${rr.account.withModel.n} Trades, Ø ${usd(rr.account.withModel.expectancy, true)}` : ""}. ${A.esc(rr.proxyNote || "")}</div>`;
+    h += `<div class="mu" style="font-size:11.5px">Modell LONG ${L.model ? L.model.L.n : 0} / SHORT ${L.model ? L.model.S.n : 0} Lernschritte (aus allen Signalen im Schatten, nicht aus Einzeltrades)${L.best ? ` · beste Strategie live: ${A.esc(L.best.name)} ${usd(L.best.expectancy, true)}` : ""}${L.worst ? ` · schwächste: ${A.esc(L.worst.name)} ${usd(L.worst.expectancy, true)}` : ""}</div>`;
+    if ((L.errors || []).length) h += `<div class="mu" style="font-size:11.5px">Häufigste Fehler: ${L.errors.map(([e, n]) => `${A.esc(e)} (${n})`).join(" · ")}</div>`;
+    if ((L.modelLog || []).length) h += `<ul>${L.modelLog.slice().reverse().map((x) => `<li class="mu" style="font-size:11px">${tmS(x.t)} ${A.esc(x.what)}</li>`).join("")}</ul>`;
+    // Journal & Trades (Detail-Abruf)
+    if (det && det.j) {
+      const tr = (det.j.trades || []).slice(-15).reverse();
+      h += `<h3>Trade-Journal</h3>${tr.length ? `<table class="mmT"><tr><th>#</th><th>Zeit</th><th>Strat.</th><th>Richt.</th><th>Entry → Exit</th><th>netto</th><th>Kosten</th><th>Grund</th><th>Analyse</th></tr>${tr.map((t) => `<tr><td>${t.seq}</td><td>${tmS(t.entryTime)}</td><td>${t.strategy}</td><td class="${t.dir === 1 ? "ok" : "no"}">${t.dir === 1 ? "L" : "S"}</td><td>${X(t.entry)} → ${X(t.exit)}</td><td class="${t.pnl > 0 ? "ok" : "no"}">${usd(t.pnl, true)}</td><td>${usd(t.cost)}</td><td>${A.esc(t.reason)}</td><td class="mu">${A.esc(t.error || "")}</td></tr>`).join("")}</table>` : '<div class="hint">noch keine abgeschlossenen Trades</div>'}`;
+      h += `<h3>Protokoll</h3><ul>${(det.j.journal || []).slice(-12).reverse().map((x) => `<li class="${x.level === "bad" ? "no" : x.level === "ok" ? "ok" : "mu"}" style="font-size:11.5px">${tmS(x.t)} ${A.esc(x.msg)}</li>`).join("")}</ul>`;
+    } else if (det && det.err) h += `<div class="hint no">Journal nicht abrufbar: ${A.esc(det.err)}</div>`;
+    h += `<div class="btnrow"><button class="btn" type="button" data-mm="BOTS">Steuerung (Pause / Stop / Reset) unter Bots →</button></div>`;
+    return h;
+  }
+
   // ───────────── Panel-Inhalte ─────────────
   function renderPanel() {
     if (!isOpen()) return;
@@ -4194,7 +4250,7 @@ const EXAMPLES = {
     $("mmPause").textContent = S.mode === "PAUSED" ? "▶ FORTSETZEN" : "❚❚ PAUSE";
     document.querySelectorAll("#mmPanel [data-tab]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tab === panelTab)));
     if (panelTab === "gen2" && A.loadFlow) A.loadFlow(false);
-    const fn = { gen2: pGen2, over: pOver, bots: pBots, live: pLive, setup: pSetup, trade: pTrade, learn: pLearn, perf: pPerf, strat: pStrat, risk: pRisk, analysis: pAnalysis }[panelTab] || pLive;
+    const fn = { micro: pMicro, gen2: pGen2, over: pOver, bots: pBots, live: pLive, setup: pSetup, trade: pTrade, learn: pLearn, perf: pPerf, strat: pStrat, risk: pRisk, analysis: pAnalysis }[panelTab] || pLive;
     $("mmBody").innerHTML = fn();
   }
   function pipeline() {
@@ -4420,7 +4476,7 @@ const EXAMPLES = {
     A = api; S = load(); buildDom(); renderFab(); ensureLoop(); setInterval(renderFab, 5000);
     $("patLib") && $("patLib").addEventListener("click", (e) => { const c = e.target.closest("[data-type]"); if (c) showPatternCard(c.dataset.type); });
     $("patDetail") && $("patDetail").addEventListener("click", (e) => { const b = e.target.closest("[data-showchart]"); if (b) A.findPatternInChart(b.dataset.showchart); });
-    return { wantsFlow: () => isOpen() && panelTab === "gen2", flowChanged: () => { if (isOpen() && panelTab === "gen2") renderPanel(); renderFab(); }, renderLibrary, showPatternCard, get state() { return S; }, control, cycle, open() { $("mmPanel").hidden = false; renderPanel(); }, tab(t) { panelTab = t; $("mmPanel").hidden = false; renderPanel(); }, render: renderPanel, renderFab };
+    return { microChanged: () => { if (isOpen() && panelTab === "micro") renderPanel(); }, wantsFlow: () => isOpen() && panelTab === "gen2", flowChanged: () => { if (isOpen() && panelTab === "gen2") renderPanel(); renderFab(); }, renderLibrary, showPatternCard, get state() { return S; }, control, cycle, open() { $("mmPanel").hidden = false; renderPanel(); }, tab(t) { panelTab = t; $("mmPanel").hidden = false; renderPanel(); }, render: renderPanel, renderFab };
   }
   root.TOIMegamindUI = { init };
 })(typeof self !== "undefined" ? self : this);
@@ -4495,7 +4551,7 @@ const EXAMPLES = {
   function aggregate() {
     if (!ov || err) return null;
     const st = ov.bots.map((b) => (b.mode === "STOPPED" ? "IDLE" : b.robot)); st.sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b));
-    return { state: st[0] || "IDLE", bots: ov.bots, open: ov.bots.filter((b) => b.pos).length, killSwitch: ov.killSwitch, ageS: ov.lastCycle ? Math.floor(Date.now() / 1000) - ov.lastCycle : null };
+    return { state: st[0] || "IDLE", bots: ov.bots, micro: ov.micro || [], open: ov.bots.filter((b) => b.pos).length + (ov.micro || []).filter((m) => m.position).length, killSwitch: ov.killSwitch, ageS: ov.lastCycle ? Math.floor(Date.now() / 1000) - ov.lastCycle : null };
   }
 
   function spark(curve, up) {
@@ -4531,6 +4587,20 @@ const EXAMPLES = {
         ${b.stake ? `<span class="mu" style="font-size:11.5px;align-self:center">Einsatz ≤ ${A.eur(b.stake.eur)} · Hebel ${b.stake.levMin}–${b.stake.levMax}× · Verlust am Stop ≤ 90 % des Einsatzes</span>` : `<select data-risk aria-label="Risiko je Trade">${[1, 2, 3].map((r) => `<option value="${r}"${Math.round(b.riskPct) === r ? " selected" : ""}>Risiko ${r} % · SL ${Math.round(b.balance * r / 100)} € · TP ≥ ${Math.round(3 * b.balance * r / 100)} €</option>`).join("")}</select>`}</div>
       <div class="mu" style="font-size:10.5px">Quote Gewinner:Verlierer ${Number.isFinite(ratio) ? (ratio === Infinity ? "∞" : f2(ratio, 1)) + " : 1" : "—"} (Forschungsziel 10 : 1 – nur Anzeige, kein Optimierungsziel) · PF ${w.pf === Infinity ? "∞" : f2(w.pf)} · Max DD ${f2(b.ddPct, 1)} %</div></div>`;
   }
+  // MEGAMIND Micro-Profit-Capture (1m-Scalping, Konto in USD, eigene Engine auf dem Server)
+  const usd = (v, s) => (Number.isFinite(v) ? (s && v > 0 ? "+" : "") + v.toFixed(2).replace(".", ",") + " $" : "—");
+  function microCard(m) {
+    const k = m.konto || {}, d = m.signal || {}, ps = m.position, pf = (m.performance || {}).all || {}, X = (v) => A.px(v);
+    const st = m.mode !== "RUNNING" ? m.mode : ps ? "PAPER TRADE ACTIVE" : "SCANNING";
+    return `<div class="botCard" data-bot="${A.esc(m.id)}" data-micro="1"><div class="hd"><b>${A.esc(m.name)}</b><span class="bt bt-${st.replace(/ /g, "_")}">${A.esc(st)}</span></div>
+      <div class="mu" style="font-size:11.5px">${A.esc(m.label || m.market)} · 1 min · Hebel ≤ ${k.levMax}× · Risiko ${f2(k.riskPct, 0)} % (${usd(k.riskUsd)}) · ${A.esc(m.exec || "")} · LIVE ${A.esc(m.live || "gesperrt")}</div>
+      ${spark((m.curve || []).reduce((a, x) => { a.push({ t: x.t, v: (a.length ? a[a.length - 1].v : 0) + x.v }); return a; }, []), (k.total || 0) >= 0)}
+      <div class="bkv"><div><span>Konto</span><b>${usd(k.balance)}</b></div><div><span>Heute</span><b class="${(k.day || 0) >= 0 ? "ok" : "no"}">${usd(k.day, true)}</b></div><div><span>Trades G:V</span><b>${pf.n ? pf.wins + ":" + pf.losses : "0:0"}</b></div><div><span>Ø netto</span><b>${pf.n ? usd(pf.expectancy, true) : "—"}</b></div></div>
+      ${ps ? `<div class="bpos"><b class="${ps.dir === 1 ? "ok" : "no"}">${ps.dir === 1 ? "LONG" : "SHORT"}</b> #${ps.seq} ${A.esc(ps.strategyName)} · Entry ${X(ps.entry)} · SL ${X(ps.sl)} · TP ${X(ps.target)} · ${f2(ps.lev, 1)}× · max. Verlust ${usd(ps.lossUsd)} · offen ${usd(ps.upnl, true)}</div>` : ""}
+      <div class="why">${A.esc(d.action === "NO TRADE" ? "NO TRADE: " + ((d.reasons || [])[0] || "—") : d.action ? d.action + " · " + (d.why || "") : "wartet auf den ersten Kerzenschluss")}</div>
+      ${k.killed ? `<div class="no" style="font-size:11.5px">Kill-Switch: ${A.esc(k.killReason || "")} – Neustart nur per RESET</div>` : ""}
+      <div class="bctl" onclick="event.stopPropagation()"><button class="btn" data-c="${m.mode === "RUNNING" ? "PAUSE" : "RESUME"}">${m.mode === "RUNNING" ? "❚❚ Pause" : "▶ Start"}</button><button class="btn" data-c="STOP">■ Stop</button><button class="btn" data-c="RESET">↺ Reset (neues 50-$-Konto)</button><button class="btn" data-mmmicro="1">Dashboard</button></div></div>`;
+  }
   function render() {
     const host = $("botGrid"); if (!host) return;
     const area = A.area();
@@ -4547,11 +4617,12 @@ const EXAMPLES = {
     $("botsTotals").innerHTML = `<div class="tile"><div class="k">Konten (${mine.length})</div><div class="v">${A.eur(tot.bal)}</div></div><div class="tile"><div class="k">G/V</div><div class="v ${tot.bal >= tot.start ? "ok" : "no"}">${A.eur(tot.bal - tot.start, true)}</div></div><div class="tile"><div class="k">Trades</div><div class="v">${tot.tr}</div></div><div class="tile"><div class="k">offen</div><div class="v">${tot.open}</div></div>`;
     $("botsKill").textContent = ov.killSwitch ? "Kill-Switch lösen" : "Kill-Switch";
     const R = ov.research;
-    host.innerHTML = GROUPS.map(([key, title]) => { const gb = mine.filter((b) => groupOf(b) === key); return gb.length ? groupTable(title, gb) + gb.map(card).join("") : ""; }).join("") + `<div class="botCard" style="cursor:default"><div class="hd"><b>Strategy Research Bot</b><span class="bt">LAB</span></div><div class="mu" style="font-size:11.5px">testet alle 6 h alle Kandidaten-Strategien je Bot auf frischen Daten (Walk-Forward, nach Kosten) · Bots wechseln zur besten qualifizierten · handelt nicht</div>` +
+    const MI = ov.micro || [];
+    host.innerHTML = (MI.length ? `<div class="card" style="grid-column:1/-1;padding:10px 12px"><h3 style="margin:0">MEGAMIND Micro-Scalper <span class="mu" style="font-size:12px;font-weight:500">1-Minuten-Scalping · Konten in USD · Paper + eToro-Demo, kein Echtgeld</span></h3></div>` + MI.map(microCard).join("") : "") + GROUPS.map(([key, title]) => { const gb = mine.filter((b) => groupOf(b) === key); return gb.length ? groupTable(title, gb) + gb.map(card).join("") : ""; }).join("") + `<div class="botCard" style="cursor:default"><div class="hd"><b>Strategy Research Bot</b><span class="bt">LAB</span></div><div class="mu" style="font-size:11.5px">testet alle 6 h alle Kandidaten-Strategien je Bot auf frischen Daten (Walk-Forward, nach Kosten) · Bots wechseln zur besten qualifizierten · handelt nicht</div>` +
       (R && R.best ? `<table class="mmT"><tr><th>Bot</th><th>beste qualifizierte Strategie</th><th>WF n</th><th>WF E[R]</th><th>×2 Kosten</th></tr>${mine.map((b) => { const x = R.best[b.id]; return `<tr><td>${A.esc(b.name)}</td><td>${x ? A.esc(x.strategy) : '<span class="no">keine qualifiziert</span>'}</td><td>${x ? x.wfTrades : "—"}</td><td class="${x && x.wfExpR > 0 ? "ok" : ""}">${x ? sg(x.wfExpR, 3) : "—"}</td><td>${x ? sg(x.x2, 3) : "—"}</td></tr>`; }).join("")}</table><div class="mu" style="font-size:11px">Lauf ${A.esc(R.at.slice(0, 16).replace("T", " "))} UTC</div>` : '<div class="hint">erster Lauf ca. 3 Minuten nach Serverstart, danach alle 6 Stunden</div>') + `</div>` + scannerCard();
     badge();
   }
-  function badge() { const b = $("botsBadge"); if (!b) return; if (!ov || err) { b.textContent = cfg.url ? "!" : ""; return; } b.textContent = `${ov.bots.filter((x) => x.mode === "RUNNING" && x.evidenceState !== "EXCLUDED").length}/${ov.bots.length + 1}`; }
+  function badge() { const b = $("botsBadge"); if (!b) return; if (!ov || err) { b.textContent = cfg.url ? "!" : ""; return; } b.textContent = `${ov.bots.filter((x) => x.mode === "RUNNING" && x.evidenceState !== "EXCLUDED").length + (ov.micro || []).filter((x) => x.mode === "RUNNING").length}/${ov.bots.length + (ov.micro || []).length + 1}`; }
   function setupCard() {
     $("botsSetup").innerHTML = `<h3>Server-Verbindung</h3><div class="hint">Die Bots laufen auf deinem eigenen Server rund um die Uhr (Anleitung: docs/SERVER.md). Adresse und Token stehen am Ende der Installation. Beides wird nur in diesem Browser gespeichert.</div>
       <div class="g2" style="margin-top:8px"><label>Server-Adresse<input id="srvUrl" type="url" placeholder="https://1-2-3-4.sslip.io" value="${A.esc(cfg.url)}"></label><label>Steuer-Token (geheim)<input id="srvTok" type="password" autocomplete="off" placeholder="nur für Start/Pause/Stop" value="${A.esc(cfg.token)}"></label></div>
@@ -4657,8 +4728,9 @@ const EXAMPLES = {
   function init(hooks) {
     A = hooks; load();
     $("botGrid").addEventListener("click", (e) => {
-      const c = e.target.closest("[data-c]"); if (c) { const id = e.target.closest("[data-bot]").dataset.bot; if (c.dataset.c === "STOP" && !confirm("Bot stoppen? Eine offene Paper-Position wird zum aktuellen Kurs geschlossen.")) return; control({ cmd: c.dataset.c, bot: id }); return; }
-      const card = e.target.closest("[data-bot]"); if (card && !e.target.closest(".bctl")) openDetail(card.dataset.bot);
+      const c = e.target.closest("[data-c]"); if (c) { const id = e.target.closest("[data-bot]").dataset.bot; if (c.dataset.c === "RESET" && !confirm("Konto zurücksetzen? Der bisherige Lauf wird archiviert, eine offene Position geschlossen.")) return; if (c.dataset.c === "STOP" && !confirm("Bot stoppen? Eine offene Paper-Position wird zum aktuellen Kurs geschlossen.")) return; control({ cmd: c.dataset.c, bot: id }); return; }
+      if (e.target.closest("[data-mmmicro]")) { if (A.openMicro) A.openMicro(); return; }
+      const card = e.target.closest("[data-bot]"); if (card && !card.dataset.micro && !e.target.closest(".bctl")) openDetail(card.dataset.bot);
     });
     $("botGrid").addEventListener("change", (e) => { const r = e.target.closest("[data-risk]"); if (r) control({ cmd: "RISK", bot: e.target.closest("[data-bot]").dataset.bot, riskPct: +r.value }); });
     $("botsSrvBtn").addEventListener("click", () => { $("botsSetup").hidden = !$("botsSetup").hidden; setupCard(); });
@@ -6359,7 +6431,7 @@ const EXAMPLES = {
       } });
   } catch (e) { logErr("MEGAMIND", e); }
   try {
-    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, LWC, CANDLE, chartOpts, tz: TZ, bars: (m, tf, n) => (srcFor(m).id === "etoro" ? srcFor(m).history(tf) : D.binance(MARKETS[m]).history(tf, n)), area: () => S.area, serverChanged: () => { if (MMUI) MMUI.renderFab(); if (curView === "radar") renderRadar(); if (curView === "dash" && HOME) HOME.render(); } });
+    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, LWC, CANDLE, chartOpts, tz: TZ, bars: (m, tf, n) => (srcFor(m).id === "etoro" ? srcFor(m).history(tf) : D.binance(MARKETS[m]).history(tf, n)), area: () => S.area, openMicro: () => { if (MMUI) MMUI.tab("micro"); }, serverChanged: () => { if (MMUI) { MMUI.renderFab(); MMUI.microChanged(); } if (curView === "radar") renderRadar(); if (curView === "dash" && HOME) HOME.render(); } });
   } catch (e) { logErr("Bots", e); }
   try {
     HOME = window.TOIHome.init({ LWC, esc, eur, px, ago, fmtT, area: () => S.area, bots: () => BOTS, mmState: () => (MMUI ? MMUI.state : null), killSwitch: () => !!S.killSwitch,

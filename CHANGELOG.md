@@ -1,5 +1,30 @@
 # Changelog
 
+## 4.23.0 – 2026-12-17 (MEGAMIND Micro-Profit-Capture: 1-Minuten-Scalping)
+* Vorgabe: Die MEGAMIND-Bots sollen auf 1m kleine Netto-Gewinne mitnehmen, Long und Short, auf Gold und EUR/USD. Rahmen: 50 USD Konto, Hebel höchstens 20× / 30×, 1 % Risiko je Trade.
+* Die Gen-2-Logik (1h, 3R) der Bots `megamind-gold` und `megamind-eurusd` ist durch die neue Engine ersetzt. Die Gen-2-Vorhersage läuft weiter als Chart-Ebene und Vergleichsmodell.
+* Neu:
+  * `web/js/micro.js`: Kern mit Regime, Strategien A–E, 14 Faktoren, Kosten, Positionsgröße, LONG- und SHORT-Modell mit Kalibrierung, Erwartungswert, Risk Engine, Exit-Engine, Backtest.
+  * `server/micro-engine.js`: Betrieb, Schatten-Lernen, Journal, Dashboard, `/api/micro`.
+  * `server/micro-research.js`: Out-of-Sample-Validierung, Stresstests, Kalibrierung.
+* Entscheidung nach Erwartungswert netto (> 0,02 USD); NO TRADE ist gültig. Ziel 0,60 USD netto. Stop wird nie weiter gesetzt. Zeit-, Invalidierungs- und Notfall-Exit.
+* Grenzen:
+  * Tagesverlust 3 %.
+  * Kill-Switch bei 10 % Drawdown.
+  * 4 Verluste in Folge → 60 min Pause; 2 min Cooldown nach jedem Verlust.
+  * Eine Position je Bot.
+  * Korrelationsschutz Gold ↔ EUR/USD.
+* Ausführung: Paper mit Live-Spread von eToro und Spiegel auf das eToro-**Demo**konto. LIVE mit Echtgeld ist gesperrt.
+* Ergebnis der Validierung (45 Tage 1m, Out-of-Sample, nach Kosten):
+  * **Keine Strategie ist qualifiziert.**
+  * Konto mit Modell: Gold −0,048 USD je Trade (139 Trades), EUR/USD −0,014 USD (75 Trades).
+  * Die 1m-Pfade der Stellvertreter (XAUT, EUR/USDT) sind nicht repräsentativ für eToro. Deshalb bleiben alle Strategien PAPER-TEST, bis genug eToro-1m-Historie gesammelt ist.
+  * Details in `docs/MICRO.md`.
+* Oberfläche:
+  * MEGAMIND-Reiter „Micro-Scalper“ mit KONTO, MARKT, SIGNAL, PERFORMANCE und LEARNING.
+  * Micro-Karten auf der Bots-Seite.
+* Tests: `web/test/micro.test.js` (8) sowie E2E-Prüfungen für Panel und Bots-Seite.
+
 ## 4.22.0 – 2026-12-14 (MEGAMIND v2 · Gen 2: Order Flow und lernende Vorhersage)
 * Vorgabe: MEGAMIND soll Order Flow und Marktstruktur lernen und als „Vorhersager auf Gen-2-Stufe“ aktiv rechnen und handeln, für Gold und EUR/USD.
 * Datenquelle: eToro liefert kein Volumen, kein Orderbuch und keine Trades. Deshalb nutzt der Server öffentliche Binance-Marktdaten von Stellvertretern: Gold = PAXG/USDT + XAUT/USDT (tokenisiertes Gold), EUR/USD = EUR/USDT. Das ist **nicht identisch** mit dem eToro-Instrument. Preise rechnet der Server mit dem Verhältnis zum eToro-Kurs auf die eToro-Skala um. Gehandelt und abgerechnet wird weiter auf eToro-Kursen.

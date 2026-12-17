@@ -9,12 +9,26 @@
 const { chromium, devices } = require("playwright");
 const path = require("path"), http = require("http");
 const IV = { 60: "1m", 300: "5m", 900: "15m", 1800: "30m", 3600: "1h", 14400: "4h", 86400: "1d", 604800: "1w" };
+// Micro-Scalper-Daten aus der echten Engine (synthetische Kerzen, eine offene Paper-Position) – nur Test-Infrastruktur
+async function microFixture() {
+  const fs = require("fs"), os = require("os"), ENG = require("../../../server/micro-engine.js"), MC = require("../../js/micro.js");
+  const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-micro-")), t0 = Math.floor(Date.now() / 1000 / 60) * 60 - 402 * 60;
+  const bars = []; let px = 2000; for (let i = 0; i < 402; i++) { const d = Math.sin(i / 7) * 0.4, o = px, c = px + d; bars.push({ time: t0 + i * 60, open: o, high: Math.max(o, c) + 0.3, low: Math.min(o, c) - 0.3, close: c }); px = c; }
+  const eng = ENG.create({ DATA, log: () => {}, fetchJson: async () => [], now: () => t0 + 402 * 60 + 5 });
+  eng.load([{ id: "megamind-gold", market: "GOLD", name: "MEGAMIND Micro-Scalper · Gold 1m", capitalUsd: 50, mk: { lev: 20 } }, { id: "megamind-eurusd", market: "EURUSD", name: "MEGAMIND Micro-Scalper · EUR/USD 1m", capitalUsd: 50, mk: { lev: 30 } }]);
+  await eng.tick({ feed: (m) => (m === "GOLD" ? { bars } : null), flat: () => false });
+  eng.state("megamind-gold").acct.position = MC.openPos({ dir: 1, entry: px, stop: px - 1, target: px + 2, units: 0.2, costPerUnit: 0.35, lossUsd: 0.3, targetUsd: 0.6, hold: 15, margin: 20, lev: 8, notional: 400 }, { strategy: "B", why: "Test", regime: "RANGE" }, { id: "T-1", seq: 1, entryTime: t0 + 400 * 60 });
+  const d = eng.dashboard(); fs.rmSync(DATA, { recursive: true, force: true });
+  return { micro: d.bots.map(({ journal, trades, ...x }) => x), detail: Object.fromEntries(d.bots.map((b) => [b.id, { summary: b, journal: b.journal, trades: [], shadow: [], runs: [] }])) };
+}
+let MICRO = { micro: [], detail: {} };
 function testServer() {
   return new Promise((ok) => {
     const srv = http.createServer(async (req, res) => {
       const u = new (require("url").URL)(req.url, "http://x"), h = { "content-type": "application/json", "access-control-allow-origin": "*" };
       try {
-        if (u.pathname === "/api/overview") { res.writeHead(200, h); return res.end(JSON.stringify({ version: "test", now: Math.floor(Date.now() / 1000), killSwitch: false, bots: [] })); }
+        if (u.pathname === "/api/overview") { res.writeHead(200, h); return res.end(JSON.stringify({ version: "test", now: Math.floor(Date.now() / 1000), killSwitch: false, bots: [], micro: MICRO.micro })); }
+        if (u.pathname.startsWith("/api/micro/")) { const x = MICRO.detail[u.pathname.split("/").pop()]; res.writeHead(x ? 200 : 404, h); return res.end(JSON.stringify(x || { error: "unbekannt" })); }
         if (u.pathname === "/api/trades") { res.writeHead(200, h); return res.end(JSON.stringify({ trades: [], bots: [] })); }
         if (u.pathname === "/api/flow") { res.writeHead(200, h); return res.end(JSON.stringify({ error: "Order Flow nicht im Test-Server" })); }
         if (u.pathname !== "/api/bars") { res.writeHead(404, h); return res.end('{"error":"nicht im Test-Server"}'); }
@@ -30,6 +44,7 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
 
 (async () => {
   const browser = await chromium.launch(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: "localhost,127.0.0.1" } } : {});
+  MICRO = await microFixture();
   const srv = await testServer(), SRV = `http://localhost:${srv.address().port}`;
   const withServer = (c) => c.addInitScript((u) => { try { if (!localStorage.getItem("toi.server.v1")) localStorage.setItem("toi.server.v1", JSON.stringify({ url: u, token: "" })); } catch (e) { /* leer */ } }, SRV);
   // ── Desktop ──
@@ -103,6 +118,12 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
   await page.click("#mmFab"); await page.click('#mmPanel [data-mm="STOP"]'); await page.waitForTimeout(200);
   check("MEGAMIND: STOP", (await page.evaluate(() => window.__TOI_APP__.megamind.state.mode)) === "STOPPED");
   for (const tab of ["setup", "trade", "perf", "strat", "risk", "analysis", "learn"]) { await page.click(`#mmPanel [data-tab="${tab}"]`); await page.waitForTimeout(80); }
+  await page.click('#mmPanel [data-tab="micro"]'); await page.waitForTimeout(400);
+  const mt = await page.textContent("#mmBody");
+  check("MEGAMIND Micro-Scalper: Konto, Markt, Signal, Performance, Learning; LIVE gesperrt", ["Konto", "Markt", "Signal", "Performance", "Learning", "Offene Position", "gesperrt", "Protokoll"].every((w) => mt.includes(w)), mt.slice(0, 80));
+  await page.click('#mmPanel [data-micro="1"]'); await page.waitForTimeout(200);
+  check("MEGAMIND Micro-Scalper: Wechsel auf EUR/USD", /EUR\/USD/.test(await page.textContent("#mmBody")));
+  await page.click('#mmPanel [data-tab="learn"]'); await page.waitForTimeout(80);
   check("MEGAMIND: ADAPTIVE LEARNING sichtbar", /ADAPTIVE LEARNING/.test(await page.textContent("#mmBody")));
   await page.click('#mmPanel [data-mm="DRAW"]'); await page.waitForTimeout(1500);
   const dw = await page.evaluate(() => { const d = window.__TOI_APP__.drawings; if (!d) return null; const p = d.patterns[0]; const q = p ? p.points[Math.min(1, p.points.length - 1)] : null; return { n: d.patterns.length, first: q ? { i: q.i, p: q.p } : null }; });
@@ -138,6 +159,7 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
   check("Umschalter GOLD: Gold-Instrumente (PAXG/XAUT getrennt) + EUR/USD (Vorgabe 14.12.)", await page.evaluate(() => window.__TOI_APP__.settings.market === "GOLD" && [...document.querySelectorAll("#mkts [data-m]")].every((b) => ["GOLD", "XAUT", "EURUSD"].includes(b.dataset.m)) && !!document.querySelector("#mkts [data-m=EURUSD]")));
   await page.click('#nav [data-view="bots"]'); await page.waitForTimeout(500);
   check("Bots-Seite: mit (Test-)Server verbunden, Bot-Liste wird angezeigt", (await page.$("#botGrid")) !== null && !(await page.isVisible("#botsSetup")));
+  check("Bots-Seite: zwei Micro-Scalper-Karten in USD", await page.evaluate(() => document.querySelectorAll('#botGrid [data-micro="1"]').length === 2 && /50,00 \$/.test(document.getElementById("botGrid").textContent)));
   await page.evaluate(() => window.__TOI_APP__.go("data")); await page.waitForTimeout(300);
   check("Datenlage zeigt Gold-Quellenvergleich", /PAXG/.test(await page.textContent("#dqCross")) || /Warte/.test(await page.textContent("#dqCross")));
   check("Keine Konsolenfehler (Desktop)", errs.length === 0, errs.join(" | "));

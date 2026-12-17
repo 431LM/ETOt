@@ -1546,7 +1546,7 @@
       } });
   } catch (e) { logErr("MEGAMIND", e); }
   try {
-    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, LWC, CANDLE, chartOpts, tz: TZ, bars: (m, tf, n) => (srcFor(m).id === "etoro" ? srcFor(m).history(tf) : D.binance(MARKETS[m]).history(tf, n)), area: () => S.area, serverChanged: () => { if (MMUI) MMUI.renderFab(); if (curView === "radar") renderRadar(); if (curView === "dash" && HOME) HOME.render(); } });
+    BOTS = window.TOIBotsUI.init({ TF_LABEL, toast, esc, eur, px, ago, LWC, CANDLE, chartOpts, tz: TZ, bars: (m, tf, n) => (srcFor(m).id === "etoro" ? srcFor(m).history(tf) : D.binance(MARKETS[m]).history(tf, n)), area: () => S.area, openMicro: () => { if (MMUI) MMUI.tab("micro"); }, serverChanged: () => { if (MMUI) { MMUI.renderFab(); MMUI.microChanged(); } if (curView === "radar") renderRadar(); if (curView === "dash" && HOME) HOME.render(); } });
   } catch (e) { logErr("Bots", e); }
   try {
     HOME = window.TOIHome.init({ LWC, esc, eur, px, ago, fmtT, area: () => S.area, bots: () => BOTS, mmState: () => (MMUI ? MMUI.state : null), killSwitch: () => !!S.killSwitch,

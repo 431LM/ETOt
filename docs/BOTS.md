@@ -1,5 +1,19 @@
 # TOI 4.2 – Bots (Scalper/Daytrader, gewinnorientiert, nur Paper)
 
+## MEGAMIND Micro-Scalper (4.23, 2026-12-17)
+
+`megamind-gold` und `megamind-eurusd` handeln jetzt 1-Minuten-Scalping. Sie laufen in einer eigenen Engine (`server/micro-engine.js`, `engine: "micro"` in `server/bots.json`).
+
+* Konto: 50 USD je Bot.
+* Hebel: höchstens 20× Gold, 30× EUR/USD.
+* Risiko: 1 % je Trade.
+* Ziel: 0,60 USD netto.
+* Ausführung: Paper und eToro-Demo, keine Echtgeld-Orders.
+
+Bisher ist keine Strategie qualifiziert. Vollständiger Bericht, Regeln und Zahlen: `docs/MICRO.md`.
+
+Der Abschnitt zu Gen 2 unten beschreibt den alten Stand dieser beiden Bots.
+
 ## MEGAMIND v2 · Gen 2 Order Flow (4.22, 2026-12-14)
 
 Es gibt zwei neue Bots, die die Order-Flow-Vorhersage handeln: `megamind-gold` (Gold, 100 € × 20) und `megamind-eurusd` (EUR/USD, 100 € × 30). Beide laufen auf 1h im Dauerbetrieb und verwenden die Strategie `gen2-flow-3r`, fest eingestellt.

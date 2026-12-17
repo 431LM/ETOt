@@ -78,13 +78,14 @@ test("Server-API: Gesundheit/Übersicht ohne Token, Steuerung nur mit Token, COR
     q.on("error", rej); if (body) q.write(JSON.stringify(body)); q.end();
   });
   try {
-    const h = await req("GET", "/api/health"); assert.equal(h.code, 200); assert.equal(h.body.bots, 12);
+    const h = await req("GET", "/api/health"); assert.equal(h.code, 200); assert.equal(h.body.bots, 10);
     const o = await req("GET", "/api/overview", null, { Origin: "https://431lm.github.io" });
     assert.equal(o.headers["access-control-allow-origin"], "https://431lm.github.io");
-    assert.equal(o.body.bots.length, 12); assert.ok(o.body.bots.every((b) => b.balance === 100000 && b.start === 100000 && b.book === "ALWAYS" && b.tf <= 14400), "12 Bots (Scalper/Daytrader/Swing bis 4h, MEGAMIND v2) mit 100.000 €");
+    assert.equal(o.body.bots.length, 10); assert.ok(o.body.bots.every((b) => b.balance === 100000 && b.start === 100000 && b.book === "ALWAYS" && b.tf <= 14400), "10 Bots mit 100.000 €");
+    assert.equal(o.body.micro.length, 2); assert.ok(o.body.micro.every((m) => m.konto.start === 50 && m.ccy === "USD" && /gesperrt/.test(m.live)), "2 Micro-Scalper mit 50 USD, Echtgeld gesperrt");
     assert.ok(o.body.bots.every((b) => /^(GOLD|EURUSD|OIL|NSDQ100|NVDA|TSLA|AAPL)$/.test(b.market)) && o.body.markets.BTC.maxLeverage === 2 && o.body.markets.GOLD.maxLeverage === 100);
     const tr = await req("GET", "/api/trades?limit=50"); assert.equal(tr.code, 200);
-    assert.equal(tr.body.bots.length, 12); assert.ok(Array.isArray(tr.body.trades) && tr.body.bots.every((b) => Number.isFinite(b.run)), "Trade-Historie mit Lauf-Nummer je Bot");
+    assert.equal(tr.body.bots.length, 10); assert.ok(Array.isArray(tr.body.trades) && tr.body.bots.every((b) => Number.isFinite(b.run)), "Trade-Historie mit Lauf-Nummer je Bot");
     const evil = await req("GET", "/api/overview", null, { Origin: "https://evil.example" }); assert.equal(evil.headers["access-control-allow-origin"], undefined);
     assert.equal((await req("POST", "/api/control", { cmd: "PAUSE", bot: "gold-trend" })).code, 401);
     assert.equal((await req("POST", "/api/control", { cmd: "PAUSE", bot: "gold-trend" }, { Authorization: "Bearer falsch" })).code, 401);
@@ -171,9 +172,9 @@ test("Einsatz-Modus (Gold): Einsatz ≤ 100 €, Hebel 20–100×, Verlust am St
 
 test("Konfiguration (13.12.): 4 Gold-Bots (Martin, Kian, RSI(2), Fibonacci), 6 Multi-Markt-Bots nur Long mit Höchst-Hebel und Beleg", () => {
   const cfg = require("../../server/bots.json"), D = require("../js/data.js"), all = cfg.bots.filter((b) => b.role !== "research"), bots = all.filter((b) => !/^megamind-/.test(b.id));
-  // 14.12.: MEGAMIND v2 (Gen 2 Order Flow) zusätzlich auf Gold und EUR/USD – feste Strategie, sofort aktiv
+  // 17.12.: MEGAMIND Micro-Profit-Capture (ersetzt Gen 2 1h): 1m, 50 USD, Hebel ≤ 20×/30×, eigene Engine
   const mm = all.filter((b) => /^megamind-/.test(b.id)); assert.deepEqual(mm.map((b) => b.market).sort(), ["EURUSD", "GOLD"]);
-  assert.ok(mm.every((b) => b.strategy === "gen2-flow-3r" && b.lockStrategy && b.tf === 3600 && b.stakeEur === 100 && b.levMax === (b.market === "GOLD" ? 20 : 30)));
+  assert.ok(mm.every((b) => b.engine === "micro" && b.tf === 60 && b.capitalUsd === 50 && b.mk.lev === (b.market === "GOLD" ? 20 : 30)));
   assert.equal(bots.length, 10); assert.ok(bots.every((b) => b.stakeEur === 100 && b.levMin === b.levMax && b.mode === "always" && b.tf <= 3600));
   const gold = bots.filter((b) => b.market === "GOLD").map((b) => b.strategy).sort();
   assert.deepEqual(gold, ["fib-ote-3r", "kian-golden-ratio-3r", "martin-triangle-3r", "rsi2-connors-3r"]);

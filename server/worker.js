@@ -26,6 +26,7 @@ const DEMO = require(path.join(ROOT, "server/etoro-demo.js"));
 const SCAN = require(path.join(ROOT, "server/scanner.js"));
 require(path.join(ROOT, "web/js/flow.js")); // registriert die Gen-2-Strategie „gen2-flow-3r“ im Strategy Lab
 const FLOWE = require(path.join(ROOT, "server/flow-engine.js"));
+const MICRO = require(path.join(ROOT, "server/micro-engine.js")); // MEGAMIND Micro-Profit-Capture (1m-Scalping Gold & EUR/USD)
 let keybox = null; // versiegelte eToro-Schlüssel (server/etoro-keys.sealed.json), Status ohne Werte
 
 const VERSION = "4.0.0";
@@ -55,6 +56,7 @@ function demoPapers() {
       out.push({ id: p.id, market: b.cfg.market, sym: ETORO_SYM[b.cfg.market], maxSpreadPct: (CFG.markets[b.cfg.market] || {}).maxSpreadPct, bot: b.cfg.id, botName: b.cfg.name, seq: p.seq, dir: p.dir, entry: p.entry, sl: p.sl, tp, fillTime: p.fillTime, stakeEur: b.cfg.stakeEur || p.margin || 100, lev: p.lev || b.cfg.levMax || 1, fx: p.fx || EURUSD });
     }
   }
+  for (const p of micro.papers(EURUSD)) out.push(Object.assign(p, { sym: ETORO_SYM[p.market], maxSpreadPct: (CFG.markets[p.market] || {}).maxSpreadPct }));
   return out;
 }
 async function demoSync() {
@@ -73,7 +75,7 @@ worker.startedAt = nowS(); worker.version = VERSION; worker.errors = [];
 const bots = new Map();
 const TF_OVERRIDE_FILE = path.join(DATA, "tf-override.json"), tfOverride = readJson(TF_OVERRIDE_FILE, {});
 for (const b of CFG.bots) if (tfOverride[b.id] && (CFG.researchTfs || []).concat(b.tf).includes(tfOverride[b.id].tf) && tfOverride[b.id].from === b.tf) b.tf = tfOverride[b.id].tf;
-for (const b of CFG.bots.filter((x) => x.role !== "research")) {
+for (const b of CFG.bots.filter((x) => x.role !== "research" && x.engine !== "micro")) { // Micro-Bots laufen in server/micro-engine.js
   const file = path.join(DATA, `bot-${b.id}.json`);
   let s = null; try { s = MM.restore(fs.readFileSync(file, "utf8"), nowS()); } catch (e) { s = null; }
   const START = CFG.startBalance || 1000;
@@ -262,6 +264,19 @@ const flow = FLOWE.create({ DATA, log, fetchJson: (u, o) => D.fetchJSON(u, o), H
 const isGen2 = (id) => /^gen2-flow/.test(id || "");
 const flowMarkets = () => { const m = new Map([["GOLD|3600", ["GOLD", 3600]], ["EURUSD|3600", ["EURUSD", 3600]]]); for (const b of bots.values()) if (isGen2(b.s.only[0])) m.set(b.cfg.market + "|" + b.cfg.tf, [b.cfg.market, b.cfg.tf]); return [...m.values()]; };
 let flowBusy = false;
+const micro = MICRO.create({ DATA, log, fetchJson: (u, o) => D.fetchJSON(u, o), flowState: flow.state,
+  rates: async (sym) => { if (!ET.enabled()) throw new Error("keine eToro-Schlüssel"); const id = await ET.instrumentId(sym); const r = await ET.request("GET", `/api/v1/market-data/instruments/rates?instrumentIds=${id}`); const x = ET.lc(((r && r.rates) || [])[0] || {}); return { bid: +x.bid, ask: +x.ask, spread: +x.ask - +x.bid }; } });
+const microCfgs = () => CFG.bots.filter((b) => b.engine === "micro");
+micro.load(microCfgs());
+/** Micro-Bots: Tagespause wie Daytrading (21:30–23:00 UTC) und Wochenende – nie über Nacht */
+const microFlat = (market, t) => Lab.dayFlatFor(D.MARKETS[market])(t) || weekendWindow(t);
+let microResearchBusy = false;
+function microResearchSpawn() {
+  if (microResearchBusy || !microCfgs().length) return; microResearchBusy = true;
+  const out = path.join(DATA, "micro-research.json"), child = require("child_process").fork(path.join(ROOT, "server/micro-research.js"), [out, DATA], { stdio: "inherit" });
+  log("Micro-Research gestartet (eigener Prozess)");
+  child.on("exit", (code) => { microResearchBusy = false; if (code !== 0) { log("Micro-Research-Fehler, Code", code); return; } const r = readJson(out, null); if (r) { micro.setResearch(r); log("Micro-Research fertig:", r.at); } });
+}
 const flowTick = () => { if (flowBusy || CFG.flow === false) return; flowBusy = true; flow.tick(flowMarkets()).catch((e) => log("Flow: " + (e.message || e))).finally(() => { flowBusy = false; }); };
 const scannerBrief = () => (scanner ? { at: scanner.at, hits: scanner.hits, n: scanner.rows.length, evidence: { n: scanner.evidence.n, meanR: scanner.evidence.meanR, t: scanner.evidence.t, qualified: scanner.evidence.qualified } } : null);
 async function eurusd() {
@@ -293,7 +308,7 @@ async function cycle() {
   const t0 = Date.now();
   try {
     const fx = await eurusd();
-    const need = new Set([...bots.values()].map((b) => (migrating(b) ? `${b.s.market}|${b.s.tf}` : `${b.cfg.market}|${b.cfg.tf}`)));
+    const need = new Set([...bots.values()].map((b) => (migrating(b) ? `${b.s.market}|${b.s.tf}` : `${b.cfg.market}|${b.cfg.tf}`)).concat(microCfgs().map((b) => `${b.market}|60`)));
     for (const k of need) { const [m, tf] = k.split("|"); await feed(m, +tf); }
     for (const b of bots.values()) {
       const { s } = b, mig = migrating(b), cfg = mig ? Object.assign({}, b.cfg, { market: s.market, tf: s.tf }) : b.cfg; // Marktwechsel: alte Position erst auf dem alten Markt schließen
@@ -337,6 +352,7 @@ async function cycle() {
       b.robot = MM.robotState(b.s, now); b.data = { status: ds.status, reasons: ds.reasons, ageS: ds.ageS, source: srcLabel(cfg.market, f.source) };
       if (b.dirty) { writeAtomic(b.file, MM.serialize(b.s)); b.dirty = false; }
     }
+    try { await micro.tick({ feed: (m) => feeds.get(`${m}|60`), flat: microFlat, killSwitch: worker.killSwitch }); } catch (e) { log("Micro Fehler", e); }
     flowTick();
     try { await demoSync(); } catch (e) { log("eToro-Demo Fehler", e); }
     try { await collect(); } catch (e) { log("Sammler Fehler", e); }
@@ -448,7 +464,7 @@ function botSummary(b) {
 }
 function overview() {
   return { version: VERSION, now: nowS(), lastCycle: worker.lastCycle, killSwitch: worker.killSwitch, eurusd: EURUSD, host: process.env.TOI_HOST || "server", runEndsAt: RUN_SECONDS ? worker.startedAt + RUN_SECONDS : null,
-    research: research && research.bots ? { at: research.at, datasets: research.datasets, best: Object.fromEntries(Object.entries(research.bots).map(([k, v]) => [k, v.best ? { strategy: v.best.strategy, wfTrades: v.best.wfTrades, wfExpR: v.best.wfExpR, x2: v.best.x2 } : null])) } : null, markets: CFG.markets, bots: [...bots.values()].map(botSummary), scanner: scannerBrief(), flow: flowMarkets().map(([m, tf]) => flow.brief(m, tf)).filter(Boolean), etoroDemo: CFG.etoroDemo === true || Object.keys(demo.state.map).length ? Object.assign({ on: CFG.etoroDemo === true }, demo.summary()) : null, errors: worker.errors.slice(-5) };
+    research: research && research.bots ? { at: research.at, datasets: research.datasets, best: Object.fromEntries(Object.entries(research.bots).map(([k, v]) => [k, v.best ? { strategy: v.best.strategy, wfTrades: v.best.wfTrades, wfExpR: v.best.wfExpR, x2: v.best.x2 } : null])) } : null, markets: CFG.markets, bots: [...bots.values()].map(botSummary), scanner: scannerBrief(), micro: micro.dashboard().bots.map(({ journal, trades, ...x }) => x), flow: flowMarkets().map(([m, tf]) => flow.brief(m, tf)).filter(Boolean), etoroDemo: CFG.etoroDemo === true || Object.keys(demo.state.map).length ? Object.assign({ on: CFG.etoroDemo === true }, demo.summary()) : null, errors: worker.errors.slice(-5) };
 }
 function send(res, code, obj, origin) {
   const h = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -466,6 +482,9 @@ const server = http.createServer((req, res) => {
     const closedB = f && f.bars ? f.bars.filter((x) => x.time + tf <= nowS()) : [];
     try { return send(res, 200, flow.analysis(market, tf, closedB), origin); } catch (e) { return send(res, 500, { error: String(e.message || e) }, origin); }
   }
+  if (req.method === "GET" && p === "/api/micro") return send(res, 200, micro.dashboard(), origin); // MEGAMIND Micro-Profit-Capture: Konto, Markt, Signal, Performance, Learning
+  const mm = p.match(/^\/api\/micro\/([a-z0-9-]+)$/);
+  if (req.method === "GET" && mm) { const st = micro.state(mm[1]); if (!st) return send(res, 404, { error: "unbekannt" }, origin); return send(res, 200, { summary: micro.summary(mm[1]), journal: st.journal.slice(-400), trades: st.acct.closed.slice(-300), shadow: st.shadow.done.slice(-300), runs: st.runs || [] }, origin); }
   if (req.method === "GET" && p === "/api/scanner") return send(res, 200, scanner || { rows: [], hits: [], evidence: null, note: ET.enabled() ? "erster Scan läuft" : "keine eToro-Schlüssel" }, origin);
   if (req.method === "GET" && p === "/api/bars") { // Kerzen genau aus der Quelle, mit der die Bots rechnen (Website-Charts); Gold = eToro
     const q = new URL(req.url, "http://x").searchParams, market = q.get("market"), tf = +q.get("tf"), n = Math.max(1, Math.min(1000, +q.get("n") || 300));
@@ -510,6 +529,7 @@ const server = http.createServer((req, res) => {
     let body = ""; req.on("data", (c) => { body += c; if (body.length > 4096) req.destroy(); });
     req.on("end", () => {
       let q; try { q = JSON.parse(body || "{}"); } catch (e) { return send(res, 400, { error: "JSON" }, origin); }
+      if (micro.bots.has(q.bot)) return micro.control(q.bot, q.cmd) ? send(res, 200, { ok: true }, origin) : send(res, 400, { error: "Befehl unbekannt (START, PAUSE, RESUME, STOP, EXIT, RESET)" }, origin);
       const targets = q.bot === "all" ? [...bots.values()] : [bots.get(q.bot)].filter(Boolean);
       if (q.cmd === "KILL" || q.cmd === "UNKILL") { worker.killSwitch = q.cmd === "KILL"; if (!worker.killSwitch) worker.killReason = null; writeAtomic(path.join(DATA, "worker.json"), worker); log("Kill-Switch", worker.killSwitch); return send(res, 200, { ok: true, killSwitch: worker.killSwitch }, origin); }
       if (!targets.length) return send(res, 404, { error: "Bot unbekannt" }, origin);
@@ -541,8 +561,10 @@ if (require.main === module) {
   // Konfiguration geändert (anderer Markt je Bot) → altes Ergebnis passt nicht mehr: neuer Lauf nach 3 min
   const stale = !research || !research.bots || [...bots.values()].some((b) => { const rr = research.bots[b.cfg.id]; return !rr || (rr.market && rr.market !== b.cfg.market); });
   setTimeout(() => { researchSpawn(); setInterval(researchSpawn, EVERY); }, stale || Date.now() - lastR > EVERY ? 180000 : EVERY - (Date.now() - lastR));
-  const stop = () => { try { flow.save(); } catch (e) { /* */ } for (const b of bots.values()) writeAtomic(b.file, MM.serialize(b.s)); writeAtomic(path.join(DATA, "worker.json"), worker); if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview()); log("beendet – Zustand gespeichert"); process.exit(0); };
+  const mr = readJson(path.join(DATA, "micro-research.json"), null), MR_EVERY = 12 * 3600000, mrAge = mr && mr.at ? Date.now() - Date.parse(mr.at) : Infinity;
+  setTimeout(() => { microResearchSpawn(); setInterval(microResearchSpawn, MR_EVERY); }, mrAge > MR_EVERY ? 300000 : MR_EVERY - mrAge);
+  const stop = () => { try { flow.save(); micro.save(); } catch (e) { /* */ } for (const b of bots.values()) writeAtomic(b.file, MM.serialize(b.s)); writeAtomic(path.join(DATA, "worker.json"), worker); if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview()); log("beendet – Zustand gespeichert"); process.exit(0); };
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
   if (RUN_SECONDS > 0) setTimeout(() => { const wait = () => (busy ? setTimeout(wait, 500) : stop()); wait(); }, RUN_SECONDS * 1000);
 }
-module.exports = { opposing, waitReason, weekendWindow, feed, feeds, cycle, botSummary, bots, server, worker, evidenceFor, escalate, applyReset, failureOf, dayEnd, applyResearch, setResearch: (r) => { research = r; } };
+module.exports = { micro, microFlat, demoPapers, opposing, waitReason, weekendWindow, feed, feeds, cycle, botSummary, bots, server, worker, evidenceFor, escalate, applyReset, failureOf, dayEnd, applyResearch, setResearch: (r) => { research = r; } };
