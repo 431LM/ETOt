@@ -124,7 +124,7 @@ function evaluate(P, SIG, mk, tMid, cfg) {
   // 4) Pausen-Test nach Verlustserie (alle übrigen Grenzen unverändert und unabhängig)
   out.pauseTest = PAUSES.map((m) => { const r = acct({ limits: lim({ consecPauseMin: m }) }), t = oosOf(r), s = MC.stats(t, { boot: 100 }); return { pauseMin: m, n: s.n || 0, expectancy: s.expectancy ?? null, sum: s.sum ?? 0, maxDd: s.maxDd ?? 0, maxConsecLosses: s.maxConsecLosses ?? 0, perHour: t.length / Math.max(1e-9, hours) }; });
   const p60 = out.pauseTest[0], okP = out.pauseTest.filter((x) => x.n >= 30 && x.expectancy !== null && p60.expectancy !== null && x.expectancy >= p60.expectancy - 0.005 && x.maxDd <= p60.maxDd * 1.1 + 0.5);
-  out.pauseRec = okP.length ? Math.max(15, Math.min(...okP.map((x) => x.pauseMin))) : 60; // live nie unter 15 min
+  const okLive = okP.filter((x) => x.pauseMin >= 15); out.pauseRec = okLive.length ? Math.min(...okLive.map((x) => x.pauseMin)) : 60; // nur bestandene Pausen ≥ 15 min, sonst 60
   // 5) Frequenz-Kurve: Modell-Schwelle variieren → Trades je Stunde ↔ Netto-Ergebnis. Nur Analyse; live gilt die Schwelle der Stufe (> 0)
   const curve = EV_GRID.map((th) => { const t = oosOf(acct({ minEvUsd: th, fixedCapital: true })), f = MC.freqStats(t, hours); return { minEvUsd: th, perHour: f.perHour, n: f.n, expectancy: f.expectancy ?? null, pnlPerHour: f.pnlPerHour ?? 0, costPerHour: f.costPerHour ?? 0 }; });
   out.freqCurve = curve; const at = (cv) => { const maxRate = Math.max(...cv.map((c) => c.perHour)); return FREQ_TARGETS.map((f) => { const c = cv.slice().sort((x, y) => Math.abs(x.perHour - f) - Math.abs(y.perHour - f))[0]; return Object.assign({ target: f, reachable: maxRate >= 0.8 * f, maxRate }, c); }); };

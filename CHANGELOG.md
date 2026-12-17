@@ -1,5 +1,35 @@
 # Changelog
 
+## 4.24.0 – 2026-12-17 (MEGAMIND Micro: kontinuierliches Micro-Scalping)
+* Neue Micro-Setups F–M:
+  * Micro-Pullback, EMA9-Reclaim, Momentum-Welle (3–5 Kerzen), lokaler Ausbruch.
+  * Gegenbewegung, Range-Rotation, Fortsetzung nach Konsolidierung, Fehlausbruch mit Rückeroberung.
+* Setups werden als FORMING angezeigt; gehandelt wird nur CONFIRMED.
+* Signalstufen SCALP, STANDARD und PREMIUM mit eigenem Ziel, Einstand/Trailing, Kostenfilter, EV-Schwelle und Haltedauer.
+* Frequenz-Regeln:
+  * Nach einem Verlust zählt schon die nächste abgeschlossene Kerze statt 2 Minuten Cooldown.
+  * Sperre für die Fortsetzung des Verlust-Trades (gleiche Richtung plus gleiches Setup binnen 10 min).
+  * Dieselbe Kerze nie zweimal.
+  * Höchstens 200 Trades je Tag.
+* Risiko 1 %, Tagesverlust, Kill-Switch sowie Kosten- und Datenprüfung bleiben unverändert.
+* Die Pause nach 4 Verlusten kommt aus dem Research-Test (60/30/15/5 min), nie unter 15 min.
+* NO-TRADE-Gründe werden je Kerze in 10 Kategorien gezählt und im Dashboard getrennt gezeigt (24 h und seit Start).
+* Neue Kennzahlen: Trades je Stunde, Ø Abstand, Ø Haltedauer, Gewinn und Kosten je Stunde, je Setup, Regime und Stufe.
+* Research 2.0:
+  * Ziele 0,20–1,00 USD, robust gewählt.
+  * Pausen-Test.
+  * Frequenz-Kurve 5/10/15 je Stunde.
+  * Vergleich Stand 4.23 ↔ neu auf identischen Daten.
+  * Neuer Endpunkt `GET /api/micro-research`.
+* Ergebnis auf dem Server (Gold über den XAUUSDT-Future, repräsentativ):
+  * Setups je Stunde 4,6 → 15,2.
+  * Trades mit Modell und Risk Engine 0,26 → 0,25 je Stunde.
+  * Ø netto −0,072 → −0,101 USD.
+  * Alle Setups außer A abgelehnt.
+  * Kein Gewinnziel ist nach Kosten positiv.
+  * Details in `docs/MICRO.md`.
+* EUR/USD-Kostenmodell: Spread 0,00002 (2× gemessen).
+
 ## 4.23.0 – 2026-12-17 (MEGAMIND Micro-Profit-Capture: 1-Minuten-Scalping)
 * Vorgabe: Die MEGAMIND-Bots sollen auf 1m kleine Netto-Gewinne mitnehmen, Long und Short, auf Gold und EUR/USD. Rahmen: 50 USD Konto, Hebel höchstens 20× / 30×, 1 % Risiko je Trade.
 * Die Gen-2-Logik (1h, 3R) der Bots `megamind-gold` und `megamind-eurusd` ist durch die neue Engine ersetzt. Die Gen-2-Vorhersage läuft weiter als Chart-Ebene und Vergleichsmodell.

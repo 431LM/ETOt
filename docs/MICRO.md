@@ -1,4 +1,135 @@
-# MEGAMIND Micro-Profit-Capture (4.23, 2026-12-17)
+# MEGAMIND Micro-Profit-Capture
+
+## 4.24 (2026-12-17): kontinuierliches Micro-Scalping
+
+**Vorgabe:**
+* Deutlich mehr geeignete Trades je Stunde (Ziel 5–15), nacheinander, ohne künstliche Wartezeit.
+* Neue Micro-Setups, Signalstufen, Ziel-Optimierung 0,20–1,00 USD.
+* NO-TRADE-Gründe getrennt anzeigen.
+* Vergleich alt ↔ neu auf identischen Daten.
+* Risikokontrolle bleibt.
+
+### Was geändert wurde
+
+* **Neue Setups F–M** (`web/js/micro.js`):
+
+  | | Setup | Stufe |
+  |---|---|---|
+  | F | Micro-Pullback | SCALP |
+  | G | EMA9-Reclaim | SCALP |
+  | H | Momentum-Welle (3–5 Kerzen) | SCALP |
+  | I | Lokaler Hoch/Tief-Ausbruch | SCALP |
+  | J | Kurzfristige Gegenbewegung | SCALP |
+  | K | Range-Rotation | SCALP |
+  | L | Fortsetzung nach Konsolidierung | STANDARD |
+  | M | Fehlausbruch mit Rückeroberung | STANDARD |
+
+  Bei Fehlausbrüchen per Docht greift weiter B (Sweep).
+* **FORMING / CONFIRMED:** Setups werden auf der sich bildenden Kerze schon angezeigt (FORMING). Gehandelt wird nur nach Kerzenschluss (CONFIRMED).
+* **Signalstufen:**
+
+  | Stufe | Ziel | Einstand ab | Trailing ab | Kosten höchstens | EV mindestens | Haltedauer |
+  |---|---|---|---|---|---|---|
+  | SCALP | 0,30 USD | 50 % | 75 % | 0,5 × ATR | 0,005 USD | Basis |
+  | STANDARD | 0,60 USD | 60 % | 80 % | 0,7 × ATR | 0,01 USD | Basis |
+  | PREMIUM | 0,80 USD | 60 % | 85 % | 1,0 × ATR | 0,01 USD | × 1,3 |
+
+  PREMIUM gilt nur, wenn Order Flow (CVD + Delta), Struktur (EMA9/21 + 5m-Steigung) und Raum zur Gegenzone (≥ 1,5 ATR) übereinstimmen. Ziel und Stop je Setup wählt das Research.
+* **Frequenz-Regeln:**
+  * Statt 2 Minuten Cooldown darf nach einem Verlust schon die nächste abgeschlossene 1m-Kerze ein neues Setup liefern.
+  * Nach Gewinnen gibt es keine Wartezeit.
+  * Gleiche Richtung plus gleiches Setup innerhalb von 10 Minuten nach einem Verlust ist gesperrt. Das wäre eine Fortsetzung des Verlust-Trades zur Verlustkompensation.
+  * Dieselbe Kerze wird nie zweimal gehandelt.
+  * Trades je Tag: höchstens 200 statt 60.
+* **Unverändert:**
+  * 1 % Risiko je Trade.
+  * Tagesverlust 3 %.
+  * Kill-Switch bei 10 % Drawdown.
+  * Hebel-Obergrenze.
+  * Kosten- und Datenprüfung.
+  * Eine Position je Bot.
+  * Korrelationsschutz.
+* **Pause nach 4 Verlusten in Folge:** Getestet werden 60, 30, 15 und 5 Minuten. Live gilt die kürzeste Pause, die im Test nicht schlechter war (Ø netto, Max-DD), aber nie unter 15 Minuten. Server-Lauf vom 17.12.: Gold 15 Minuten. EUR/USD 30 Minuten (ab dem nächsten Lauf).
+* **EUR/USD-Spread im Modell:** 0,00002 statt 0,00005, das ist das 2-Fache des gemessenen eToro-Spreads von 0,00001.
+* **NO-TRADE-Gründe getrennt** (je 1m-Kerze gezählt, Dashboard und Research):
+  * kein Setup
+  * Regimefilter
+  * Zielbewegung zu groß
+  * Spread/Kosten zu hoch
+  * erwarteter Nettogewinn zu niedrig
+  * Modellwahrscheinlichkeit unter der Gewinnschwelle
+  * Strategie nicht freigegeben
+  * Risikolimit
+  * Position offen
+  * Daten
+* **Neue Kennzahlen:**
+  * Trades je Stunde, Ø Abstand, Ø Haltedauer, Gewinn und Kosten je Stunde.
+  * Ø netto je Setup, Treffer je Regime und je Stufe.
+  * Profitabilität bei 5, 10 und 15 Trades je Stunde.
+* **Research 2.0** (`server/micro-research.js`, auf dem Server alle 12 h, vollständig unter `GET /api/micro-research`):
+  * Ziel-Raster 0,20 / 0,30 / 0,40 / 0,60 / 0,80 / 1,00 USD je Setup. Gewählt wird In-Sample nach robustem Netto-E (Mittel − 1 Standardfehler), nicht automatisch das kleinste Ziel.
+  * Pausen-Test, Frequenz-Kurve und Vergleich mit Stand 4.23. Der alte Stand wird mit A–E, alten Zielen, 2-min-Cooldown und EV > 0,02 nachgebildet, auf denselben Kerzen.
+* **Behoben:** Die Signal-Ebene des Research rechnete bisher mit schrumpfendem Konto. Unter 10 USD Margin fielen dann Pläne weg, und es wurden zu wenige Signale gezählt. Jetzt gilt eine feste Größe.
+
+### Ergebnis (Server-Lauf 17.12., 45 Tage 1m, Out-of-Sample, nach Kosten)
+
+**Gold** auf dem XAUUSDT-Future. Dieser Pfad ist **repräsentativ** für eToro-Gold: Korrelation 0,975, Spanne × 0,93, Docht × 0,87.
+
+| | Stand 4.23 | neu |
+|---|---|---|
+| erkannte Setups je Stunde | 4,6 | **15,2** |
+| Konto-Trades je Stunde (mit Modell + Risk Engine) | 0,26 | 0,25 |
+| Ø netto je Trade | −0,072 USD | −0,101 USD |
+| Gewinn je Stunde | −0,019 USD | −0,025 USD |
+| Kosten je Stunde | 0,016 USD | 0,013 USD |
+| Ø netto je erkanntem Setup (ohne Filter) | −0,055 USD | −0,050 USD |
+
+* **NO TRADE je Kerze (neu):**
+
+  | Grund | Anteil |
+  |---|---|
+  | kein Setup | 49 % |
+  | Zielbewegung zu groß | 17 % |
+  | Regimefilter | 14 % |
+  | Wahrscheinlichkeit unter Gewinnschwelle | 8,6 % |
+  | Kosten zu hoch | 6,5 % |
+  | Risikolimit | 3,2 % |
+  | Trade | 0,8 % |
+
+* **Gewinnziel:** Kein Ziel ist positiv. Je kleiner das Ziel, desto schlechter, weil die Kosten (Spread ≈ 0,25 USD je Unze) einen größeren Anteil fressen. Ø netto je Signal Out-of-Sample:
+
+  | Ziel | 0,20 | 0,30 | 0,40 | 0,60 | 0,80 | 1,00 |
+  |---|---|---|---|---|---|---|
+  | Ø netto | −0,064 | −0,059 | −0,056 | −0,044 | −0,043 | −0,042 |
+
+* **5 / 10 / 15 Trades je Stunde:** Gerechnet wurde ohne Tages- und Serienlimit, mit den nach Modell besten Setups. Erreichbar sind höchstens ≈ 5,9 je Stunde. Bei 5 je Stunde: Ø −0,045 USD je Trade, −0,24 USD je Stunde, Kosten 0,33 USD je Stunde. 10 und 15 je Stunde bieten die Daten nicht.
+* **Status:**
+  * Abgelehnt (REJECTED), weil Out-of-Sample klar negativ (P(E ≤ 0) ≥ 0,8): B, C, D, E und alle neuen Setups F–M.
+  * Nur A bleibt PAPER-TEST (34 Trades, +0,027 USD, bei 1,5-fachen Kosten negativ).
+  * Folge: Der Gold-Bot handelt live nur noch A. Alle anderen Setups laufen im Schatten weiter (Lernen, Statistik). NO TRADE heißt dann meist „Strategie nicht freigegeben“.
+* **Gegenprobe auf ≈ 18 h eToro-Gold-1m:** neu 310 Signale (16,9 je Stunde), Ø −0,042 USD. Stand 4.23: 108 Signale, Ø +0,057 USD.
+
+**EUR/USD** auf EUR/USDT. Dieser Pfad ist **nicht repräsentativ** (Korrelation 0,45), deshalb bleibt alles PAPER-TEST.
+
+| | Stand 4.23 | neu |
+|---|---|---|
+| Setups je Stunde | 0,8 | 2,7 |
+| Konto-Trades je Stunde | 0,22 | 0,25 |
+| Ø netto | −0,034 | −0,035 |
+| Gewinn je Stunde | −0,007 | −0,009 |
+
+* Häufigster NO-TRADE-Grund nach „kein Setup“: Zielbewegung zu groß (13 %). Eine 1m-Kerze bewegt sich im Mittel 0,7 Pip; 0,20 USD netto brauchen bei 30× schon ≈ 1,5 Pip.
+* Auf dem Stellvertreter wären B, C, G, H, J, K, L und M abgelehnt. Positiv, aber mit kleinen Stichproben: F (+0,065, n 57), I (+0,199, n 28), E (+0,018, n 206).
+* Höchstens ≈ 1,8 Trades je Stunde, Ø −0,041 USD.
+
+### Bewertung
+
+* Die Setup-Erkennung liefert jetzt 3- bis 4-mal so viele Setups (Gold 15 je Stunde).
+* Nach Spread und Slippage sind sie im Schnitt so negativ wie die alten. Höhere Frequenz würde den Verlust je Stunde vergrößern, nicht verkleinern.
+* Die Risikokontrolle ist nicht abgeschaltet. Deshalb steigt die Zahl der echten Paper-Trades kaum.
+* Das ist ein Ergebnis, kein Fehler. Es gibt keine Strategie, die mit diesen Kosten auf 1m belegbar Geld verdient.
+
+## 4.23 (2026-12-17): Grundversion
 
 Ersetzt die Primärlogik der beiden MEGAMIND-Bots (`megamind-gold`, `megamind-eurusd`). Bisher handelten sie die Gen-2-Vorhersage auf 1h mit 3R-Ziel. Jetzt handeln sie 1-Minuten-Scalping, Long und Short, mit einem festen Netto-Gewinnziel je Trade.
 
