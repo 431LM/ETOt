@@ -224,14 +224,14 @@ def _ev(books):
 
 def test_surebet_found_and_guaranteed():
     from jarvis.surebets import find_in_event, stake_plan
-    ev = _ev({"x": (2.30, 3.30, 3.10), "y": (2.05, 3.70, 3.40), "z": (2.10, 3.40, 3.90)})
+    ev = _ev({"x": (2.20, 3.40, 3.60), "y": (2.05, 3.75, 3.50), "z": (2.10, 3.50, 3.85)})
     arbs = find_in_event(ev)
     assert len(arbs) == 1
     a = arbs[0]
-    assert [l["quote"] for l in a["beine"]] == [2.30, 3.70, 3.90]
-    assert a["gewinn_pct"] == pytest.approx(1 / (1 / 2.3 + 1 / 3.7 + 1 / 3.9) - 1)
-    plan = stake_plan([2.30, 3.70, 3.90], 100)
-    payouts = [e * o for e, o in zip(plan["einsaetze"], [2.30, 3.70, 3.90])]
+    assert [l["quote"] for l in a["beine"]] == [2.20, 3.75, 3.85]
+    assert a["gewinn_pct"] == pytest.approx(1 / (1 / 2.2 + 1 / 3.75 + 1 / 3.85) - 1)
+    plan = stake_plan([2.20, 3.75, 3.85], 100)
+    payouts = [e * o for e, o in zip(plan["einsaetze"], [2.20, 3.75, 3.85])]
     assert min(payouts) > plan["gesamteinsatz"]  # Gewinn bei JEDEM Ausgang
     assert plan["gewinn_min"] > 0
 
@@ -243,10 +243,10 @@ def test_no_surebet_when_market_has_margin():
 
 def test_exchange_commission_can_kill_arbitrage():
     from jarvis.surebets import find_in_event
-    ev = _ev({"betfair_ex_eu": (2.30, 3.30, 3.10), "y": (2.05, 3.70, 3.40), "z": (2.10, 3.40, 3.90)})
+    ev = _ev({"betfair_ex_eu": (2.20, 3.40, 3.60), "y": (2.05, 3.75, 3.50), "z": (2.10, 3.50, 3.85)})
     a = find_in_event(ev)
-    # nach 5 % Kommission ist 2.30 nur noch 2.235 netto
-    assert not a or a[0]["beine"][0]["quote_netto"] < 2.30
+    # nach 5 % Kommission ist 2.20 nur noch 2.14 netto
+    assert not a or a[0]["beine"][0]["quote_netto"] < 2.20
 
 
 def test_offline_jarvis_answers_without_any_paid_service(tmp_path):
@@ -254,3 +254,10 @@ def test_offline_jarvis_answers_without_any_paid_service(tmp_path):
     j = OfflineJarvis(Brain(state_dir=tmp_path))
     assert "1000.00" in j.ask("Wie steht mein Konto?")
     assert "Surebets" in j.ask("Gibt es Surebets?")
+
+
+def test_outlier_quote_is_ignored():
+    from jarvis.surebets import find_in_event
+    # ein Anbieter mit veralteter Remis-Quote 8.0 darf keine Surebet erzeugen
+    ev = _ev({"a": (2.0, 3.4, 3.8), "b": (2.02, 3.35, 3.75), "c": (1.98, 8.0, 3.7), "d": (2.0, 3.4, 3.8)})
+    assert find_in_event(ev) == []

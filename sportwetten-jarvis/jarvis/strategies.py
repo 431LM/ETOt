@@ -60,6 +60,7 @@ def build_legs(preds: pd.DataFrame, cfg: JarvisConfig) -> pd.DataFrame:
                 "home": m["home"], "away": m["away"], "selection": sel, "market": market,
                 "p": float(p), "odds": float(odds), "edge": float(p * odds - 1),
                 "close_p": close_p, "won": _won(sel, m.get("hg"), m.get("ag")),
+                "book": m.get(f"book_{sel.lower()}") if market == "1x2" else None,
             })
     return pd.DataFrame(rows)
 
@@ -82,8 +83,10 @@ def _bet(strategy: str, legs: list[dict], stake: float) -> dict:
     result = np.nan if any(pd.isna(w) for w in won) else float(all(w == 1 for w in won))
     return {
         "strategy": strategy, "date": legs[0]["date"], "n_legs": len(legs),
-        "legs": [{k: l[k] for k in ("match_id", "league", "home", "away", "selection", "odds", "p", "edge")} for l in legs],
-        "desc": " + ".join(f"{l['home']}–{l['away']}: {LABEL[l['selection']]} @{l['odds']:.2f}" for l in legs),
+        "legs": [{k: l.get(k) for k in ("match_id", "league", "home", "away", "selection", "odds", "p", "edge", "book")}
+                 for l in legs],
+        "desc": " + ".join(f"{l['home']}–{l['away']}: {LABEL[l['selection']]} @{l['odds']:.2f}"
+                           + (f" ({l['book']})" if isinstance(l.get("book"), str) else "") for l in legs),
         "odds": odds, "p": p, "edge": p * odds - 1, "stake": stake,
         "clv": odds * close_p - 1 if np.isfinite(close_p) else np.nan,
         "won": result,

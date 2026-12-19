@@ -1,0 +1,68 @@
+# JARVIS Bundesliga – autonomer Lauf: Daten laden, neu lernen, Paper-Wetten abrechnen, Live-Quoten holen,
+# Prognosen + Surebets berechnen, site.json für https://431lm.github.io/ETOt/jarvis/ schreiben.
+# NUR Paper Trading – es werden keine echten Wetten platziert.
+# Zustand (Ledger, Lernstand) liegt im Branch "jarvis-daten" (ein einziger Commit, wird überschrieben).
+# Benötigt das Repository-Secret ODDS_API_KEY (kostenlos: the-odds-api.com).
+# Kontingent: 2 Ligen × 2 Regionen = 4 Abfragen pro Lauf, ~70 Läufe/Monat ≈ 280 von 500 Gratis-Abfragen.
+name: JARVIS Bundesliga
+
+on:
+  schedule:
+    - cron: "23 6,15 * * *"     # täglich ca. 07:23 und 16:23 Uhr (Winterzeit)
+    - cron: "41 11 * * 5,6,0"   # Spieltage Fr/Sa/So zusätzlich mittags
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jarvis
+  cancel-in-progress: false
+
+jobs:
+  jarvis:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pakete
+        run: pip install --quiet numpy pandas scipy requests
+
+      - name: Zustand laden (Branch jarvis-daten)
+        run: |
+          git config --global user.name "jarvis-bot"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin jarvis-daten >/dev/null; then
+            git fetch --depth=1 origin jarvis-daten
+            git worktree add -B jarvis-daten state origin/jarvis-daten
+          else
+            git worktree add --detach state
+            cd state && git checkout --orphan jarvis-daten && (git rm -rf --quiet . || true) && cd ..
+          fi
+          mkdir -p state/data
+
+      - name: Autopilot + Export
+        working-directory: sportwetten-jarvis
+        env:
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          JARVIS_DATA_DIR: ${{ github.workspace }}/state/data
+          JARVIS_BET_PRICE: max
+          JARVIS_ODDS_REGIONS: eu,uk
+          JARVIS_ODDS_MARKETS: h2h
+          TZ: Europe/Berlin
+        run: |
+          python -m jarvis autopilot --leagues D1 D2
+          python -m jarvis export --leagues D1 D2 --out "${{ github.workspace }}/state/site.json"
+
+      - name: Sichern
+        run: |
+          cd state
+          printf '# JARVIS-Daten (automatisch, nur Paper)\nWird von .github/workflows/jarvis.yml geschrieben. Nicht von Hand ändern.\n' > README.md
+          git add -A
+          git commit --quiet --amend -m "JARVIS-Stand $(date -u +%Y-%m-%dT%H:%MZ)" 2>/dev/null || git commit --quiet -m "JARVIS-Stand $(date -u +%Y-%m-%dT%H:%MZ)"
+          for i in 1 2 3; do git push --force --quiet origin jarvis-daten && break; sleep 5; done

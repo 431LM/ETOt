@@ -109,6 +109,9 @@ def normalize(raw: pd.DataFrame, league: str, season: str, bet_price: str | None
     close = blocks["pinc"] if blocks["pinc"] is not None else (blocks["avgc"] if blocks["avgc"] is not None else nan3)
     # fehlende Schlussquoten: Pinnacle-Eröffnung als Näherung
     close = np.where(np.isnan(close), pin, close)
+    # Höchstquote mit Ausreißer-Deckel (wie live): max. 12 % über dem Durchschnitt
+    tol = float(os.getenv("JARVIS_OUTLIER_TOL", "0.12"))
+    mx = np.where(np.isnan(avg), mx, np.minimum(mx, avg * (1 + tol)))
     chosen = {"avg": avg, "pinnacle": np.where(np.isnan(pin), avg, pin), "max": mx}[bet_price]
     for name, arr in (("open", chosen), ("pin", pin), ("avg", avg), ("max", mx), ("close", close)):
         for i, s in enumerate("hda"):

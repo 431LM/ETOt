@@ -70,7 +70,11 @@ def parse_events(events: list[dict], league: str, known_teams: list[str]) -> pd.
     rows = []
     for ev in events:
         home, away = ev["home_team"], ev["away_team"]
+        from .surebets import _medians, effective_odds, plausible
+        med = _medians(ev)
+        mkey = {"h": ("1X2", "1"), "d": ("1X2", "X"), "a": ("1X2", "2")}
         h2h: dict[str, list[float]] = {"h": [], "d": [], "a": []}
+        best: dict[str, tuple[float, str]] = {}
         pin: dict[str, float] = {}
         ou: dict[str, list[float]] = {"o25": [], "u25": []}
         for bm in ev.get("bookmakers", []):
@@ -79,6 +83,11 @@ def parse_events(events: list[dict], league: str, known_teams: list[str]) -> pd.
                     for o in mk["outcomes"]:
                         k = "h" if o["name"] == home else "a" if o["name"] == away else "d"
                         h2h[k].append(float(o["price"]))
+                        eff = effective_odds(float(o["price"]), bm["key"])  # Börsen nach Kommission
+                        if mkey[k] in med and not plausible(float(o["price"]), med[mkey[k]]):
+                            continue  # Ausreißer (veraltet/Fehlquote)
+                        if k not in best or eff > best[k][0]:
+                            best[k] = (eff, bm.get("title", bm["key"]))
                         if bm["key"] == "pinnacle":
                             pin[k] = float(o["price"])
                 elif mk["key"] == "totals":
@@ -95,10 +104,13 @@ def parse_events(events: list[dict], league: str, known_teams: list[str]) -> pd.
             "home_raw": home, "away_raw": away, "hg": np.nan, "ag": np.nan,
             "n_books": len(ev.get("bookmakers", [])),
         }
+        import os
+        use_max = os.getenv("JARVIS_BET_PRICE", "avg") == "max"
         for k in "hda":
-            row[f"open_{k}"] = float(np.mean(h2h[k]))
             row[f"avg_{k}"] = float(np.mean(h2h[k]))
-            row[f"max_{k}"] = float(np.max(h2h[k]))
+            row[f"max_{k}"] = round(best[k][0], 3)
+            row[f"book_{k}"] = best[k][1]
+            row[f"open_{k}"] = row[f"max_{k}"] if use_max else row[f"avg_{k}"]
             row[f"pin_{k}"] = pin.get(k, np.nan)
             row[f"close_{k}"] = np.nan
         row["open_o25"] = float(np.mean(ou["o25"])) if ou["o25"] else np.nan

@@ -47,12 +47,15 @@ def main(argv: list[str] | None = None) -> None:
     b.add_argument("--price", choices=["avg", "pinnacle", "max"], default=None)
     b.add_argument("--csv", help="Wetten als CSV speichern")
     a = sub.add_parser("autopilot")
-    a.add_argument("--leagues", nargs="+", default=["D1", "E0", "SP1", "I1", "F1"], choices=list(LEAGUES))
-    a.add_argument("--seasons-back", type=int, default=4)
+    a.add_argument("--leagues", nargs="+", default=["D1", "D2"], choices=list(LEAGUES))
+    a.add_argument("--seasons-back", type=int, default=7)
     sb = sub.add_parser("surebets")
-    sb.add_argument("--leagues", nargs="+", default=["D1", "E0", "SP1", "I1", "F1"], choices=list(LEAGUES))
+    sb.add_argument("--leagues", nargs="+", default=["D1", "D2"], choices=list(LEAGUES))
     sb.add_argument("--einsatz", type=float, default=100.0, help="Gesamteinsatz je Surebet in €")
     sb.add_argument("--historie", action="store_true", help="Häufigkeit in football-data-Historie prüfen")
+    ex = sub.add_parser("export")
+    ex.add_argument("--out", default="site.json")
+    ex.add_argument("--leagues", nargs="+", default=["D1", "D2"], choices=list(LEAGUES))
     sub.add_parser("chat")
     sub.add_parser("briefing")
     s = sub.add_parser("api")
@@ -106,6 +109,11 @@ def main(argv: list[str] | None = None) -> None:
                 print(f"   {l['ausgang']:>5}  @{l['quote']:<6} {l['buchmacher']:<22} Einsatz {e:>7.2f} €")
             print(f"   Gesamteinsatz {plan['gesamteinsatz']:.2f} € -> sicherer Gewinn mind. {plan['gewinn_min']:+.2f} €"
                   "  (nur wenn alle Quoten noch gelten!)")
+
+    elif args.cmd == "export":
+        from pathlib import Path
+        from .webexport import export
+        print("geschrieben:", export(Path(args.out), args.leagues))
 
     elif args.cmd == "chat":
         from .gpt import make_jarvis

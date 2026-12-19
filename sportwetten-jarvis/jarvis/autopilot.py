@@ -27,7 +27,7 @@ def current_season_start() -> int:
     return t.year if t.month >= 7 else t.year - 1
 
 
-def run_cycle(leagues: list[str], seasons_back: int = 4, horizon_days: int = 4, brain: Brain | None = None,
+def run_cycle(leagues: list[str], seasons_back: int = 7, horizon_days: int = 4, show_days: int = 21, brain: Brain | None = None,
               history: pd.DataFrame | None = None, fixtures: pd.DataFrame | None = None, say=print) -> dict:
     cfg = JarvisConfig()
     brain = brain or Brain(cfg)
@@ -48,6 +48,9 @@ def run_cycle(leagues: list[str], seasons_back: int = 4, horizon_days: int = 4, 
         "summary": res.summary.to_dict("records"), "model_quality": res.model_quality.to_dict("records"),
         "notes": res.notes, "blend": res.predictor.blend_log[-1] if res.predictor.blend_log else None,
         "stand": str(played["date"].max().date())})
+    eq = res.equity.set_index("date").resample("W").last().dropna().reset_index()
+    brain.save_json("backtest_equity.json", [{"t": str(d.date()), "gesamt": round(g, 2), "einzel": round(e, 2)}
+                                             for d, g, e in zip(eq["date"], eq["Gesamt"], eq["Einzelwetten"])])
     say(f"[2/6] Gelernt. Blend-Gewichte 1X2: {res.predictor.blend_1x2.describe()}  " + " ".join(res.notes))
 
     # 3) Abrechnen
@@ -75,8 +78,16 @@ def run_cycle(leagues: list[str], seasons_back: int = 4, horizon_days: int = 4, 
         fixtures = pd.concat(frames, ignore_index=True) if frames else pd.DataFrame()
     if fixtures is not None and len(fixtures):
         now = pd.Timestamp.now().normalize()
-        fixtures = fixtures[(fixtures["date"] >= now) & (fixtures["date"] <= now + pd.Timedelta(days=horizon_days))]
+        fixtures = fixtures[(fixtures["date"] >= now) & (fixtures["date"] <= now + pd.Timedelta(days=show_days))]
+        if "kickoff" in fixtures:  # laufende Spiele haben Live-Quoten -> nur Spiele vor Anpfiff
+            fixtures = fixtures[fixtures["kickoff"] > pd.Timestamp.now(tz="Europe/Berlin")]
         preds = brain.predictor.predict_upcoming(played, fixtures) if len(fixtures) else pd.DataFrame()
+        if len(preds):
+            keep = [c for c in preds.columns if c.split("_")[0] in (
+                "kickoff", "date", "league", "home", "away", "p", "avg", "max", "book", "pin", "xg", "n", "elo", "dc", "mkt")]
+            brain.save_json("latest_fixtures.json", preds[keep].assign(
+                kickoff=preds["kickoff"].astype(str) if "kickoff" in preds else None).to_dict("records"))
+            preds = preds[preds["date"] <= now + pd.Timedelta(days=horizon_days)]
         if len(preds):
             legs = build_legs(preds, cfg)
             picks = brain.learner.apply(generate_bets(

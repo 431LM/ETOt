@@ -32,6 +32,14 @@ def effective_odds(price: float, bookmaker: str) -> float:
     return 1 + (price - 1) * (1 - c)
 
 
+OUTLIER_TOL = float(os.getenv("JARVIS_OUTLIER_TOL", "0.12"))
+
+
+def plausible(price: float, median: float, tol: float = OUTLIER_TOL) -> bool:
+    """Quoten weit über dem Median aller Buchmacher sind fast immer veraltet oder Fehler (werden storniert)."""
+    return price <= median * (1 + tol)
+
+
 def allowed_bookmakers() -> set[str] | None:
     """JARVIS_BOOKMAKERS=bet365,tipico_de,... -> nur Buchmacher, bei denen du ein Konto hast."""
     raw = os.getenv("JARVIS_BOOKMAKERS", "").strip()
@@ -55,9 +63,27 @@ def stake_plan(odds: list[float], total: float, step: float = 0.5) -> dict:
     return best
 
 
+def _medians(ev: dict) -> dict[tuple, float]:
+    import statistics
+    home, away = ev["home_team"], ev["away_team"]
+    vals: dict[tuple, list[float]] = {}
+    for bm in ev.get("bookmakers", []):
+        for mk in bm.get("markets", []):
+            for o in mk.get("outcomes", []):
+                if mk["key"] == "h2h":
+                    key = ("1X2", "1" if o["name"] == home else "2" if o["name"] == away else "X")
+                elif mk["key"] == "totals":
+                    key = (f"Tore {o.get('point')}", "Über" if o["name"] == "Over" else "Unter")
+                else:
+                    continue
+                vals.setdefault(key, []).append(float(o["price"]))
+    return {k: statistics.median(v) for k, v in vals.items() if len(v) >= 3}
+
+
 def find_in_event(ev: dict, books: set[str] | None = None, min_profit: float = 0.0) -> list[dict]:
     home, away = ev["home_team"], ev["away_team"]
     best: dict[tuple, tuple[float, float, str]] = {}  # (markt, ausgang) -> (eff. quote, quote, buchmacher)
+    med = _medians(ev)
     for bm in ev.get("bookmakers", []):
         if books and bm["key"] not in books:
             continue
@@ -70,6 +96,8 @@ def find_in_event(ev: dict, books: set[str] | None = None, min_profit: float = 0
                 else:
                     continue
                 eff = effective_odds(float(o["price"]), bm["key"])
+                if key in med and not plausible(float(o["price"]), med[key]):
+                    continue
                 if key not in best or eff > best[key][0]:
                     best[key] = (eff, float(o["price"]), bm.get("title", bm["key"]))
     out = []

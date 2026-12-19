@@ -17,6 +17,13 @@ Ausbau des *Football Betting Intelligence MVP* zu einem selbstlernenden Analyse-
 | JARVIS-Chat | Offline (kostenlos), lokales Sprachmodell via Ollama (kostenlos) oder OpenAI (kostenpflichtig) |
 | Oberflächen | Streamlit-Cockpit, FastAPI, Kommandozeile |
 
+## Online-Betrieb über GitHub (Bundesliga)
+
+* Seite: `docs/jarvis/` → https://431lm.github.io/ETOt/jarvis/ (GitHub Pages)
+* Workflow `.github/workflows/jarvis.yml`: 2–3× täglich lernen, abrechnen, Quoten holen, Prognosen + Surebets,
+  Ergebnis als `site.json` im Branch `jarvis-daten`; die Seite lädt es live.
+* Einmalig nötig: Repository-Secret `ODDS_API_KEY` anlegen (Settings → Secrets and variables → Actions).
+
 ## Kostenlos starten (Windows)
 
 ```powershell
