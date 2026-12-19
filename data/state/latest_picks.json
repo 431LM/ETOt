@@ -1,0 +1,317 @@
+[
+ {
+  "strategy": "Value Bets",
+  "date": "2026-12-20T00:00:00",
+  "n_legs": 1,
+  "legs": [
+   {
+    "match_id": "2026-12-20|D1|Freiburg|Stuttgart",
+    "league": "D1",
+    "home": "Freiburg",
+    "away": "Stuttgart",
+    "selection": "D",
+    "odds": 3.95,
+    "p": 0.2754,
+    "edge": 0.0878,
+    "book": "Unibet (SE)"
+   }
+  ],
+  "desc": "Freiburg–Stuttgart: Remis @3.95 (Unibet (SE))",
+  "odds": 3.95,
+  "p": 0.2754,
+  "edge": 0.0878,
+  "stake": 0.0,
+  "clv": null,
+  "won": null,
+  "status_bei_abgabe": "GESPERRT"
+ },
+ {
+  "strategy": "Value Bets",
+  "date": "2026-12-20T00:00:00",
+  "n_legs": 1,
+  "legs": [
+   {
+    "match_id": "2026-12-20|D1|Schalke 04|M'gladbach",
+    "league": "D1",
+    "home": "Schalke 04",
+    "away": "M'gladbach",
+    "selection": "D",
+    "odds": 3.94,
+    "p": 0.2676,
+    "edge": 0.0544,
+    "book": "1xBet"
+   }
+  ],
+  "desc": "Schalke 04–M'gladbach: Remis @3.94 (1xBet)",
+  "odds": 3.94,
+  "p": 0.2676,
+  "edge": 0.0544,
+  "stake": 0.0,
+  "clv": null,
+  "won": null,
+  "status_bei_abgabe": "GESPERRT"
+ },
+ {
+  "strategy": "Value Bets",
+  "date": "2026-12-20T00:00:00",
+  "n_legs": 1,
+  "legs": [
+   {
+    "match_id": "2026-12-20|D1|Union Berlin|Hoffenheim",
+    "league": "D1",
+    "home": "Union Berlin",
+    "away": "Hoffenheim",
+    "selection": "H",
+    "odds": 4.2,
+    "p": 0.2499,
+    "edge": 0.0496,
+    "book": "Unibet (SE)"
+   }
+  ],
+  "desc": "Union Berlin–Hoffenheim: Heimsieg @4.20 (Unibet (SE))",
+  "odds": 4.2,
+  "p": 0.2499,
+  "edge": 0.0496,
+  "stake": 0.0,
+  "clv": null,
+  "won": null,
+  "status_bei_abgabe": "GESPERRT"
+ },
+ {
+  "strategy": "Value Bets",
+  "date": "2026-12-20T00:00:00",
+  "n_legs": 1,
+  "legs": [
+   {
+    "match_id": "2026-12-20|D2|Darmstadt|Greuther Furth",
+    "league": "D2",
+    "home": "Darmstadt",
+    "away": "Greuther Furth",
+    "selection": "D",
+    "odds": 3.65,
+    "p": 0.287,
+    "edge": 0.0475,
+    "book": "Winamax (DE)"
+   }
+  ],
+  "desc": "Darmstadt–Greuther Furth: Remis @3.65 (Winamax (DE))",
+  "odds": 3.65,
+  "p": 0.287,
+  "edge": 0.0475,
+  "stake": 0.0,
+  "clv": null,
+  "won": null,
+  "status_bei_abgabe": "GESPERRT"
+ },
+ {
+  "strategy": "Value Bets",
+  "date": "2026-12-20T00:00:00",
+  "n_legs": 1,
+  "legs": [
+   {
+    "match_id": "2026-12-20|D2|Heidenheim|Braunschweig",
+    "league": "D2",
+    "home": "Heidenheim",
+    "away": "Braunschweig",
+    "selection": "D",
+    "odds": 4.2,
+    "p": 0.2457,
+    "edge": 0.0318,
+    "book": "Coolbet"
+   }
+  ],
+  "desc": "Heidenheim–Braunschweig: Remis @4.20 (Coolbet)",
+  "odds": 4.2,
+  "p": 0.2457,
+  "edge": 0.0318,
+  "stake": 0.0,
+  "clv": null,
+  "won": null,
+  "status_bei_abgabe": "GESPERRT"
+ },
+ {
+  "strategy": "2er-Kombis",
+  "date": "2026-12-20T00:00:00",
+  "n_legs": 2,
+  "legs": [
+   {
+    "match_id": "2026-12-20|D1|Freiburg|Stuttgart",
+    "league": "D1",
+    "home": "Freiburg",
+    "away": "Stuttgart",
+    "selection": "D",
+    "odds": 3.95,
+    "p": 0.2754,
+    "edge": 0.0878,
+    "book": "Unibet (SE)"
+   },
+   {
+    "match_id": "2026-12-20|D1|Schalke 04|M'gladbach",
+    "league": "D1",
+    "home": "Schalke 04",
+    "away": "M'gladbach",
+    "selection": "D",
+    "odds": 3.94,
+    "p": 0.2676,
+    "edge": 0.0544,
+    "book": "1xBet"
+   }
+  ],
+  "desc": "Freiburg–Stuttgart: Remis @3.95 (Unibet (SE)) + Schalke 04–M'gladbach: Remis @3.94 (1xBet)",
+  "odds": 15.563,
+  "p": 0.0737,
+  "edge": 0.147,
+  "stake": 0.25,
+  "clv": null,
+  "won": null,
+  "status_bei_abgabe": "BEOBACHTEN"
+ },
+ {
+  "strategy": "2er-Kombis",
+  "date": "2026-12-20T00:00:00",
+  "n_legs": 2,
+  "legs": [
+   {
+    "match_id": "2026-12-20|D1|Union Berlin|Hoffenheim",
+    "league": "D1",
+    "home": "Union Berlin",
+    "away": "Hoffenheim",
+    "selection": "H",
+    "odds": 4.2,
+    "p": 0.2499,
+    "edge": 0.0496,
+    "book": "Unibet (SE)"
+   },
+   {
+    "match_id": "2026-12-20|D2|Darmstadt|Greuther Furth",
+    "league": "D2",
+    "home": "Darmstadt",
+    "away": "Greuther Furth",
+    "selection": "D",
+    "odds": 3.65,
+    "p": 0.287,
+    "edge": 0.0475,
+    "book": "Winamax (DE)"
+   }
+  ],
+  "desc": "Union Berlin–Hoffenheim: Heimsieg @4.20 (Unibet (SE)) + Darmstadt–Greuther Furth: Remis @3.65 (Winamax (DE))",
+  "odds": 15.33,
+  "p": 0.0717,
+  "edge": 0.0995,
+  "stake": 0.0,
+  "clv": null,
+  "won": null,
+  "status_bei_abgabe": "BEOBACHTEN"
+ },
+ {
+  "strategy": "Serien/System",
+  "date": "2026-12-20T00:00:00",
+  "n_legs": 2,
+  "legs": [
+   {
+    "match_id": "2026-12-20|D1|Freiburg|Stuttgart",
+    "league": "D1",
+    "home": "Freiburg",
+    "away": "Stuttgart",
+    "selection": "D",
+    "odds": 3.95,
+    "p": 0.2754,
+    "edge": 0.0878,
+    "book": "Unibet (SE)"
+   },
+   {
+    "match_id": "2026-12-20|D1|Schalke 04|M'gladbach",
+    "league": "D1",
+    "home": "Schalke 04",
+    "away": "M'gladbach",
+    "selection": "D",
+    "odds": 3.94,
+    "p": 0.2676,
+    "edge": 0.0544,
+    "book": "1xBet"
+   }
+  ],
+  "desc": "Freiburg–Stuttgart: Remis @3.95 (Unibet (SE)) + Schalke 04–M'gladbach: Remis @3.94 (1xBet)",
+  "odds": 15.563,
+  "p": 0.0737,
+  "edge": 0.147,
+  "stake": 0.0,
+  "clv": null,
+  "won": null,
+  "status_bei_abgabe": "GESPERRT"
+ },
+ {
+  "strategy": "Serien/System",
+  "date": "2026-12-20T00:00:00",
+  "n_legs": 2,
+  "legs": [
+   {
+    "match_id": "2026-12-20|D1|Freiburg|Stuttgart",
+    "league": "D1",
+    "home": "Freiburg",
+    "away": "Stuttgart",
+    "selection": "D",
+    "odds": 3.95,
+    "p": 0.2754,
+    "edge": 0.0878,
+    "book": "Unibet (SE)"
+   },
+   {
+    "match_id": "2026-12-20|D1|Union Berlin|Hoffenheim",
+    "league": "D1",
+    "home": "Union Berlin",
+    "away": "Hoffenheim",
+    "selection": "H",
+    "odds": 4.2,
+    "p": 0.2499,
+    "edge": 0.0496,
+    "book": "Unibet (SE)"
+   }
+  ],
+  "desc": "Freiburg–Stuttgart: Remis @3.95 (Unibet (SE)) + Union Berlin–Hoffenheim: Heimsieg @4.20 (Unibet (SE))",
+  "odds": 16.59,
+  "p": 0.0688,
+  "edge": 0.1418,
+  "stake": 0.0,
+  "clv": null,
+  "won": null,
+  "status_bei_abgabe": "GESPERRT"
+ },
+ {
+  "strategy": "Serien/System",
+  "date": "2026-12-20T00:00:00",
+  "n_legs": 2,
+  "legs": [
+   {
+    "match_id": "2026-12-20|D1|Schalke 04|M'gladbach",
+    "league": "D1",
+    "home": "Schalke 04",
+    "away": "M'gladbach",
+    "selection": "D",
+    "odds": 3.94,
+    "p": 0.2676,
+    "edge": 0.0544,
+    "book": "1xBet"
+   },
+   {
+    "match_id": "2026-12-20|D1|Union Berlin|Hoffenheim",
+    "league": "D1",
+    "home": "Union Berlin",
+    "away": "Hoffenheim",
+    "selection": "H",
+    "odds": 4.2,
+    "p": 0.2499,
+    "edge": 0.0496,
+    "book": "Unibet (SE)"
+   }
+  ],
+  "desc": "Schalke 04–M'gladbach: Remis @3.94 (1xBet) + Union Berlin–Hoffenheim: Heimsieg @4.20 (Unibet (SE))",
+  "odds": 16.548,
+  "p": 0.0669,
+  "edge": 0.1067,
+  "stake": 0.0,
+  "clv": null,
+  "won": null,
+  "status_bei_abgabe": "GESPERRT"
+ }
+]

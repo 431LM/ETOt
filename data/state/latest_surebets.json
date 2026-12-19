@@ -1,0 +1,58 @@
+[
+ {
+  "liga": "D1",
+  "spiel": "Hamburger SV – Bayer Leverkusen",
+  "anstoss": "2027-01-10T16:30:00Z",
+  "markt": "1X2",
+  "gewinn_pct": 0.008,
+  "summe_implizit": 0.9921,
+  "beine": [
+   {
+    "ausgang": "1",
+    "quote": 5.85,
+    "quote_netto": 5.85,
+    "buchmacher": "Nordic Bet"
+   },
+   {
+    "ausgang": "X",
+    "quote": 5.4,
+    "quote_netto": 5.312,
+    "buchmacher": "Smarkets"
+   },
+   {
+    "ausgang": "2",
+    "quote": 1.58,
+    "quote_netto": 1.58,
+    "buchmacher": "1xBet"
+   }
+  ]
+ },
+ {
+  "liga": "D1",
+  "spiel": "SC Freiburg – VfB Stuttgart",
+  "anstoss": "2026-12-20T14:30:00Z",
+  "markt": "1X2",
+  "gewinn_pct": 0.0024,
+  "summe_implizit": 0.9976,
+  "beine": [
+   {
+    "ausgang": "1",
+    "quote": 2.08,
+    "quote_netto": 2.08,
+    "buchmacher": "1xBet"
+   },
+   {
+    "ausgang": "X",
+    "quote": 3.95,
+    "quote_netto": 3.95,
+    "buchmacher": "Unibet (SE)"
+   },
+   {
+    "ausgang": "2",
+    "quote": 3.85,
+    "quote_netto": 3.793,
+    "buchmacher": "Matchbook"
+   }
+  ]
+ }
+]
