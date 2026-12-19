@@ -58,6 +58,7 @@ function demoPapers() {
     }
   }
   for (const p of micro.papers(EURUSD)) out.push(Object.assign(p, { sym: ETORO_SYM[p.market], maxSpreadPct: (CFG.markets[p.market] || {}).maxSpreadPct }));
+  for (const p of swing.papers(EURUSD)) out.push(Object.assign(p, { maxSpreadPct: (CFG.markets[p.market] || {}).maxSpreadPct || 0.25 }));
   return out;
 }
 async function demoSync() {
@@ -76,7 +77,7 @@ worker.startedAt = nowS(); worker.version = VERSION; worker.errors = [];
 const bots = new Map();
 const TF_OVERRIDE_FILE = path.join(DATA, "tf-override.json"), tfOverride = readJson(TF_OVERRIDE_FILE, {});
 for (const b of CFG.bots) if (tfOverride[b.id] && (CFG.researchTfs || []).concat(b.tf).includes(tfOverride[b.id].tf) && tfOverride[b.id].from === b.tf) b.tf = tfOverride[b.id].tf;
-for (const b of CFG.bots.filter((x) => x.role !== "research" && x.engine !== "micro")) { // Micro-Bots laufen in server/micro-engine.js
+for (const b of CFG.bots.filter((x) => x.role !== "research" && !x.engine)) { // Micro-Bots laufen in server/micro-engine.js, Multi-Markt-Bots in server/swing-engine.js
   const file = path.join(DATA, `bot-${b.id}.json`);
   let s = null; try { s = MM.restore(fs.readFileSync(file, "utf8"), nowS()); } catch (e) { s = null; }
   const START = CFG.startBalance || 1000;
@@ -279,6 +280,24 @@ const microCfgs = () => CFG.bots.filter((b) => b.engine === "micro");
 micro.load(microCfgs());
 /** Micro-Bots: Tagespause wie Daytrading (21:30–23:00 UTC) und Wochenende – nie über Nacht */
 const microFlat = (market, t) => Lab.dayFlatFor(D.MARKETS[market])(t) || weekendWindow(t);
+// ───────────── MEGAMIND Multi-Markt (Forex + Rohstoffe, Daytrading 1h / Swingtrading 4h+1D) ─────────────
+const SWE = require(path.join(ROOT, "server/swing-engine.js")), SWR = require(path.join(ROOT, "server/swing-research.js"));
+async function etRates(ids) { // Geld/Brief aller Multi-Markt-Instrumente in einem Abruf (Lesezugriff)
+  const r = await ET.request("GET", `/api/v1/market-data/instruments/rates?instrumentIds=${ids.join(",")}`), arr = ((r && r.rates) || []).map(ET.lc), out = {};
+  arr.forEach((x, k) => { const id = +(x.instrumentid ?? x.instrumentId ?? (arr.length === ids.length ? ids[k] : NaN)); if (Number.isFinite(id)) out[id] = { bid: +x.bid, ask: +x.ask }; });
+  return out;
+}
+const swing = SWE.create({ DATA, log, closed: (t) => weekendWindow(t), demoOn: () => CFG.etoroDemo === true,
+  et: { enabled: () => ET.enabled(), instrumentId: (s) => ET.instrumentId(s), candles: (tf, n, s) => ET.candles(tf, n, undefined, s), rates: etRates } });
+const swingCfgs = () => CFG.bots.filter((b) => b.engine === "swing");
+swing.load(swingCfgs());
+let swingResearchBusy = false;
+function swingResearchSpawn() {
+  if (swingResearchBusy || !swingCfgs().length || !ET.enabled()) return; swingResearchBusy = true;
+  const out = path.join(DATA, "swing-research.json"), child = require("child_process").fork(path.join(ROOT, "server/swing-research.js"), [out, DATA], { stdio: "inherit" });
+  log("Swing-Research gestartet (eigener Prozess)");
+  child.on("exit", (code) => { swingResearchBusy = false; if (code !== 0) { log("Swing-Research-Fehler, Code", code); return; } const r = readJson(out, null); if (r) { swing.setResearch(r); log("Swing-Research fertig:", r.at); } });
+}
 let microResearchBusy = false;
 function microResearchSpawn() {
   if (microResearchBusy || !microCfgs().length) return; microResearchBusy = true;
@@ -362,6 +381,7 @@ async function cycle() {
       if (b.dirty) { writeAtomic(b.file, MM.serialize(b.s)); b.dirty = false; }
     }
     try { await micro.tick({ feed: (m) => feeds.get(`${m}|60`), flat: microFlat, killSwitch: worker.killSwitch }); } catch (e) { log("Micro Fehler", e); }
+    try { await swing.tick(); } catch (e) { log("Swing Fehler", e); }
     flowTick();
     try { await demoSync(); } catch (e) { log("eToro-Demo Fehler", e); }
     try { await collect(); } catch (e) { log("Sammler Fehler", e); }
@@ -473,7 +493,7 @@ function botSummary(b) {
 }
 function overview() {
   return { version: VERSION, now: nowS(), lastCycle: worker.lastCycle, killSwitch: worker.killSwitch, eurusd: EURUSD, host: process.env.TOI_HOST || "server", runEndsAt: RUN_SECONDS ? worker.startedAt + RUN_SECONDS : null,
-    research: research && research.bots ? { at: research.at, datasets: research.datasets, best: Object.fromEntries(Object.entries(research.bots).map(([k, v]) => [k, v.best ? { strategy: v.best.strategy, wfTrades: v.best.wfTrades, wfExpR: v.best.wfExpR, x2: v.best.x2 } : null])) } : null, markets: CFG.markets, bots: [...bots.values()].map(botSummary), scanner: scannerBrief(), micro: micro.dashboard().bots.map(({ journal, trades, ...x }) => x), flow: flowMarkets().map(([m, tf]) => flow.brief(m, tf)).filter(Boolean), etoroDemo: CFG.etoroDemo === true || Object.keys(demo.state.map).length ? Object.assign({ on: CFG.etoroDemo === true }, demo.summary()) : null, errors: worker.errors.slice(-5) };
+    research: research && research.bots ? { at: research.at, datasets: research.datasets, best: Object.fromEntries(Object.entries(research.bots).map(([k, v]) => [k, v.best ? { strategy: v.best.strategy, wfTrades: v.best.wfTrades, wfExpR: v.best.wfExpR, x2: v.best.x2 } : null])) } : null, markets: CFG.markets, bots: [...bots.values()].map(botSummary), scanner: scannerBrief(), micro: micro.dashboard().bots.map(({ journal, trades, ...x }) => x), swing: swing.dashboard().bots.map((x) => ({ id: x.id, name: x.name, horizon: x.horizon, horizonName: x.horizonName, tfs: x.tfs, mode: x.mode, exec: x.exec, konto: x.konto, positions: x.positions, performance: { all: x.performance.all }, noTrade: { last24: x.noTrade.last24.slice(0, 3) }, research: x.research ? { at: x.research.at, count: x.research.count } : null })), flow: flowMarkets().map(([m, tf]) => flow.brief(m, tf)).filter(Boolean), etoroDemo: CFG.etoroDemo === true || Object.keys(demo.state.map).length ? Object.assign({ on: CFG.etoroDemo === true }, demo.summary()) : null, errors: worker.errors.slice(-5) };
 }
 function send(res, code, obj, origin) {
   const h = { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
@@ -496,6 +516,10 @@ const server = http.createServer((req, res) => {
     Promise.all(Object.keys(SW.MARKETS).map(async (k) => [k, (await swResolve(k)) || { error: swSym[k + "!"] || "nicht gefunden" }])).then((r) => send(res, 200, Object.fromEntries(r), origin)).catch((e) => send(res, 502, { error: String(e.message || e) }, origin));
     return;
   }
+  if (req.method === "GET" && p === "/api/swing") return send(res, 200, swing.dashboard(), origin); // MEGAMIND Multi-Markt: Konten, Positionen, Entscheidungen, Prüfung
+  if (req.method === "GET" && p === "/api/swing-research") { const r = readJson(path.join(DATA, "swing-research.json"), null); return r ? send(res, 200, r, origin) : send(res, 404, { error: "noch kein Research-Lauf" }, origin); }
+  const smm = p.match(/^\/api\/swing\/([a-z0-9-]+)$/);
+  if (req.method === "GET" && smm && smm[1] !== "symbols") { const st = swing.state(smm[1]); if (!st) return send(res, 404, { error: "unbekannt" }, origin); return send(res, 200, { journal: st.journal.slice(-400), trades: st.acct.closed.slice(-300) }, origin); }
   if (req.method === "GET" && p === "/api/micro") return send(res, 200, micro.dashboard(), origin);
   if (req.method === "GET" && p === "/api/micro-research") { const r = readJson(path.join(DATA, "micro-research.json"), null); if (!r) return send(res, 404, { error: "noch kein Research-Lauf" }, origin); const o = JSON.parse(JSON.stringify(r)); for (const m of Object.values(o.markets || {})) if (m.model) delete m.model.state; return send(res, 200, o, origin); } // vollständiges Research (ohne Modellzustand) – Vergleich alt ↔ neu, Ziel-Profil, Frequenz, Pausen-Test // MEGAMIND Micro-Profit-Capture: Konto, Markt, Signal, Performance, Learning
   const mm = p.match(/^\/api\/micro\/([a-z0-9-]+)$/);
@@ -544,6 +568,7 @@ const server = http.createServer((req, res) => {
     let body = ""; req.on("data", (c) => { body += c; if (body.length > 4096) req.destroy(); });
     req.on("end", () => {
       let q; try { q = JSON.parse(body || "{}"); } catch (e) { return send(res, 400, { error: "JSON" }, origin); }
+      if (swing.bots.has(q.bot)) return swing.control(q.bot, q.cmd) ? send(res, 200, { ok: true }, origin) : send(res, 400, { error: "Befehl unbekannt (START, PAUSE, RESUME, STOP, EXIT, RESET)" }, origin);
       if (micro.bots.has(q.bot)) return micro.control(q.bot, q.cmd) ? send(res, 200, { ok: true }, origin) : send(res, 400, { error: "Befehl unbekannt (START, PAUSE, RESUME, STOP, EXIT, RESET)" }, origin);
       const targets = q.bot === "all" ? [...bots.values()] : [bots.get(q.bot)].filter(Boolean);
       if (q.cmd === "KILL" || q.cmd === "UNKILL") { worker.killSwitch = q.cmd === "KILL"; if (!worker.killSwitch) worker.killReason = null; writeAtomic(path.join(DATA, "worker.json"), worker); log("Kill-Switch", worker.killSwitch); return send(res, 200, { ok: true, killSwitch: worker.killSwitch }, origin); }
@@ -578,8 +603,10 @@ if (require.main === module) {
   setTimeout(() => { researchSpawn(); setInterval(researchSpawn, EVERY); }, stale || Date.now() - lastR > EVERY ? 180000 : EVERY - (Date.now() - lastR));
   const mr = readJson(path.join(DATA, "micro-research.json"), null), MR_EVERY = 12 * 3600000, mrAge = mr && mr.at && mr.version === require(path.join(ROOT, "server/micro-research.js")).VERSION ? Date.now() - Date.parse(mr.at) : Infinity; // neue Research-Version → sofort neu rechnen
   setTimeout(() => { microResearchSpawn(); setInterval(microResearchSpawn, MR_EVERY); }, mrAge > MR_EVERY ? 300000 : MR_EVERY - mrAge);
-  const stop = () => { try { flow.save(); micro.save(); } catch (e) { /* */ } for (const b of bots.values()) writeAtomic(b.file, MM.serialize(b.s)); writeAtomic(path.join(DATA, "worker.json"), worker); if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview()); log("beendet – Zustand gespeichert"); process.exit(0); };
+  const sr = readJson(path.join(DATA, "swing-research.json"), null), SR_EVERY = 12 * 3600000, srAge = sr && sr.at && sr.version === SWR.VERSION ? Date.now() - Date.parse(sr.at) : Infinity;
+  setTimeout(() => { swingResearchSpawn(); setInterval(swingResearchSpawn, SR_EVERY); }, srAge > SR_EVERY ? 240000 : SR_EVERY - srAge);
+  const stop = () => { try { flow.save(); micro.save(); swing.save(); } catch (e) { /* */ } for (const b of bots.values()) writeAtomic(b.file, MM.serialize(b.s)); writeAtomic(path.join(DATA, "worker.json"), worker); if (EXPORT) writeAtomic(path.join(DATA, "overview.json"), overview()); log("beendet – Zustand gespeichert"); process.exit(0); };
   process.on("SIGTERM", stop); process.on("SIGINT", stop);
   if (RUN_SECONDS > 0) setTimeout(() => { const wait = () => (busy ? setTimeout(wait, 500) : stop()); wait(); }, RUN_SECONDS * 1000);
 }
-module.exports = { micro, microFlat, demoPapers, opposing, waitReason, weekendWindow, feed, feeds, cycle, botSummary, bots, server, worker, evidenceFor, escalate, applyReset, failureOf, dayEnd, applyResearch, setResearch: (r) => { research = r; } };
+module.exports = { swing, micro, microFlat, demoPapers, opposing, waitReason, weekendWindow, feed, feeds, cycle, botSummary, bots, server, worker, evidenceFor, escalate, applyReset, failureOf, dayEnd, applyResearch, setResearch: (r) => { research = r; } };

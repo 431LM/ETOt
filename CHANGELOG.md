@@ -1,5 +1,15 @@
 # Changelog
 
+## 4.25.0 – 2026-12-19 (MEGAMIND Multi-Markt: Forex und Rohstoffe, Daytrading und Swingtrading)
+* Zwei neue MEGAMIND-Bots: Daytrader 1h und Swingtrader 4h/1D, je 1.000 USD Paper, Spiegel auf das eToro-Demokonto, Echtgeld gesperrt.
+* 15 eToro-Märkte: 10 Forex-Paare, Gold, Silber, Öl (WTI), Erdgas, Platin (Kerzen und Geld/Brief direkt von eToro).
+* 7 Strategie-Familien (Donchian-Trend, Trend-Pullback, Zeitreihen-Momentum, RSI(2)-Reversion, Turtle Soup, Squeeze-Ausbruch, London-Ausbruch).
+* Prüfung alle 12 h: verankerter Walk-Forward, Kosten ×1/×2, Bootstrap, Klassen-Gegenprobe; APPROVED 1 %, PAPER-TEST 0,5 % Risiko, REJECTED handelt nicht.
+* Portfolio-Risiko: offenes Risiko ≤ 4 %, max. 6 Positionen, Korrelationsgruppen, USD-Richtung, Tagesverlust 3 %, Notbremse 10 %, Spread-Filter mit gemessenem eToro-Spread.
+* Swing-Kosten mit Übernachtfinanzierung (Annahme 6 % p. a.) und Gegenrechnung ohne Finanzierung.
+* Dashboard: MEGAMIND → Multi-Markt (Konto, Positionen, Signale, NO-TRADE-Gründe, Prüfungsmatrix, Spreads); Bots-Seite mit zwei neuen Karten.
+* Erstes Ergebnis: 0 freigegeben, 12 Paper-Test; Daytrading nach Kosten negativ (nur 6 Wochen 1h-Daten), Trendfolge auf Rohstoffen 1D leicht positiv. Siehe docs/SWING.md.
+
 ## 4.24.0 – 2026-12-17 (MEGAMIND Micro: kontinuierliches Micro-Scalping)
 * Neue Micro-Setups F–M:
   * Micro-Pullback, EMA9-Reclaim, Momentum-Welle (3–5 Kerzen), lokaler Ausbruch.

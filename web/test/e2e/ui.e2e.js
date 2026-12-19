@@ -21,13 +21,28 @@ async function microFixture() {
   const d = eng.dashboard(); fs.rmSync(DATA, { recursive: true, force: true });
   return { micro: d.bots.map(({ journal, trades, ...x }) => x), detail: Object.fromEntries(d.bots.map((b) => [b.id, { summary: b, journal: b.journal, trades: [], shadow: [], runs: [] }])) };
 }
-let MICRO = { micro: [], detail: {} };
+let MICRO = { micro: [], detail: {} }, SWING = { bots: [] };
+async function swingFixture() { // MEGAMIND Multi-Markt: echte Engine mit synthetischen Kerzen und einer freigegebenen Strategie (nur Test)
+  const fs = require("fs"), os = require("os"), SE = require("../../../server/swing-engine.js"), SW = require("../../js/swing.js");
+  const DATA = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-swing-")), T0 = Math.floor(Date.now() / 1000 / 86400) * 86400 - 400 * 14400;
+  const bars = Array.from({ length: 400 }, (_, i) => 1 + 0.004 * Math.sin(i / 5) + 0.0006 * i).map((c, i, a) => { const o = i ? a[i - 1] : c; return { time: T0 + i * 14400, open: o, high: Math.max(o, c) + 0.0004, low: Math.min(o, c) - 0.0004, close: c }; });
+  let T = bars[300].time + 14430;
+  const et = { enabled: () => true, instrumentId: async (s) => { if (s !== "EURUSD") throw new Error("nf"); return 1; }, candles: async (tf, n) => (tf === 14400 ? bars : []).filter((b) => b.time <= T).slice(-n), rates: async () => { const h = bars.filter((b) => b.time <= T), c = h[h.length - 1].close; return { 1: { bid: c - 0.00005, ask: c + 0.00005 } }; } };
+  fs.writeFileSync(path.join(DATA, "swing-research.json"), JSON.stringify({ at: new Date().toISOString(), version: "1.0", count: { APPROVED: 6, "PAPER-TEST": 0, REJECTED: 0 }, nTests: 6, pooled: {}, results: { "SWING|14400": { EURUSD: Object.fromEntries(SW.stratsFor("SWING", 14400).map((k) => [k, { status: "APPROVED", live: SW.STRATS[k].grid[0], oos: { n: 30, E: 0.2 }, oos2: { E: 0.1 }, why: [] }])) } } }));
+  const e = SE.create({ DATA, log: () => {}, et, now: () => T, closed: () => false });
+  e.load([{ id: "megamind-day", name: "MEGAMIND Daytrader · Forex & Rohstoffe 1h", horizon: "DAY", markets: ["EURUSD"], capitalUsd: 1000 }, { id: "megamind-swing", name: "MEGAMIND Swingtrader · Forex & Rohstoffe 4h/1D", horizon: "SWING", markets: ["EURUSD"], capitalUsd: 1000 }]);
+  for (let i = 0; i < 60; i++) { T += 14400; await e.tick(); }
+  const d = e.dashboard(); fs.rmSync(DATA, { recursive: true, force: true });
+  return { bots: d.bots, overview: d.bots.map((x) => ({ id: x.id, name: x.name, horizon: x.horizon, horizonName: x.horizonName, tfs: x.tfs, mode: x.mode, exec: x.exec, konto: x.konto, positions: x.positions, performance: { all: x.performance.all }, noTrade: { last24: x.noTrade.last24.slice(0, 3) }, research: { at: x.research && x.research.at, count: x.research && x.research.count } })), detail: { journal: e.state("megamind-swing").journal, trades: e.state("megamind-swing").acct.closed } };
+}
 function testServer() {
   return new Promise((ok) => {
     const srv = http.createServer(async (req, res) => {
       const u = new (require("url").URL)(req.url, "http://x"), h = { "content-type": "application/json", "access-control-allow-origin": "*" };
       try {
-        if (u.pathname === "/api/overview") { res.writeHead(200, h); return res.end(JSON.stringify({ version: "test", now: Math.floor(Date.now() / 1000), killSwitch: false, bots: [], micro: MICRO.micro })); }
+        if (u.pathname === "/api/overview") { res.writeHead(200, h); return res.end(JSON.stringify({ version: "test", now: Math.floor(Date.now() / 1000), killSwitch: false, bots: [], micro: MICRO.micro, swing: SWING.overview })); }
+        if (u.pathname === "/api/swing") { res.writeHead(200, h); return res.end(JSON.stringify({ now: Math.floor(Date.now() / 1000), bots: SWING.bots })); }
+        if (u.pathname.startsWith("/api/swing/")) { res.writeHead(200, h); return res.end(JSON.stringify(SWING.detail)); }
         if (u.pathname.startsWith("/api/micro/")) { const x = MICRO.detail[u.pathname.split("/").pop()]; res.writeHead(x ? 200 : 404, h); return res.end(JSON.stringify(x || { error: "unbekannt" })); }
         if (u.pathname === "/api/trades") { res.writeHead(200, h); return res.end(JSON.stringify({ trades: [], bots: [] })); }
         if (u.pathname === "/api/flow") { res.writeHead(200, h); return res.end(JSON.stringify({ error: "Order Flow nicht im Test-Server" })); }
@@ -44,7 +59,7 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
 
 (async () => {
   const browser = await chromium.launch(process.env.HTTPS_PROXY ? { proxy: { server: process.env.HTTPS_PROXY, bypass: "localhost,127.0.0.1" } } : {});
-  MICRO = await microFixture();
+  MICRO = await microFixture(); SWING = await swingFixture();
   const srv = await testServer(), SRV = `http://localhost:${srv.address().port}`;
   const withServer = (c) => c.addInitScript((u) => { try { if (!localStorage.getItem("toi.server.v1")) localStorage.setItem("toi.server.v1", JSON.stringify({ url: u, token: "" })); } catch (e) { /* leer */ } }, SRV);
   // ── Desktop ──
@@ -122,7 +137,13 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
   const mt = await page.textContent("#mmBody");
   check("MEGAMIND Micro-Scalper: Konto, Markt, Signal, Performance, Learning; LIVE gesperrt", ["Konto", "Markt", "Signal", "Performance", "Learning", "Offene Position", "gesperrt", "Protokoll", "Warum (kein) Trade", "Handelsfrequenz", "FORMING", "Vergleich Stand 4.23", "5 / 10 / 15 Trades"].every((w) => mt.includes(w)), mt.slice(0, 80));
   await page.click('#mmPanel [data-micro="1"]'); await page.waitForTimeout(200);
-  check("MEGAMIND Micro-Scalper: Wechsel auf EUR/USD", /EUR\/USD/.test(await page.textContent("#mmBody")));
+  check("MEGAMIND Micro-Scalper: Wechsel auf EUR/USD (vor Multi-Markt-Prüfung)", /EUR\/USD/.test(await page.textContent("#mmBody")));
+  await page.click('#mmPanel [data-tab="swing"]'); await page.waitForTimeout(800);
+  const st = await page.textContent("#mmBody");
+  check("MEGAMIND Multi-Markt: Konto, Positionen, NO-TRADE-Gründe, Prüfung, Märkte; gesperrt; nicht gewinnsicher", ["Konto", "Offene Positionen", "Warum (kein) Trade", "Strategie-Prüfung", "Märkte und Daten", "Daytrading", "Swingtrading", "GESPERRT", "keine Strategie ist gewinnsicher", "Donchian-Trend"].every((w) => st.includes(w)), ["Konto", "Offene Positionen", "Warum (kein) Trade", "Strategie-Prüfung", "Märkte und Daten", "Daytrading", "Swingtrading", "GESPERRT", "keine Strategie ist gewinnsicher", "Donchian-Trend"].filter((w) => !st.includes(w)).join(", ") + " fehlt");
+  await page.click('#mmPanel [data-swing="1"]'); await page.waitForTimeout(800);
+  const st2 = await page.textContent("#mmBody"); check("MEGAMIND Multi-Markt: Wechsel auf Swingtrader mit Trade-Journal", /Trade-Journal/.test(st2) && /4h/.test(st2), st2.slice(0, 200));
+  await page.click('#mmPanel [data-tab="micro"]'); await page.waitForTimeout(200);
   await page.click('#mmPanel [data-tab="learn"]'); await page.waitForTimeout(80);
   check("MEGAMIND: ADAPTIVE LEARNING sichtbar", /ADAPTIVE LEARNING/.test(await page.textContent("#mmBody")));
   await page.click('#mmPanel [data-mm="DRAW"]'); await page.waitForTimeout(1500);
@@ -159,7 +180,8 @@ const check = (name, ok, info) => { console.log(`${ok ? "✓" : "✗"} ${name}${
   check("Umschalter GOLD: Gold-Instrumente (PAXG/XAUT getrennt) + EUR/USD (Vorgabe 14.12.)", await page.evaluate(() => window.__TOI_APP__.settings.market === "GOLD" && [...document.querySelectorAll("#mkts [data-m]")].every((b) => ["GOLD", "XAUT", "EURUSD"].includes(b.dataset.m)) && !!document.querySelector("#mkts [data-m=EURUSD]")));
   await page.click('#nav [data-view="bots"]'); await page.waitForTimeout(500);
   check("Bots-Seite: mit (Test-)Server verbunden, Bot-Liste wird angezeigt", (await page.$("#botGrid")) !== null && !(await page.isVisible("#botsSetup")));
-  check("Bots-Seite: zwei Micro-Scalper-Karten in USD", await page.evaluate(() => document.querySelectorAll('#botGrid [data-micro="1"]').length === 2 && /50,00 \$/.test(document.getElementById("botGrid").textContent)));
+  check("Bots-Seite: zwei Micro-Scalper-Karten in USD", await page.evaluate(() => document.querySelectorAll('#botGrid [data-micro="1"]:not([data-swingc])').length === 2 && /50,00 \$/.test(document.getElementById("botGrid").textContent)));
+  check("Bots-Seite: zwei MEGAMIND-Multi-Markt-Karten (Daytrader, Swingtrader)", await page.evaluate(() => document.querySelectorAll('#botGrid [data-swingc="1"]').length === 2 && /Swingtrading/.test(document.getElementById("botGrid").textContent)));
   await page.evaluate(() => window.__TOI_APP__.go("data")); await page.waitForTimeout(300);
   check("Datenlage zeigt Gold-Quellenvergleich", /PAXG/.test(await page.textContent("#dqCross")) || /Warte/.test(await page.textContent("#dqCross")));
   check("Keine Konsolenfehler (Desktop)", errs.length === 0, errs.join(" | "));

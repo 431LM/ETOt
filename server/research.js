@@ -55,7 +55,7 @@ async function main() {
   const cfg = JSON.parse(fs.readFileSync(process.argv[2], "utf8")), out = { at: new Date().toISOString(), bots: {}, datasets: {} };
   const cache = new Map(), allDayOf = {}, now = Math.floor(Date.now() / 1000);
   const jobs = [];
-  for (const b of cfg.bots.filter((x) => x.role !== "research" && x.engine !== "micro")) { // Micro-Bots: eigenes Research (server/micro-research.js)
+  for (const b of cfg.bots.filter((x) => x.role !== "research" && !x.engine)) { // Micro-/Swing-Bots: eigenes Research (server/micro-research.js, server/swing-research.js)
     const m = D.MARKETS[b.market];
     const tfs = m && m.etoro && !b.lockStrategy ? [...new Set([b.tf].concat(cfg.researchTfs || []))] : [b.tf];
     for (const tf of tfs) jobs.push({ b, tf, multi: tfs.length > 1 });

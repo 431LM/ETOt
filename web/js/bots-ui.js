@@ -66,7 +66,7 @@
   function aggregate() {
     if (!ov || err) return null;
     const st = ov.bots.map((b) => (b.mode === "STOPPED" ? "IDLE" : b.robot)); st.sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b));
-    return { state: st[0] || "IDLE", bots: ov.bots, micro: ov.micro || [], open: ov.bots.filter((b) => b.pos).length + (ov.micro || []).filter((m) => m.position).length, killSwitch: ov.killSwitch, ageS: ov.lastCycle ? Math.floor(Date.now() / 1000) - ov.lastCycle : null };
+    return { state: st[0] || "IDLE", bots: ov.bots, micro: ov.micro || [], swing: ov.swing || [], open: ov.bots.filter((b) => b.pos).length + (ov.micro || []).filter((m) => m.position).length, killSwitch: ov.killSwitch, ageS: ov.lastCycle ? Math.floor(Date.now() / 1000) - ov.lastCycle : null };
   }
 
   function spark(curve, up) {
@@ -117,6 +117,18 @@
       ${k.killed ? `<div class="no" style="font-size:11.5px">Kill-Switch: ${A.esc(k.killReason || "")} – Neustart nur per RESET</div>` : ""}
       <div class="bctl" onclick="event.stopPropagation()"><button class="btn" data-c="${m.mode === "RUNNING" ? "PAUSE" : "RESUME"}">${m.mode === "RUNNING" ? "❚❚ Pause" : "▶ Start"}</button><button class="btn" data-c="STOP">■ Stop</button><button class="btn" data-c="RESET">↺ Reset (neues 50-$-Konto)</button><button class="btn" data-mmmicro="1">Dashboard</button></div></div>`;
   }
+  // MEGAMIND Multi-Markt (Forex + Rohstoffe, Daytrading 1h / Swingtrading 4h+1D, Konto in USD, eigene Engine auf dem Server)
+  function swingCard(m) {
+    const k = m.konto || {}, pf = (m.performance || {}).all || {}, ps = m.positions || [], rc = (m.research || {}).count, nt = ((m.noTrade || {}).last24 || [])[0];
+    const st = m.mode !== "RUNNING" ? m.mode : ps.length ? "PAPER TRADE ACTIVE" : "SCANNING";
+    return `<div class="botCard" data-bot="${A.esc(m.id)}" data-micro="1" data-swingc="1"><div class="hd"><b>${A.esc(m.name)}</b><span class="bt bt-${st.replace(/ /g, "_")}">${A.esc(st)}</span></div>
+      <div class="mu" style="font-size:11.5px">${A.esc(m.horizonName)} · ${A.esc((m.tfs || []).join(" + "))} · 15 Forex-/Rohstoffmärkte · Risiko 1 % je Trade (Paper-Test 0,5 %) · ${A.esc(m.exec || "")}</div>
+      <div class="bkv"><div><span>Konto</span><b>${usd(k.balance)}</b></div><div><span>Gesamt</span><b class="${(k.total || 0) >= 0 ? "ok" : "no"}">${usd(k.total, true)}</b></div><div><span>Trades G:V</span><b>${pf.n ? pf.wins + ":" + (pf.n - pf.wins) : "0:0"}</b></div><div><span>Ø R</span><b>${pf.n ? f2(pf.expR, 2) : "—"}</b></div></div>
+      ${ps.map((p) => `<div class="bpos"><b class="${p.dir === 1 ? "ok" : "no"}">${p.dir === 1 ? "LONG" : "SHORT"}</b> ${A.esc(p.name)} ${A.esc(String(p.tf === 3600 ? "1h" : p.tf === 14400 ? "4h" : "1D"))} · ${A.esc(p.strategy)} · offen ${usd(p.upnl, true)}</div>`).join("")}
+      <div class="why">${rc ? `Prüfung: ${rc.APPROVED} freigegeben · ${rc["PAPER-TEST"]} Paper-Test · ${rc.REJECTED} abgelehnt` : "wartet auf die erste Strategie-Prüfung"}${nt ? ` · häufigster Grund 24 h: ${A.esc(nt.name)} (${Math.round(nt.share * 100)} %)` : ""}</div>
+      ${k.killed ? `<div class="no" style="font-size:11.5px">Notbremse: ${A.esc(k.killReason || "")} – Neustart nur per RESET</div>` : ""}
+      <div class="bctl" onclick="event.stopPropagation()"><button class="btn" data-c="${m.mode === "RUNNING" ? "PAUSE" : "RESUME"}">${m.mode === "RUNNING" ? "❚❚ Pause" : "▶ Start"}</button><button class="btn" data-c="EXIT">Positionen schließen</button><button class="btn" data-c="RESET">↺ Reset (neues 1.000-$-Konto)</button><button class="btn" data-mmswing="1">Dashboard</button></div></div>`;
+  }
   function render() {
     const host = $("botGrid"); if (!host) return;
     const area = A.area();
@@ -133,12 +145,12 @@
     $("botsTotals").innerHTML = `<div class="tile"><div class="k">Konten (${mine.length})</div><div class="v">${A.eur(tot.bal)}</div></div><div class="tile"><div class="k">G/V</div><div class="v ${tot.bal >= tot.start ? "ok" : "no"}">${A.eur(tot.bal - tot.start, true)}</div></div><div class="tile"><div class="k">Trades</div><div class="v">${tot.tr}</div></div><div class="tile"><div class="k">offen</div><div class="v">${tot.open}</div></div>`;
     $("botsKill").textContent = ov.killSwitch ? "Kill-Switch lösen" : "Kill-Switch";
     const R = ov.research;
-    const MI = ov.micro || [];
-    host.innerHTML = (MI.length ? `<div class="card" style="grid-column:1/-1;padding:10px 12px"><h3 style="margin:0">MEGAMIND Micro-Scalper <span class="mu" style="font-size:12px;font-weight:500">1-Minuten-Scalping · Konten in USD · Paper + eToro-Demo, kein Echtgeld</span></h3></div>` + MI.map(microCard).join("") : "") + GROUPS.map(([key, title]) => { const gb = mine.filter((b) => groupOf(b) === key); return gb.length ? groupTable(title, gb) + gb.map(card).join("") : ""; }).join("") + `<div class="botCard" style="cursor:default"><div class="hd"><b>Strategy Research Bot</b><span class="bt">LAB</span></div><div class="mu" style="font-size:11.5px">testet alle 6 h alle Kandidaten-Strategien je Bot auf frischen Daten (Walk-Forward, nach Kosten) · Bots wechseln zur besten qualifizierten · handelt nicht</div>` +
+    const MI = ov.micro || [], SWB = ov.swing || [];
+    host.innerHTML = (SWB.length ? `<div class="card" style="grid-column:1/-1;padding:10px 12px"><h3 style="margin:0">MEGAMIND Multi-Markt <span class="mu" style="font-size:12px;font-weight:500">Forex & Rohstoffe · Daytrading und Swingtrading · Konten in USD · Paper + eToro-Demo, kein Echtgeld · keine Strategie ist gewinnsicher</span></h3></div>` + SWB.map(swingCard).join("") : "") + (MI.length ? `<div class="card" style="grid-column:1/-1;padding:10px 12px"><h3 style="margin:0">MEGAMIND Micro-Scalper <span class="mu" style="font-size:12px;font-weight:500">1-Minuten-Scalping · Konten in USD · Paper + eToro-Demo, kein Echtgeld</span></h3></div>` + MI.map(microCard).join("") : "") + GROUPS.map(([key, title]) => { const gb = mine.filter((b) => groupOf(b) === key); return gb.length ? groupTable(title, gb) + gb.map(card).join("") : ""; }).join("") + `<div class="botCard" style="cursor:default"><div class="hd"><b>Strategy Research Bot</b><span class="bt">LAB</span></div><div class="mu" style="font-size:11.5px">testet alle 6 h alle Kandidaten-Strategien je Bot auf frischen Daten (Walk-Forward, nach Kosten) · Bots wechseln zur besten qualifizierten · handelt nicht</div>` +
       (R && R.best ? `<table class="mmT"><tr><th>Bot</th><th>beste qualifizierte Strategie</th><th>WF n</th><th>WF E[R]</th><th>×2 Kosten</th></tr>${mine.map((b) => { const x = R.best[b.id]; return `<tr><td>${A.esc(b.name)}</td><td>${x ? A.esc(x.strategy) : '<span class="no">keine qualifiziert</span>'}</td><td>${x ? x.wfTrades : "—"}</td><td class="${x && x.wfExpR > 0 ? "ok" : ""}">${x ? sg(x.wfExpR, 3) : "—"}</td><td>${x ? sg(x.x2, 3) : "—"}</td></tr>`; }).join("")}</table><div class="mu" style="font-size:11px">Lauf ${A.esc(R.at.slice(0, 16).replace("T", " "))} UTC</div>` : '<div class="hint">erster Lauf ca. 3 Minuten nach Serverstart, danach alle 6 Stunden</div>') + `</div>` + scannerCard();
     badge();
   }
-  function badge() { const b = $("botsBadge"); if (!b) return; if (!ov || err) { b.textContent = cfg.url ? "!" : ""; return; } b.textContent = `${ov.bots.filter((x) => x.mode === "RUNNING" && x.evidenceState !== "EXCLUDED").length + (ov.micro || []).filter((x) => x.mode === "RUNNING").length}/${ov.bots.length + (ov.micro || []).length + 1}`; }
+  function badge() { const b = $("botsBadge"); if (!b) return; if (!ov || err) { b.textContent = cfg.url ? "!" : ""; return; } b.textContent = `${ov.bots.filter((x) => x.mode === "RUNNING" && x.evidenceState !== "EXCLUDED").length + (ov.micro || []).filter((x) => x.mode === "RUNNING").length + (ov.swing || []).filter((x) => x.mode === "RUNNING").length}/${ov.bots.length + (ov.micro || []).length + (ov.swing || []).length + 1}`; }
   function setupCard() {
     $("botsSetup").innerHTML = `<h3>Server-Verbindung</h3><div class="hint">Die Bots laufen auf deinem eigenen Server rund um die Uhr (Anleitung: docs/SERVER.md). Adresse und Token stehen am Ende der Installation. Beides wird nur in diesem Browser gespeichert.</div>
       <div class="g2" style="margin-top:8px"><label>Server-Adresse<input id="srvUrl" type="url" placeholder="https://1-2-3-4.sslip.io" value="${A.esc(cfg.url)}"></label><label>Steuer-Token (geheim)<input id="srvTok" type="password" autocomplete="off" placeholder="nur für Start/Pause/Stop" value="${A.esc(cfg.token)}"></label></div>
@@ -246,6 +258,7 @@
     $("botGrid").addEventListener("click", (e) => {
       const c = e.target.closest("[data-c]"); if (c) { const id = e.target.closest("[data-bot]").dataset.bot; if (c.dataset.c === "RESET" && !confirm("Konto zurücksetzen? Der bisherige Lauf wird archiviert, eine offene Position geschlossen.")) return; if (c.dataset.c === "STOP" && !confirm("Bot stoppen? Eine offene Paper-Position wird zum aktuellen Kurs geschlossen.")) return; control({ cmd: c.dataset.c, bot: id }); return; }
       if (e.target.closest("[data-mmmicro]")) { if (A.openMicro) A.openMicro(); return; }
+      if (e.target.closest("[data-mmswing]")) { if (A.openSwing) A.openSwing(); return; }
       const card = e.target.closest("[data-bot]"); if (card && !card.dataset.micro && !e.target.closest(".bctl")) openDetail(card.dataset.bot);
     });
     $("botGrid").addEventListener("change", (e) => { const r = e.target.closest("[data-risk]"); if (r) control({ cmd: "RISK", bot: e.target.closest("[data-bot]").dataset.bot, riskPct: +r.value }); });

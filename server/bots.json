@@ -317,6 +317,22 @@
       },
       "_activeNote": "17.12. (Vorgabe Master-Prompt „Micro-Profit-Capture“): 1-Minuten-Scalping Long/Short, Konto 50 USD, Hebel ≤ 30×, Risiko 1 % (0,50 USD) je Trade, Netto-Ziel 0,40–1,00 USD (Research), Strategien A–E mit Regime-Auswahl, getrennte LONG-/SHORT-Modelle, eine Position nach der anderen. Paper + eToro-Demo-Spiegel; Echtgeld gesperrt.",
       "_replaced": "bis 17.12.: MEGAMIND v2 · EUR/USD Order Flow 1h (gen2-flow-3r, 100 € × 30) – live 13 Trades, −19,49 €. Gen-2-Vorhersage läuft als Vergleichsmodell weiter, handelt nicht; alter Lauf in TOI_DATA/bot-megamind-eurusd.json."
+    },
+    {
+      "id": "megamind-day",
+      "engine": "swing",
+      "horizon": "DAY",
+      "name": "MEGAMIND Daytrader · Forex & Rohstoffe 1h",
+      "capitalUsd": 1000,
+      "_activeNote": "19.12. (Vorgabe: Bots auf Forex- und Rohstoffmärkte erweitern, Daytrading und Swingtrading): 15 eToro-Märkte (10 Forex, Gold, Silber, Öl, Erdgas, Platin), 1h-Kerzen, vor 20 UTC flat, Long & Short. Handelt nur Strategien mit bestandener Prüfung (server/swing-research.js); Risiko 1 % (Paper-Test 0,5 %), max. 6 Positionen, offenes Risiko ≤ 4 %, Korrelationsgrenzen, Tagesverlust 3 %, Notbremse 10 %. Paper + eToro-Demo-Spiegel; Echtgeld gesperrt."
+    },
+    {
+      "id": "megamind-swing",
+      "engine": "swing",
+      "horizon": "SWING",
+      "name": "MEGAMIND Swingtrader · Forex & Rohstoffe 4h/1D",
+      "capitalUsd": 1000,
+      "_activeNote": "19.12. (Vorgabe wie Daytrader): dieselben 15 Märkte auf 4h- und Tageskerzen, Positionen über Nacht und Wochenende (Finanzierung im Test als Kosten angesetzt). Gleiche Risiko- und Freigaberegeln."
     }
   ],
   "markets": {

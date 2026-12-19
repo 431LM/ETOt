@@ -173,7 +173,9 @@ test("Einsatz-Modus (Gold): Einsatz ≤ 100 €, Hebel 20–100×, Verlust am St
 test("Konfiguration (13.12.): 4 Gold-Bots (Martin, Kian, RSI(2), Fibonacci), 6 Multi-Markt-Bots nur Long mit Höchst-Hebel und Beleg", () => {
   const cfg = require("../../server/bots.json"), D = require("../js/data.js"), all = cfg.bots.filter((b) => b.role !== "research"), bots = all.filter((b) => !/^megamind-/.test(b.id));
   // 17.12.: MEGAMIND Micro-Profit-Capture (ersetzt Gen 2 1h): 1m, 50 USD, Hebel ≤ 20×/30×, eigene Engine
-  const mm = all.filter((b) => /^megamind-/.test(b.id)); assert.deepEqual(mm.map((b) => b.market).sort(), ["EURUSD", "GOLD"]);
+  const mm = all.filter((b) => /^megamind-/.test(b.id) && b.engine === "micro"); assert.deepEqual(mm.map((b) => b.market).sort(), ["EURUSD", "GOLD"]);
+  // 19.12.: MEGAMIND Multi-Markt (Forex + Rohstoffe): Daytrader 1h und Swingtrader 4h/1D, eigene Engine, 1.000 USD
+  const sw = all.filter((b) => b.engine === "swing"); assert.deepEqual(sw.map((b) => b.horizon).sort(), ["DAY", "SWING"]); assert.ok(sw.every((b) => /^megamind-/.test(b.id) && b.capitalUsd === 1000));
   assert.ok(mm.every((b) => b.engine === "micro" && b.tf === 60 && b.capitalUsd === 50 && b.mk.lev === (b.market === "GOLD" ? 20 : 30)));
   assert.equal(bots.length, 10); assert.ok(bots.every((b) => b.stakeEur === 100 && b.levMin === b.levMax && b.mode === "always" && b.tf <= 3600));
   const gold = bots.filter((b) => b.market === "GOLD").map((b) => b.strategy).sort();
