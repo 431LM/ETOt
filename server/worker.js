@@ -27,6 +27,7 @@ const SCAN = require(path.join(ROOT, "server/scanner.js"));
 require(path.join(ROOT, "web/js/flow.js")); // registriert die Gen-2-Strategie „gen2-flow-3r“ im Strategy Lab
 const FLOWE = require(path.join(ROOT, "server/flow-engine.js"));
 const MICRO = require(path.join(ROOT, "server/micro-engine.js")); // MEGAMIND Micro-Profit-Capture (1m-Scalping Gold & EUR/USD)
+const SW = require(path.join(ROOT, "web/js/swing.js")); // MEGAMIND Multi-Markt (Forex + Rohstoffe, Daytrading/Swing)
 let keybox = null; // versiegelte eToro-Schlüssel (server/etoro-keys.sealed.json), Status ohne Werte
 
 const VERSION = "4.0.0";
@@ -190,7 +191,15 @@ const goldViaEtoro = (market) => market === "GOLD" && CFG.goldSource !== "binanc
 // (PAXG wird rund um die Uhr gehandelt), deutlich gekennzeichnet. Mit Schlüsseln wechselt der Worker automatisch auf eToro (Historie neu).
 const goldSrc = () => (ET.enabled() ? "etoro" : "paxg");
 const ETORO_SYM = Object.assign({ GOLD: "GOLD", BTC: "BTC", ETH: "ETH" }, Object.fromEntries(Object.values(D.MARKETS).filter((m) => m.etoro).map((m) => [m.id, m.etoro]))); // Website-Charts über eToro (XAUT gibt es bei eToro nicht → Binance)
-const etoroOnly = (market) => !!(D.MARKETS[market] && D.MARKETS[market].etoro); // Forex/Rohstoffe/Indizes/Aktien: nur eToro, kein Rückfall
+for (const [k, m] of Object.entries(SW.MARKETS)) if (!ETORO_SYM[k]) ETORO_SYM[k] = m.etoro; // MEGAMIND Multi-Markt: weitere Forex-/Rohstoffmärkte (nur eToro)
+const etoroOnly = (market) => !!((D.MARKETS[market] && D.MARKETS[market].etoro) || (SW.MARKETS[market] && market !== "GOLD")); // Forex/Rohstoffe/Indizes/Aktien: nur eToro, kein Rückfall
+/** eToro-Symbol je Multi-Markt auflösen (Hauptschreibweise, sonst Alternativen) – nur Lesezugriff auf die Instrumentsuche. */
+const swSym = {};
+async function swResolve(market) {
+  const m = SW.MARKETS[market]; if (!m) return null; if (swSym[market]) return swSym[market];
+  for (const sym of [m.etoro].concat(m.alt || [])) { try { const id = await ET.instrumentId(sym); swSym[market] = { sym, id }; ETORO_SYM[market] = sym; return swSym[market]; } catch (e) { swSym[market + "!"] = String(e.message || e).slice(0, 120); } }
+  return null;
+}
 const SRC_LABEL = { etoro: "eToro GOLD (Non Expiry)", paxg: "PAXG/USDT (Binance) – Übergang bis eToro-Schlüssel", binance: "Binance" };
 const srcLabel = (market, src) => (src === "binance" ? D.MARKETS[market].symbol + " (Binance)" : src === "etoro" && market !== "GOLD" ? `eToro ${D.MARKETS[market] ? D.MARKETS[market].name : market}` : SRC_LABEL[src]);
 // Kurshistorie der eToro-Märkte wächst auf dem Server mit (eToro liefert je Abruf höchstens 1000 Kerzen) – Grundlage fürs Research
@@ -482,6 +491,11 @@ const server = http.createServer((req, res) => {
     const closedB = f && f.bars ? f.bars.filter((x) => x.time + tf <= nowS()) : [];
     try { return send(res, 200, flow.analysis(market, tf, closedB), origin); } catch (e) { return send(res, 500, { error: String(e.message || e) }, origin); }
   }
+  if (req.method === "GET" && p === "/api/swing/symbols") { // Auflösung der eToro-Instrumente der Multi-Markt-Bots (keine Schlüssel, nur IDs)
+    if (!ET.enabled()) return send(res, 503, { error: "keine eToro-Schlüssel auf dem Server" }, origin);
+    Promise.all(Object.keys(SW.MARKETS).map(async (k) => [k, (await swResolve(k)) || { error: swSym[k + "!"] || "nicht gefunden" }])).then((r) => send(res, 200, Object.fromEntries(r), origin)).catch((e) => send(res, 502, { error: String(e.message || e) }, origin));
+    return;
+  }
   if (req.method === "GET" && p === "/api/micro") return send(res, 200, micro.dashboard(), origin);
   if (req.method === "GET" && p === "/api/micro-research") { const r = readJson(path.join(DATA, "micro-research.json"), null); if (!r) return send(res, 404, { error: "noch kein Research-Lauf" }, origin); const o = JSON.parse(JSON.stringify(r)); for (const m of Object.values(o.markets || {})) if (m.model) delete m.model.state; return send(res, 200, o, origin); } // vollständiges Research (ohne Modellzustand) – Vergleich alt ↔ neu, Ziel-Profil, Frequenz, Pausen-Test // MEGAMIND Micro-Profit-Capture: Konto, Markt, Signal, Performance, Learning
   const mm = p.match(/^\/api\/micro\/([a-z0-9-]+)$/);
@@ -498,7 +512,7 @@ const server = http.createServer((req, res) => {
       const src = ET.enabled() ? "etoro" : market === "GOLD" ? "paxg" : "binance";
       if (src === "etoro" && !ET.INTERVAL[tf]) return send(res, 400, { error: `Zeiteinheit ${tf} s bei eToro nicht verfügbar` }, origin);
       const ck = market + "|" + src + "|" + tf, c = chartCache.get(ck);
-      const load = () => (src === "etoro" ? ET.candles(tf, 1000, undefined, ETORO_SYM[market]) : D.binance(D.MARKETS[market]).history(tf, 1000));
+      const load = () => (src === "etoro" ? (SW.MARKETS[market] ? swResolve(market) : Promise.resolve()).then(() => ET.candles(tf, 1000, undefined, ETORO_SYM[market])) : D.binance(D.MARKETS[market]).history(tf, 1000));
       const fresh = c && Date.now() - c.at < 15000 ? Promise.resolve(c.bars) : load().then((b) => { chartCache.set(ck, { at: Date.now(), bars: b }); return b; });
       const label = src === "etoro" ? (market === "GOLD" ? SRC_LABEL.etoro : `eToro ${D.MARKETS[market] && D.MARKETS[market].etoro ? D.MARKETS[market].name : ETORO_SYM[market]}`) : srcLabel(market, src);
       fresh.then((b) => send(res, 200, { source: label, error: null, bars: b.slice(-n) }, origin)).catch((e) => send(res, 502, { error: String(e.message || e) }, origin));
