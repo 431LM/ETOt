@@ -1,0 +1,9 @@
+[project]
+name = "jarvis-sportwetten"
+version = "1.0.0"
+description = "JARVIS – Fußball-Wettintelligenz (Paper Trading)"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
