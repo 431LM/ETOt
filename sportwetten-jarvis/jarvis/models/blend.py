@@ -52,7 +52,12 @@ class Blender:
             logit = logit + wi * np.log(np.clip(p, EPS, 1))
             used += wi
         if used == 0:
-            raise ValueError("keine Wahrscheinlichkeiten zum Kombinieren")
+            # alle verfügbaren Member haben Gewicht 0 -> gleichgewichteter Mittelwert der vorhandenen
+            avail = [np.log(np.clip(probs[m], EPS, 1)) for m in self.members
+                     if probs.get(m) is not None and np.all(np.isfinite(probs[m]))]
+            if not avail:
+                raise ValueError("keine Wahrscheinlichkeiten zum Kombinieren")
+            return _softmax(np.mean(avail, axis=0))
         # renormiert, damit fehlende Member die Schärfe nicht verändern
         total = self.w.sum()
         return _softmax(self.c + (logit - self.c) * (total / used))

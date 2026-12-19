@@ -2,8 +2,9 @@
 
   demo        Backtest auf synthetischen Daten (funktioniert ohne Internet)
   backtest    Echter Walk-Forward-Backtest mit football-data.co.uk
-  autopilot   Täglicher autonomer Zyklus (lernen, abrechnen, Picks, Briefing)
-  chat        Mit JARVIS (ChatGPT) sprechen
+  autopilot   Täglicher autonomer Zyklus (lernen, abrechnen, Picks, Surebets, Briefing)
+  surebets    Arbitrage-Scan: rechnerisch sicherer Gewinn über mehrere Buchmacher
+  chat        Mit JARVIS sprechen (offline kostenlos, oder lokales/OpenAI-Sprachmodell)
   briefing    Nur das Briefing erzeugen
   api         REST-API starten (FastAPI)
 """
@@ -48,6 +49,10 @@ def main(argv: list[str] | None = None) -> None:
     a = sub.add_parser("autopilot")
     a.add_argument("--leagues", nargs="+", default=["D1", "E0", "SP1", "I1", "F1"], choices=list(LEAGUES))
     a.add_argument("--seasons-back", type=int, default=4)
+    sb = sub.add_parser("surebets")
+    sb.add_argument("--leagues", nargs="+", default=["D1", "E0", "SP1", "I1", "F1"], choices=list(LEAGUES))
+    sb.add_argument("--einsatz", type=float, default=100.0, help="Gesamteinsatz je Surebet in €")
+    sb.add_argument("--historie", action="store_true", help="Häufigkeit in football-data-Historie prüfen")
     sub.add_parser("chat")
     sub.add_parser("briefing")
     s = sub.add_parser("api")
@@ -80,10 +85,32 @@ def main(argv: list[str] | None = None) -> None:
         from .autopilot import run_cycle
         run_cycle(args.leagues, seasons_back=args.seasons_back)
 
+    elif args.cmd == "surebets":
+        from .brain import Brain
+        from .surebets import historical_frequency, scan, stake_plan
+        if args.historie:
+            from .data import load_history, season_codes
+            for lg in args.leagues:
+                f = historical_frequency(load_history([lg], season_codes(2019, 2025)))
+                print(f"{lg}: {f['surebets']}/{f['spiele']} Spiele ({f['anteil']:.1%}) mit 1X2-Surebet "
+                      f"über Höchstquoten, Median +{f['median_gewinn']:.2%}")
+            return
+        arbs = scan(args.leagues)
+        Brain().save_json("latest_surebets.json", arbs)
+        if not arbs:
+            print("Keine Surebets gerade. Normal – sie sind selten und kurzlebig. Später erneut scannen.")
+        for a in arbs:
+            plan = stake_plan([l["quote_netto"] for l in a["beine"]], args.einsatz)
+            print(f"\n{a['liga']} {a['spiel']} ({a['anstoss']}) [{a['markt']}]  Garantie +{a['gewinn_pct']:.2%}")
+            for l, e in zip(a["beine"], plan["einsaetze"]):
+                print(f"   {l['ausgang']:>5}  @{l['quote']:<6} {l['buchmacher']:<22} Einsatz {e:>7.2f} €")
+            print(f"   Gesamteinsatz {plan['gesamteinsatz']:.2f} € -> sicherer Gewinn mind. {plan['gewinn_min']:+.2f} €"
+                  "  (nur wenn alle Quoten noch gelten!)")
+
     elif args.cmd == "chat":
-        from .gpt import Jarvis
-        j = Jarvis()
-        print("JARVIS online. (Leere Zeile beendet)")
+        from .gpt import make_jarvis
+        j = make_jarvis()
+        print(f"JARVIS online ({type(j).__name__}). (Leere Zeile beendet)")
         while True:
             q = input("\nDu: ").strip()
             if not q:
@@ -92,10 +119,10 @@ def main(argv: list[str] | None = None) -> None:
 
     elif args.cmd == "briefing":
         from .brain import Brain
-        from .config import OPENAI_API_KEY
+        from .config import LLM_ENABLED
         from .gpt import Jarvis, offline_briefing
         brain = Brain()
-        print(Jarvis(brain).briefing() if OPENAI_API_KEY else offline_briefing(brain))
+        print(Jarvis(brain).briefing() if LLM_ENABLED else offline_briefing(brain))
 
     elif args.cmd == "api":
         import uvicorn

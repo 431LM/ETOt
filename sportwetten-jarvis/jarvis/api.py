@@ -1,12 +1,12 @@
 """REST-API (FastAPI): python -m jarvis api  ->  http://127.0.0.1:8000/docs"""
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI
 from pydantic import BaseModel
 
 from . import __version__
 from .brain import Brain
-from .config import OPENAI_API_KEY
+from .config import LLM_ENABLED
 
 app = FastAPI(title="JARVIS Sportwetten-KI", version=__version__)
 _brain = Brain()
@@ -19,7 +19,7 @@ class Question(BaseModel):
 
 @app.get("/health")
 def health():
-    return {"status": "ok", "mode": "paper_trading_only", "chatgpt": bool(OPENAI_API_KEY),
+    return {"status": "ok", "mode": "paper_trading_only", "sprachmodell": LLM_ENABLED,
             "modell_trainiert": _brain.predictor is not None}
 
 
@@ -48,6 +48,11 @@ def match(league: str, home: str, away: str):
     return _brain.match_analysis(league, home, away)
 
 
+@app.get("/surebets")
+def surebets():
+    return _brain.load_json("latest_surebets.json", [])
+
+
 @app.get("/bets/open")
 def open_bets():
     return _brain.open_bets()
@@ -56,9 +61,7 @@ def open_bets():
 @app.post("/ask")
 def ask(q: Question):
     global _jarvis
-    if not OPENAI_API_KEY:
-        raise HTTPException(503, "OPENAI_API_KEY fehlt")
     if _jarvis is None:
-        from .gpt import Jarvis
-        _jarvis = Jarvis(_brain)
+        from .gpt import make_jarvis
+        _jarvis = make_jarvis(_brain)
     return {"antwort": _jarvis.ask(q.text)}

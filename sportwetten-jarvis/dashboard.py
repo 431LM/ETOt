@@ -5,7 +5,7 @@ import pandas as pd
 import streamlit as st
 
 from jarvis.brain import Brain
-from jarvis.config import ODDS_API_KEY, OPENAI_API_KEY
+from jarvis.config import LLM_BASE_URL, LLM_ENABLED, ODDS_API_KEY
 from jarvis.strategies import STRATEGIES
 
 st.set_page_config(page_title="JARVIS · Sportwetten-KI", page_icon="🤖", layout="wide")
@@ -26,12 +26,27 @@ st.markdown('<div class="jarvis-head">J.A.R.V.I.S.</div>'
             '<div class="jarvis-sub">Fußball-Wettintelligenz · Dixon-Coles + Elo + Markt-Blend · '
             'selbstlernendes Strategie-Gate · ausschließlich Paper Trading</div>', unsafe_allow_html=True)
 c1, c2, c3 = st.columns(3)
-c1.metric("ChatGPT", "verbunden" if OPENAI_API_KEY else "kein Schlüssel")
+c1.metric("Sprachmodell", "lokal (kostenlos)" if LLM_BASE_URL else "OpenAI" if LLM_ENABLED else "Offline (kostenlos)")
 c2.metric("Live-Quoten", "verbunden" if ODDS_API_KEY else "kein Schlüssel")
 c3.metric("Modell", "trainiert" if b.predictor else "nicht trainiert")
 
-tab_over, tab_picks, tab_learn, tab_bt, tab_chat, tab_match = st.tabs(
-    ["Übersicht", "Picks", "Lernstand", "Backtest", "JARVIS fragen", "Spielanalyse"])
+tab_over, tab_sure, tab_picks, tab_learn, tab_bt, tab_chat, tab_match = st.tabs(
+    ["Übersicht", "Surebets", "Picks", "Lernstand", "Backtest", "JARVIS fragen", "Spielanalyse"])
+
+with tab_sure:
+    from jarvis.surebets import stake_plan
+    st.caption("Surebet = auf alle Ausgänge bei verschiedenen Buchmachern setzen; Σ 1/Quote < 1 -> Gewinn in jedem Fall. "
+               "Sicher NUR, wenn alle Quoten beim Platzieren noch gelten und kein Anbieter storniert/limitiert.")
+    total = st.number_input("Gesamteinsatz je Surebet (€)", 10.0, 10000.0, 100.0, 10.0)
+    arbs = b.load_json("latest_surebets.json", [])
+    if not arbs:
+        st.info("Keine aktuellen Surebets. Scan: `python -m jarvis surebets` (oder Autopilot).")
+    for a in arbs:
+        plan = stake_plan([l["quote_netto"] for l in a["beine"]], total)
+        with st.expander(f"+{a['gewinn_pct']:.2%} · {a['spiel']} · {a['markt']} · {a['anstoss']}"):
+            st.table(pd.DataFrame([{"Ausgang": l["ausgang"], "Quote": l["quote"], "Buchmacher": l["buchmacher"],
+                                    "Einsatz €": e} for l, e in zip(a["beine"], plan["einsaetze"])]))
+            st.success(f"Sicherer Gewinn mindestens {plan['gewinn_min']:+.2f} € bei {plan['gesamteinsatz']:.2f} € Einsatz")
 
 with tab_over:
     br = b.bankroll()
@@ -90,12 +105,12 @@ with tab_bt:
             st.info(n)
 
 with tab_chat:
-    if not OPENAI_API_KEY:
-        st.warning("OPENAI_API_KEY in `.env` eintragen, dann spricht JARVIS über ChatGPT.")
-    else:
-        from jarvis.gpt import Jarvis
+    if True:
+        from jarvis.gpt import make_jarvis
+        if not LLM_ENABLED:
+            st.caption("Offline-Modus (kostenlos): Konto · Picks · Strategien · Surebets · 'Team A vs Team B'.")
         if "jarvis" not in st.session_state:
-            st.session_state.jarvis = Jarvis(b)
+            st.session_state.jarvis = make_jarvis(b)
             st.session_state.chat = []
         for role, text in st.session_state.chat:
             st.chat_message(role).write(text)

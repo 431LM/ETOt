@@ -15,6 +15,7 @@ import pandas as pd
 from .config import LEAGUES, ODDS_API_KEY
 
 BASE = "https://api.the-odds-api.com/v4"
+LAST_EVENTS: dict[str, list[dict]] = {}  # Rohdaten des letzten Abrufs (für Surebets, spart Kontingent)
 
 ALIASES = {
     "bayern munich": "Bayern Munich", "borussia monchengladbach": "M'gladbach", "eintracht frankfurt": "Ein Frankfurt",
@@ -55,9 +56,13 @@ def fetch_odds(league: str, known_teams: list[str], api_key: str | None = None) 
     if not key:
         raise RuntimeError("ODDS_API_KEY fehlt (in .env eintragen).")
     sport = LEAGUES[league][1]
+    import os
+    # Gratis-Tarif (500 Abfragen/Monat): jede Region × jeder Markt kostet 1 Abfrage pro Liga
     resp = requests.get(f"{BASE}/sports/{sport}/odds", timeout=30, params={
-        "apiKey": key, "regions": "eu,uk", "markets": "h2h,totals", "oddsFormat": "decimal"})
+        "apiKey": key, "regions": os.getenv("JARVIS_ODDS_REGIONS", "eu"),
+        "markets": os.getenv("JARVIS_ODDS_MARKETS", "h2h"), "oddsFormat": "decimal"})
     resp.raise_for_status()
+    LAST_EVENTS[league] = resp.json()
     return parse_events(resp.json(), league, known_teams)
 
 

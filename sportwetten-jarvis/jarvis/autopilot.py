@@ -16,7 +16,7 @@ import pandas as pd
 
 from .backtest import run_backtest
 from .brain import Brain
-from .config import JarvisConfig, ODDS_API_KEY, OPENAI_API_KEY
+from .config import LLM_ENABLED, JarvisConfig, ODDS_API_KEY
 from .data import load_history, season_codes
 from .learning import EDGE_GRID
 from .strategies import STRATEGIES, build_legs, generate_bets
@@ -87,15 +87,26 @@ def run_cycle(leagues: list[str], seasons_back: int = 4, horizon_days: int = 4, 
     else:
         say("[5/6] Keine Live-Quoten (ODDS_API_KEY fehlt oder keine Spiele) – nur Lernen/Abrechnen")
     brain.save_json("latest_picks.json", picks)
+    if ODDS_API_KEY and fixtures is not None:
+        try:
+            from .odds_api import LAST_EVENTS
+            from .surebets import scan
+            arbs = scan(leagues, say=lambda *_: None, events=LAST_EVENTS)
+            brain.save_json("latest_surebets.json", arbs)
+            say(f"      Surebets: {len(arbs)} gefunden")
+            if arbs:
+                log("surebets", "\n".join(f"{a['spiel']} {a['markt']} +{a['gewinn_pct']:.2%}" for a in arbs))
+        except Exception as exc:
+            say(f"      Surebet-Scan fehlgeschlagen: {exc}")
 
     # 6) Briefing
-    if OPENAI_API_KEY:
+    if LLM_ENABLED:
         try:
             from .gpt import Jarvis
             text = Jarvis(brain).briefing()
         except Exception as exc:
             from .gpt import offline_briefing
-            text = offline_briefing(brain) + f"\n(ChatGPT nicht erreichbar: {exc})"
+            text = offline_briefing(brain) + f"\n(Sprachmodell nicht erreichbar: {exc})"
     else:
         from .gpt import offline_briefing
         text = offline_briefing(brain)

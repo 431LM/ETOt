@@ -212,3 +212,45 @@ def test_autopilot_cycle_offline(tmp_path, syn):
                      say=lambda *_: None)
     assert out2["settled"] == len(staked)
     assert len(brain.ledger.bets("offen")) == 0
+
+
+# ------------------------------------------------------------------ surebets / kostenloser Modus
+def _ev(books):
+    return {"home_team": "A", "away_team": "B", "commence_time": "2026-12-20T15:30:00Z", "bookmakers": [
+        {"key": k, "title": k, "markets": [{"key": "h2h", "outcomes": [
+            {"name": "A", "price": h}, {"name": "Draw", "price": d}, {"name": "B", "price": a}]}]}
+        for k, (h, d, a) in books.items()]}
+
+
+def test_surebet_found_and_guaranteed():
+    from jarvis.surebets import find_in_event, stake_plan
+    ev = _ev({"x": (2.30, 3.30, 3.10), "y": (2.05, 3.70, 3.40), "z": (2.10, 3.40, 3.90)})
+    arbs = find_in_event(ev)
+    assert len(arbs) == 1
+    a = arbs[0]
+    assert [l["quote"] for l in a["beine"]] == [2.30, 3.70, 3.90]
+    assert a["gewinn_pct"] == pytest.approx(1 / (1 / 2.3 + 1 / 3.7 + 1 / 3.9) - 1)
+    plan = stake_plan([2.30, 3.70, 3.90], 100)
+    payouts = [e * o for e, o in zip(plan["einsaetze"], [2.30, 3.70, 3.90])]
+    assert min(payouts) > plan["gesamteinsatz"]  # Gewinn bei JEDEM Ausgang
+    assert plan["gewinn_min"] > 0
+
+
+def test_no_surebet_when_market_has_margin():
+    from jarvis.surebets import find_in_event
+    assert find_in_event(_ev({"x": (2.0, 3.3, 3.6), "y": (2.05, 3.25, 3.5)})) == []
+
+
+def test_exchange_commission_can_kill_arbitrage():
+    from jarvis.surebets import find_in_event
+    ev = _ev({"betfair_ex_eu": (2.30, 3.30, 3.10), "y": (2.05, 3.70, 3.40), "z": (2.10, 3.40, 3.90)})
+    a = find_in_event(ev)
+    # nach 5 % Kommission ist 2.30 nur noch 2.235 netto
+    assert not a or a[0]["beine"][0]["quote_netto"] < 2.30
+
+
+def test_offline_jarvis_answers_without_any_paid_service(tmp_path):
+    from jarvis.gpt import OfflineJarvis
+    j = OfflineJarvis(Brain(state_dir=tmp_path))
+    assert "1000.00" in j.ask("Wie steht mein Konto?")
+    assert "Surebets" in j.ask("Gibt es Surebets?")

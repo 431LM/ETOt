@@ -35,6 +35,15 @@ LEAGUES: dict[str, tuple[str, str]] = {
     "F1": ("Ligue 1", "soccer_france_ligue_one"),
     "N1": ("Eredivisie", "soccer_netherlands_eredivisie"),
     "P1": ("Primeira Liga", "soccer_portugal_primeira_liga"),
+    "E2": ("League One", "soccer_england_league1"),
+    "E3": ("League Two", "soccer_england_league2"),
+    "SP2": ("La Liga 2", "soccer_spain_segunda_division"),
+    "I2": ("Serie B", "soccer_italy_serie_b"),
+    "F2": ("Ligue 2", "soccer_france_ligue_two"),
+    "B1": ("Jupiler Pro League", "soccer_belgium_first_div"),
+    "T1": ("Süper Lig", "soccer_turkey_super_league"),
+    "G1": ("Super League Griechenland", "soccer_greece_super_league"),
+    "SC0": ("Scottish Premiership", "soccer_spl"),
 }
 
 
@@ -77,6 +86,12 @@ class JarvisConfig:
     gate: GateConfig = field(default_factory=GateConfig)
 
 
+# KI-Sprachmodell – optional. Ohne Eintrag läuft JARVIS komplett kostenlos im Offline-Modus.
+#   kostenlos lokal:  JARVIS_LLM_BASE_URL=http://localhost:11434/v1  JARVIS_LLM_MODEL=qwen3:8b   (Ollama)
+#   kostenpflichtig:  OPENAI_API_KEY=sk-...  JARVIS_OPENAI_MODEL=gpt-5.5
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-OPENAI_MODEL = os.getenv("JARVIS_OPENAI_MODEL", "gpt-5-mini")
+OPENAI_MODEL = os.getenv("JARVIS_OPENAI_MODEL", "gpt-5.5")
+LLM_BASE_URL = os.getenv("JARVIS_LLM_BASE_URL", "")
+LLM_MODEL = os.getenv("JARVIS_LLM_MODEL", "qwen3:8b")
+LLM_ENABLED = bool(LLM_BASE_URL or OPENAI_API_KEY)
 ODDS_API_KEY = os.getenv("ODDS_API_KEY", "")

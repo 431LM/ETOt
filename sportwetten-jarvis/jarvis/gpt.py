@@ -9,10 +9,11 @@ Arbeitsteilung – bewusst so gebaut:
 from __future__ import annotations
 
 import json
+import re
 from typing import Any, Callable
 
 from .brain import Brain
-from .config import OPENAI_API_KEY, OPENAI_MODEL
+from .config import LLM_BASE_URL, LLM_MODEL, OPENAI_API_KEY, OPENAI_MODEL
 
 SYSTEM_PROMPT = """Du bist JARVIS, die Sportwetten-Intelligenz deines Nutzers (Fußball).
 Stil: präzise, ruhig, auf Deutsch, wie ein erstklassiger Quant-Analyst – knapp, mit Zahlen.
@@ -64,12 +65,16 @@ TOOLS: list[dict[str, Any]] = [
 class Jarvis:
     def __init__(self, brain: Brain | None = None, client=None, model: str | None = None):
         self.brain = brain or Brain()
-        self.model = model or OPENAI_MODEL
         if client is None:
-            if not OPENAI_API_KEY:
-                raise RuntimeError("OPENAI_API_KEY fehlt – in .env eintragen, dann ist ChatGPT verbunden.")
             from openai import OpenAI
-            client = OpenAI(api_key=OPENAI_API_KEY)
+            if LLM_BASE_URL:  # kostenlos: lokales Modell (Ollama, LM Studio) mit OpenAI-kompatibler API
+                client, model = OpenAI(base_url=LLM_BASE_URL, api_key="lokal"), model or LLM_MODEL
+            elif OPENAI_API_KEY:
+                client = OpenAI(api_key=OPENAI_API_KEY)
+            else:
+                raise RuntimeError("Kein Sprachmodell konfiguriert – nutze OfflineJarvis (kostenlos) "
+                                   "oder trage JARVIS_LLM_BASE_URL (Ollama) bzw. OPENAI_API_KEY in .env ein.")
+        self.model = model or OPENAI_MODEL
         self.client = client
         self.messages: list[dict] = [{"role": "system", "content": SYSTEM_PROMPT}]
         self.tools: dict[str, Callable[..., Any]] = {
@@ -126,3 +131,45 @@ def offline_briefing(brain: Brain) -> str:
     for p in picks:
         lines.append(f"  [{p['strategy']}] {p['desc']}  Kante {p['edge']:+.1%}  Einsatz {p['stake']:.2f} €")
     return "\n".join(lines)
+
+
+class OfflineJarvis:
+    """Kostenloser JARVIS ohne Sprachmodell: versteht Schlüsselwörter und antwortet mit Engine-Daten."""
+
+    def __init__(self, brain: Brain | None = None):
+        self.brain = brain or Brain()
+
+    def ask(self, q: str) -> str:
+        t = q.lower()
+        b = self.brain
+        if any(w in t for w in ("surebet", "arbitrage", "sicher")):
+            arbs = b.load_json("latest_surebets.json", [])
+            if not arbs:
+                return "Aktuell keine Surebets gefunden. Scan: `python -m jarvis surebets`."
+            return "\n".join(f"{a['spiel']} [{a['markt']}] +{a['gewinn_pct']:.2%}: " + ", ".join(
+                f"{l['ausgang']} @{l['quote']} ({l['buchmacher']})" for l in a["beine"]) for a in arbs[:10])
+        if any(w in t for w in ("konto", "kapital", "bankroll", "saldo", "geld")):
+            br = b.bankroll()
+            return f"Gesamt {br['gesamt']:.2f} € (Start {br['start']:.0f} €). " + ", ".join(
+                f"{k}: {v:.2f} €" for k, v in br["konten"].items())
+        if any(w in t for w in ("pick", "tipp", "wette", "heute", "value")):
+            return offline_briefing(b).split("Top-Picks:", 1)[-1].strip() or "Keine Picks."
+        if any(w in t for w in ("strategie", "lern", "gate", "status")):
+            return offline_briefing(b)
+        if " vs " in t or " gegen " in t or " - " in t:
+            parts = re.split(r" vs | gegen | - ", q, maxsplit=1, flags=re.I)
+            for lg in b.predictor.dc if b.predictor else []:
+                r = b.match_analysis(lg, parts[0].strip(), parts[1].strip())
+                if all(r.get("bekannt", [False])):
+                    p = r["dixon_coles"]
+                    return (f"{r['heim']} – {r['auswaerts']} ({lg}): 1 {p['H']:.0%} · X {p['D']:.0%} · 2 {p['A']:.0%}, "
+                            f"Über 2,5 {p['O25']:.0%}, xG {p['xg_home']:.2f}:{p['xg_away']:.2f}. "
+                            f"Faire Quoten: {1/p['H']:.2f} / {1/p['D']:.2f} / {1/p['A']:.2f}")
+            return "Spiel nicht gefunden – Teamnamen wie bei football-data schreiben (z. B. 'Dortmund vs Bayern Munich')."
+        return ("Ich verstehe: Konto · Picks · Strategien · Surebets · 'Team A vs Team B'. "
+                "Für freie Gespräche ein lokales Sprachmodell (Ollama, kostenlos) in .env eintragen.")
+
+
+def make_jarvis(brain: Brain | None = None):
+    from .config import LLM_ENABLED
+    return Jarvis(brain) if LLM_ENABLED else OfflineJarvis(brain)
